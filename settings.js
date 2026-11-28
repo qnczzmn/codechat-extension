@@ -301,21 +301,7 @@
     }
     function _usRender() {
         var box = document.getElementById('cc-us-list');
-        if (!box) return;
-        if (!_usList.length) { box.innerHTML = '<div style="font-size:.76rem;color:var(--muted);padding:6px 0;">未配置更新源，扩展将不做自动更新检查。</div>'; return; }
-        var html = '';
-        _usList.forEach(function (s, i) {
-            html += '<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);">' +
-                '<span style="cursor:grab;font-size:.9rem;color:var(--muted);" title="拖动排序">≡</span>' +
-                '<input data-us-idx="' + i + '" data-us-k="name" value="' + String(s.name || '').replace(/"/g, '&quot;') + '" placeholder="名称" style="background:var(--card2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:7px 10px;flex:0 0 110px;font-size:.76rem;">' +
-                '<input data-us-idx="' + i + '" data-us-k="url" value="' + String(s.url || '').replace(/"/g, '&quot;') + '" placeholder="https://…/version.json" style="background:var(--card2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:7px 10px;flex:1;min-width:0;font-size:.76rem;">' +
-                '<label style="display:flex;align-items:center;gap:4px;font-size:.74rem;color:var(--muted);white-space:nowrap;">' +
-                '<input type="checkbox" data-us-idx="' + i + '" data-us-k="enabled" ' + (s.enabled === false ? '' : 'checked') + '>启用</label>' +
-                '<button class="btn btn-ghost" data-us-up="' + i + '" ' + (i === 0 ? 'disabled' : '') + ' style="padding:3px 8px;font-size:.72rem;">↑</button>' +
-                '<button class="btn btn-ghost" data-us-del="' + i + '" style="padding:3px 8px;font-size:.72rem;">删</button>' +
-                '</div>';
-        });
-        box.innerHTML = html;
+        if (box) box.textContent = '清理版固定使用本 fork 的版本文件与下载入口。';
     }
     function _usLoad() {
         get('cc_update_sources', function (r) {

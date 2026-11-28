@@ -15,37 +15,22 @@ var CC_SERVER = 'https://' + CC_HOST;
 var CC_WS = 'wss://' + CC_HOST;
 
 /* 主机名正则（避免各文件重复硬编码；适配 fork 改域名） */
-var CC_HOST_ESC = (function () { try { return CC_HOST.replace(/[.*+?^${}()|[]\]/g, '\/* 官方站点根（用于页面跳转/分享链接） */'); } catch (e) { return CC_HOST; } })();
+var CC_HOST_ESC = CC_HOST.replace(/[.*+?^\u0024{}()|[\]\\]/g, '\\$&');
 var CC_HOST_RE = new RegExp(CC_HOST_ESC);
 var CC_SITE_RE = new RegExp('^https://' + CC_HOST_ESC + '/');
 
 /* 官方站点根（用于页面跳转/分享链接） */
 var CC_SITE = CC_SERVER;
 
-/* ══════════════════════════════════════════════════════════════════════════
-   更新检查：线上【两个版本号】，别混用
-   ──────────────────────────────────────────────────────────────────────────
-   ① 商店版  /version.json
-      由服务器上的 sync-store-version.js（crontab 每 5 分钟）自动抓 Edge 商店
-      的实际版本写入。谁都不许手工改这个文件，否则会和商店真实版本对不上。
+/* 清理版只检查本 fork 的版本文件，避免提示安装原版分发包。 */
+var CC_VERSION_STORE = 'https://raw.githubusercontent.com/fttawa/codechat-extension/fix/privacy-hardening/version.json';
+var CC_VERSION_GITHUB = 'https://raw.githubusercontent.com/fttawa/codechat-extension/fix/privacy-hardening/version.json';
+var CC_VERSION_GITHUB_RAW = 'https://raw.githubusercontent.com/fttawa/codechat-extension/fix/privacy-hardening/version.json';
 
-   ② 开源版  /version-github.json
-      对应 GitHub 仓库 / Release 的版本，跟随仓库 extension/version.json 发布。
-
-   扩展按【安装方式】自动选对应的那个：
-     · 开发者模式 / 解压加载（sideload、development）→ 开源版
-     · 商店安装（normal）                              → 商店版
-   ══════════════════════════════════════════════════════════════════════════ */
-var CC_VERSION_STORE = CC_SERVER + '/version.json';          /* 商店版（自动同步） */
-var CC_VERSION_GITHUB = CC_SERVER + '/version-github.json';  /* 开源版（跟随仓库） */
-var CC_VERSION_GITHUB_RAW = 'https://raw.githubusercontent.com/qnczzmn/codechat-extension/main/version.json';
-
-/* ★ dev367：更新下载一律走【CodeChat 镜像】（自有服务器），不跳 GitHub、不硬编码商店页。
-   · 开源版：镜像上的签名 CRX（配合 Windows 外部更新通道可后台全自动安装）
-   · 商店版：商店页由商店自己更新，镜像给的是同一个安装包 */
-var CC_DOWNLOAD_URL = CC_SERVER + '/download.html';
-var CC_DOWNLOAD_GITHUB = CC_SERVER + '/download.html';
-var CC_DOWNLOAD_CRX = CC_SERVER + '/codechat-latest.crx';
+/* 下载入口固定为清理版源码，不采用服务器下发的安装地址。 */
+var CC_DOWNLOAD_URL = 'https://github.com/fttawa/codechat-extension/tree/fix/privacy-hardening';
+var CC_DOWNLOAD_GITHUB = 'https://github.com/fttawa/codechat-extension/tree/fix/privacy-hardening';
+var CC_DOWNLOAD_CRX = 'https://github.com/fttawa/codechat-extension/tree/fix/privacy-hardening';
 
 /* 兼容旧代码用的默认列表（运行时会按安装方式重新选，见 background.js _ccDefaultUpdateSources） */
 var CC_DEFAULT_UPDATE_SOURCES = [CC_VERSION_GITHUB, CC_VERSION_STORE];

@@ -1,0 +1,31 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "requestDomains": [
+        "64mowan.top"
+      ],
+      "excludedResourceTypes": [
+        "main_frame"
+      ],
+      "domainType": "thirdParty"
+    }
+  },
+  {
+    "id": 2,
+    "priority": 3,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "requestDomains": [
+        "64mowan.top"
+      ],
+      "regexFilter": "^https://[^/]+/api/(codemao/auth/(session|probe)|cc-search-telemetry)([/?]|$)"
+    }
+  }
+]

@@ -15,6 +15,12 @@
 
  <!-- ============ 首页 ============ -->
  <div id="view-home" class="view active" data-page-node-id="oi6BCBeCNpqgJFUbVmbSii">
+<section class="cc-privacy-controls" style="margin:12px;padding:12px;border:1px solid #808080;border-radius:8px;line-height:1.6">
+ <label><input type="checkbox" id="cc-network-enabled"> 开启聊天联网（本次浏览器会话）</label><br>
+ <label><input type="checkbox" id="cc-site-access" disabled> 允许 CodeChat 官网联动</label>
+ <p style="margin:6px 0;font-size:12px">开启后向原作者服务器发送身份资料、在线状态和聊天内容。浏览器重启后需重新开启；平台 Cookie 不上传。</p>
+ <p id="cc-privacy-status" role="status" style="margin:0;font-size:12px">离线：不连接聊天服务器。</p>
+</section>
  <div id="popup-update-banner" class="popup-banner popup-banner-red" style="display:none;" data-page-node-id="1F31V2dWE22OEtQMdpcGs8">
  <div class="pb-icon" data-page-node-id="GNpga7Zw7CFY2mkrjMB9t5">!</div>
  <div class="pb-body" data-page-node-id="1K9Nzj9tgQMlE0ixapksS2">
@@ -211,8 +217,10 @@
  </div>
  </div>
  <script src="config.js"></script>
+<script src="privacy.js"></script>
 <script src="collab-shared.js"></script>
  <script src="myblocks-shared.js"></script>
  <script src="popup.js"></script>
+<script src="privacy-ui.js"></script>
 </body>
 </html>

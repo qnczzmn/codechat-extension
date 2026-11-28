@@ -68,6 +68,7 @@
       ],
       "js": [
         "config.js",
+        "privacy.js",
         "collab-shared.js",
         "myblocks-shared.js",
         "bcmp-parse.js",
@@ -87,6 +88,7 @@
       ],
       "js": [
         "config.js",
+        "privacy.js",
         "collab-shared.js",
         "myblocks-shared.js",
         "bcmp-render.js",
@@ -105,6 +107,7 @@
       ],
       "js": [
         "config.js",
+        "privacy.js",
         "codechat-site.js"
       ],
       "run_at": "document_idle"
@@ -143,5 +146,14 @@
       ]
     }
   ],
-  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsVMKsdvF6so62ug9xAzJ65/2GF+oK2j0a6vPgiYLS4BY62wUu+fcp8KfOKT3GjcpwZakGwljiYo5YYZlboDZqDprkYeIveT/fSK+xvM9TRDiHIfQeM5SlW7/wycRKeFdRfNYcWRJJtCIrdn/u1jQAPs4gyeFZD+ziwK205muWzMamHBQzertwmYsadlubkBT0jgmgyHq4lVYYpgB3lZoPz6q9C90xPPK9WmzzTM6F90k/EajrTaj1TAWpHaREU4Q6yMNFJ19DNNMxssTFDsONB9aJDZK20QWyLBkc4uhxTQ9MsaVNotj7ie8sQsGhYkbnQsqEY4YIDxpSHqOMsbDTQIDAQAB"
+  "minimum_chrome_version": "102",
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "privacy",
+        "enabled": true,
+        "path": "privacy-rules.json"
+      }
+    ]
+  }
 }

@@ -1048,28 +1048,6 @@ try {
         _selfFixTries = 3;   // 成功即停
     }
 
-    // ★ 2026-09-17：服务端签名票据——凭证改用「页面 document.cookie」
-    // 原因：扩展 SW 里的 chrome.cookies 在部分 Chrome 版本上读不到编程猫 cookie（采到的是空的/只有无关 cookie），
-    // 而 content script 就跑在编程猫页面上，document.cookie 是能拿到的。
-    var _pageSessionTried = false;
-    function _issueSessionFromPage() {
-        if (_pageSessionTried) return;
-        if (IS_CODECHAT_SITE) return;          // 官网页面没有编程猫 cookie
-        _pageSessionTried = true;
-        try {
-            var ck = document.cookie || '';
-            _ccLog('auth-issue', 'len=' + ck.length);
-            fetch(CC_SERVER + '/api/codemao/auth/session', {
-                method: 'POST', credentials: 'include',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ cookie: ck, fromPage: true, uid: (currentUser && currentUser.id) || '' })
-            })
-            .then(function(r) { return r.json().catch(function(){ return null; }); })
-            .then(function(d) { console.log('[CM][AUTH] 页面换票据结果:', JSON.stringify(d).slice(0, 160)); })
-            .catch(function(e) { console.log('[CM][AUTH] 页面换票据异常:', e && e.message); });
-        } catch(e) {}
-    }
-
     function onUserFound(data) {
         var rawLevel = typeof data.author_level === 'number' ? data.author_level : -1;
         var _newNick = _isPlaceholderNick(data && data.nickname) ? '' : String(data.nickname).trim();
@@ -1117,7 +1095,6 @@ try {
         _reportMyStatus(_ccMySurfStatus());
         injectUI();
         applyCustomTheme();
-        try { _issueSessionFromPage(); } catch(e) {}   // ★ 2026-09-17：登录后用页面 cookie 换签名票据（每页一次）
         try { _updateNotifBadge(); } catch(e) {}
         // 页面重新可见时同步一次状态（移除 focusin：它冒泡触发太频繁，
         // 点任意输入框/按钮都会发一次 set_status → user_online → 全服广播，造成在线列表反复刷新）
@@ -3056,7 +3033,7 @@ try {
                 if (!chrome.runtime.lastError && r && r.status) updateWsStatusIndicator(r.status);
             }); } catch(e) {}
         }
-        
+
         // ★ 2026-09-20：面板内切页动画——谁被显示出来就给它一个横向推入（主tab/子tab都覆盖）
         _cmWatchPanes(['cm-chat-messages', 'cm-online-users', 'cm-recruit-panel', 'cm-reviews-panel', 'cm-recruit-browse', 'cm-recruit-create', 'cm-recruit-apps', 'cm-recruit-mine', 'cm-reviews-browse', 'cm-reviews-mine', 'cm-reviews-create']);
 
@@ -3074,7 +3051,7 @@ try {
                     tab.classList.add('cm-tab-active');
                     tab.style.borderBottomColor = 'var(--theme-accent)';
                     tab.style.color = 'var(--theme-accent)';
-                    
+
                     var msgPanel = document.getElementById('cm-chat-messages');
                     var onlinePanel = document.getElementById('cm-online-users');
                     var inputArea = document.getElementById('cm-chat-input-area');

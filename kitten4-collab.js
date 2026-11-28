@@ -5559,20 +5559,6 @@ _k4CheckPunishment();
                 else if (d.id) { _mainReplies[d.id] = d; _bridgeSeen = true; }
             }, false);
         } catch (e) {}
-        // ★ dev109：搜索提速遥测中继——主世界 postMessage 过来（页面环境 fetch 可能被各种原因掐），
-        //   隔离世界用扩展 host_permissions 转发到自家服务器（fire-and-forget，纯性能计数）。
-        try {
-            window.addEventListener('message', function (ev) {
-                var d = ev && ev.data;
-                if (!d || d.__cc !== 1 || d.from !== 'cc-page' || d.op !== 'cc_search_tel') return;
-                try {
-                    fetch(CC_SERVER + '/api/cc-search-telemetry', {
-                        method: 'POST', headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(d.tel || {})
-                    }).catch(function () {});
-                } catch (e) {}
-            }, false);
-        } catch (e) {}
         function _mainAsk(op, payload, waitMs) {
             return new Promise(function (resolve) {
                 var id = 'cc' + Date.now() + Math.floor(Math.random() * 1000);
@@ -5938,7 +5924,7 @@ _k4CheckPunishment();
         } catch (e3) { /* 没有 runtime（极少见）：忽略 */ }
 
         function _serializeBlock(root, opt) {
-        
+
             if (!root || root.nodeType !== 1) return null;
             var r = _rectOf(root);
             if (!r || r.width < 8 || r.height < 8) return null;

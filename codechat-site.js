@@ -18,7 +18,7 @@
       .then(function(u) {
         if (u && u.id) {
           var data = JSON.stringify({ id: String(u.id), nickname: u.nickname || '', avatar: u.avatar || '', level: (typeof u.level === 'number') ? u.level : 0 });
-          window.postMessage({ type: 'CODECHAT_USER_SYNC', payload: data }, '*');
+          window.postMessage({ type: 'CODECHAT_USER_SYNC', payload: data }, location.origin);
           localStorage.setItem('codechat_user', data);
           reportOnSite();
         }
@@ -67,9 +67,10 @@
   // 官网请求授权：转发给 background 写官网 cookie
   // 官网请求加入协作：转发给 background（background 有 codemao cookie）
   window.addEventListener('message', function(e) {
+    if (e.source !== window || e.origin !== location.origin || location.origin !== CC_SERVER) return;
     // 过渡页插件探测：回 PONG 表示已装扩展
     if (e.data && e.data.type === 'CODECHAT_EXT_PING') {
-      try { window.postMessage({ type: 'CODECHAT_EXT_PONG' }, '*'); } catch(e2) {}
+      try { window.postMessage({ type: 'CODECHAT_EXT_PONG' }, location.origin); } catch(e2) {}
     }
     /* ★ 2026-11-03：官网「登录」按钮 → 自动使用身份（不再让用户选编程猫还是 PICKCAT）。
        扩展读两个站点的登录态 → 服务器合并成同一个 ccUid → 签发官网会话。 */
@@ -77,7 +78,7 @@
       try {
         chrome.runtime.sendMessage({ type: 'GRANT_SITE_AUTO' }, function(resp) {
           if (chrome.runtime.lastError) {
-            window.postMessage({ type: 'CODECHAT_GRANT_AUTO_RESULT', ok: false, loggedIn: false, reason: 'ext-error', msg: chrome.runtime.lastError.message || '' }, '*');
+            window.postMessage({ type: 'CODECHAT_GRANT_AUTO_RESULT', ok: false, loggedIn: false, reason: 'ext-error', msg: chrome.runtime.lastError.message || '' }, location.origin);
             return;
           }
           window.postMessage({
@@ -89,10 +90,10 @@
             caps: (resp && resp.caps) || null,
             reason: (resp && resp.reason) || '',
             msg: (resp && resp.msg) || ''
-          }, '*');
+          }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_GRANT_AUTO_RESULT', ok: false, loggedIn: false, reason: 'ext-error', msg: String(err && err.message || err) }, '*');
+        window.postMessage({ type: 'CODECHAT_GRANT_AUTO_RESULT', ok: false, loggedIn: false, reason: 'ext-error', msg: String(err && err.message || err) }, location.origin);
       }
     }
     /* ★ 2026-11-06 首次安装引导页（/welcome/）专用通道。
@@ -105,11 +106,11 @@
           var _obErr = '';
           try { _obErr = chrome.runtime.lastError ? (chrome.runtime.lastError.message || 'ext-error') : ''; } catch (eL) {}
           window.postMessage({ type: 'CODECHAT_ONBOARD_SCAN_RESULT', reqId: _obScanId,
-            result: resp || { ok: false, phase: 'error', reason: 'ext-error', msg: _obErr || '扩展没有回应' } }, '*');
+            result: resp || { ok: false, phase: 'error', reason: 'ext-error', msg: _obErr || '扩展没有回应' } }, location.origin);
         });
       } catch (err) {
         window.postMessage({ type: 'CODECHAT_ONBOARD_SCAN_RESULT', reqId: _obScanId,
-          result: { ok: false, phase: 'error', reason: 'ext-error', msg: String(err && err.message || err) } }, '*');
+          result: { ok: false, phase: 'error', reason: 'ext-error', msg: String(err && err.message || err) } }, location.origin);
       }
     }
     if (e.data && e.data.type === 'CODECHAT_ONBOARD_GET_SETTINGS') {
@@ -117,11 +118,11 @@
       try {
         chrome.runtime.sendMessage({ type: 'onboard_get_settings' }, function (resp) {
           window.postMessage({ type: 'CODECHAT_ONBOARD_GET_SETTINGS_RESULT', reqId: _obSetId,
-            result: resp || { ok: false } }, '*');
+            result: resp || { ok: false } }, location.origin);
         });
       } catch (err) {
         window.postMessage({ type: 'CODECHAT_ONBOARD_GET_SETTINGS_RESULT', reqId: _obSetId,
-          result: { ok: false, msg: String(err && err.message || err) } }, '*');
+          result: { ok: false, msg: String(err && err.message || err) } }, location.origin);
       }
     }
     if (e.data && e.data.type === 'CODECHAT_ONBOARD_THEME_SET') {
@@ -129,11 +130,11 @@
       try {
         chrome.runtime.sendMessage({ type: 'onboard_set_theme', theme: String(e.data.theme || '') }, function (resp) {
           window.postMessage({ type: 'CODECHAT_ONBOARD_THEME_RESULT', reqId: _obThemeId,
-            result: resp || { ok: false, msg: '扩展没有回应' } }, '*');
+            result: resp || { ok: false, msg: '扩展没有回应' } }, location.origin);
         });
       } catch (err) {
         window.postMessage({ type: 'CODECHAT_ONBOARD_THEME_RESULT', reqId: _obThemeId,
-          result: { ok: false, msg: String(err && err.message || err) } }, '*');
+          result: { ok: false, msg: String(err && err.message || err) } }, location.origin);
       }
     }
     if (e.data && e.data.type === 'CODECHAT_ONBOARD_BG_SET') {
@@ -143,11 +144,11 @@
           dataUrl: String(e.data.dataUrl || ''),
           opacity: e.data.opacity, brightness: e.data.brightness }, function (resp) {
           window.postMessage({ type: 'CODECHAT_ONBOARD_BG_RESULT', reqId: _obBgId,
-            result: resp || { ok: false, msg: '扩展没有回应' } }, '*');
+            result: resp || { ok: false, msg: '扩展没有回应' } }, location.origin);
         });
       } catch (err) {
         window.postMessage({ type: 'CODECHAT_ONBOARD_BG_RESULT', reqId: _obBgId,
-          result: { ok: false, msg: String(err && err.message || err) } }, '*');
+          result: { ok: false, msg: String(err && err.message || err) } }, location.origin);
       }
     }
     /* 2026-11-07 引导页第 2 步：页面上的「后台保持连接」开关 → background */
@@ -156,24 +157,24 @@
       try {
         chrome.runtime.sendMessage({ type: 'onboard_set_keep_alive', keepAlive: e.data.keepAlive !== false }, function (resp) {
           window.postMessage({ type: 'CODECHAT_ONBOARD_KEEP_ALIVE_RESULT', reqId: _obKaId,
-            result: resp || { ok: false, msg: '扩展没有回应' } }, '*');
+            result: resp || { ok: false, msg: '扩展没有回应' } }, location.origin);
         });
       } catch (err) {
         window.postMessage({ type: 'CODECHAT_ONBOARD_KEEP_ALIVE_RESULT', reqId: _obKaId,
-          result: { ok: false, msg: String(err && err.message || err) } }, '*');
+          result: { ok: false, msg: String(err && err.message || err) } }, location.origin);
       }
     }
     if (e.data && e.data.type === 'CODECHAT_REQUEST_GRANT') {
       try {
         chrome.runtime.sendMessage({ type: 'GRANT_SITE_SYNC' }, function(resp) {
           if (chrome.runtime.lastError) {
-            window.postMessage({ type: 'CODECHAT_GRANT_RESULT', ok: false }, '*');
+            window.postMessage({ type: 'CODECHAT_GRANT_RESULT', ok: false }, location.origin);
             return;
           }
-          window.postMessage({ type: 'CODECHAT_GRANT_RESULT', ok: !!(resp && resp.ok), loggedIn: !!(resp && resp.loggedIn) }, '*');
+          window.postMessage({ type: 'CODECHAT_GRANT_RESULT', ok: !!(resp && resp.ok), loggedIn: !!(resp && resp.loggedIn) }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_GRANT_RESULT', ok: false }, '*');
+        window.postMessage({ type: 'CODECHAT_GRANT_RESULT', ok: false }, location.origin);
       }
     }
     // ★ 2026-11-01 CC 层 v3：官网「用 PICKCAT 登录」授权请求 → background 断言并写官网 cookie
@@ -181,7 +182,7 @@
       try {
         chrome.runtime.sendMessage({ type: 'GRANT_SITE_SYNC_PICKCAT' }, function(resp) {
           if (chrome.runtime.lastError) {
-            window.postMessage({ type: 'CODECHAT_GRANT_PICKCAT_RESULT', ok: false, loggedIn: false, reason: 'ext-error', msg: chrome.runtime.lastError.message || '' }, '*');
+            window.postMessage({ type: 'CODECHAT_GRANT_PICKCAT_RESULT', ok: false, loggedIn: false, reason: 'ext-error', msg: chrome.runtime.lastError.message || '' }, location.origin);
             return;
           }
           window.postMessage({
@@ -191,10 +192,10 @@
             ccUid: (resp && resp.ccUid) || '',
             reason: (resp && resp.reason) || '',
             msg: (resp && resp.msg) || ''
-          }, '*');
+          }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_GRANT_PICKCAT_RESULT', ok: false, loggedIn: false, reason: 'ext-error', msg: String(err && err.message || err) }, '*');
+        window.postMessage({ type: 'CODECHAT_GRANT_PICKCAT_RESULT', ok: false, loggedIn: false, reason: 'ext-error', msg: String(err && err.message || err) }, location.origin);
       }
     }
     if (e.data && e.data.type === 'CODECHAT_RECRUIT_JOIN') {
@@ -205,10 +206,10 @@
           inviteCode: e.data.inviteCode,
           userId: e.data.userId
         }, function(resp) {
-          window.postMessage({ type: 'CODECHAT_RECRUIT_JOIN_RESULT', result: resp || {} }, '*');
+          window.postMessage({ type: 'CODECHAT_RECRUIT_JOIN_RESULT', result: resp || {} }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_RECRUIT_JOIN_RESULT', result: { success: false, msg: err.message } }, '*');
+        window.postMessage({ type: 'CODECHAT_RECRUIT_JOIN_RESULT', result: { success: false, msg: err.message } }, location.origin);
       }
     }
     // 官网请求「获取我的作品」：转发给 background（background 有编程猫登录态），
@@ -216,10 +217,10 @@
     if (e.data && e.data.type === 'CODECHAT_GET_MY_WORKS') {
       try {
         chrome.runtime.sendMessage({ type: 'get_my_works' }, function(resp) {
-          window.postMessage({ type: 'CODECHAT_GET_MY_WORKS_RESULT', result: resp || {} }, '*');
+          window.postMessage({ type: 'CODECHAT_GET_MY_WORKS_RESULT', result: resp || {} }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_GET_MY_WORKS_RESULT', result: { success: false, msg: err.message } }, '*');
+        window.postMessage({ type: 'CODECHAT_GET_MY_WORKS_RESULT', result: { success: false, msg: err.message } }, location.origin);
       }
     }
     // 官网请求发布招募：转发给 background（background 有编程猫登录态），
@@ -227,40 +228,40 @@
     if (e.data && e.data.type === 'CODECHAT_RECRUIT_CREATE') {
       try {
         chrome.runtime.sendMessage({ type: 'recruitment_create', postData: e.data.postData }, function(resp) {
-          window.postMessage({ type: 'CODECHAT_RECRUIT_CREATE_RESULT', result: resp || {} }, '*');
+          window.postMessage({ type: 'CODECHAT_RECRUIT_CREATE_RESULT', result: resp || {} }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_RECRUIT_CREATE_RESULT', result: { success: false, msg: err.message } }, '*');
+        window.postMessage({ type: 'CODECHAT_RECRUIT_CREATE_RESULT', result: { success: false, msg: err.message } }, location.origin);
       }
     }
     // 官网生成 Share-Join 公开分享链接：转发给 background（background 代持编程猫 cookie，服务端四重校验）
     if (e.data && e.data.type === 'CODECHAT_SHARE_JOIN_GENERATE') {
       try {
         chrome.runtime.sendMessage({ type: 'share_join_generate', postId: e.data.postId, days: e.data.days, maxCount: e.data.maxCount, authorId: e.data.authorId }, function(resp) {
-          window.postMessage({ type: 'CODECHAT_SHARE_JOIN_GENERATE_RESULT', result: resp || {} }, '*');
+          window.postMessage({ type: 'CODECHAT_SHARE_JOIN_GENERATE_RESULT', result: resp || {} }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_SHARE_JOIN_GENERATE_RESULT', result: { success: false, msg: err.message } }, '*');
+        window.postMessage({ type: 'CODECHAT_SHARE_JOIN_GENERATE_RESULT', result: { success: false, msg: err.message } }, location.origin);
       }
     }
     // 官网作废 Share-Join 分享链接
     if (e.data && e.data.type === 'CODECHAT_SHARE_JOIN_REVOKE') {
       try {
         chrome.runtime.sendMessage({ type: 'share_join_revoke', token: e.data.token, authorId: e.data.authorId }, function(resp) {
-          window.postMessage({ type: 'CODECHAT_SHARE_JOIN_REVOKE_RESULT', result: resp || {} }, '*');
+          window.postMessage({ type: 'CODECHAT_SHARE_JOIN_REVOKE_RESULT', result: resp || {} }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_SHARE_JOIN_REVOKE_RESULT', result: { success: false, msg: err.message } }, '*');
+        window.postMessage({ type: 'CODECHAT_SHARE_JOIN_REVOKE_RESULT', result: { success: false, msg: err.message } }, location.origin);
       }
     }
     // 过渡页「用本人登录态直接加入」：转发给 background → 编程猫页 content script 调 socketcoll（无闪现）
     if (e.data && e.data.type === 'CODECHAT_JOIN_BY_CODE') {
       try {
         chrome.runtime.sendMessage({ type: 'join_by_code', inviteCode: e.data.inviteCode, workId: e.data.workId }, function(resp) {
-          window.postMessage({ type: 'CODECHAT_JOIN_BY_CODE_RESULT', result: resp || {} }, '*');
+          window.postMessage({ type: 'CODECHAT_JOIN_BY_CODE_RESULT', result: resp || {} }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_JOIN_BY_CODE_RESULT', result: { success: false, msg: err.message } }, '*');
+        window.postMessage({ type: 'CODECHAT_JOIN_BY_CODE_RESULT', result: { success: false, msg: err.message } }, location.origin);
       }
     }
     // 官网请求粉丝/关注数：转发给 background（background 有编程猫 cookie）
@@ -268,13 +269,13 @@
       try {
         chrome.runtime.sendMessage({ type: 'get_user_social_stats', uid: e.data.uid }, function(resp) {
           if (chrome.runtime.lastError) {
-            window.postMessage({ type: 'CODECHAT_SOCIAL_RES', reqId: e.data.reqId, result: null }, '*');
+            window.postMessage({ type: 'CODECHAT_SOCIAL_RES', reqId: e.data.reqId, result: null }, location.origin);
             return;
           }
-          window.postMessage({ type: 'CODECHAT_SOCIAL_RES', reqId: e.data.reqId, result: resp || null }, '*');
+          window.postMessage({ type: 'CODECHAT_SOCIAL_RES', reqId: e.data.reqId, result: resp || null }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_SOCIAL_RES', reqId: e.data.reqId, result: null }, '*');
+        window.postMessage({ type: 'CODECHAT_SOCIAL_RES', reqId: e.data.reqId, result: null }, location.origin);
       }
     }
     // 官网关注/取关：转发给 background（background 带 cookie POST /nemo/v2/user/<id>/follow）
@@ -284,26 +285,26 @@
       try {
         chrome.runtime.sendMessage({ type: 'user_follow_status', uid: e.data.uid }, function (resp) {
           if (chrome.runtime.lastError) {
-            window.postMessage({ type: 'CODECHAT_FOLLOW_STATUS_RESULT', reqId: e.data.reqId, result: { success: false } }, '*');
+            window.postMessage({ type: 'CODECHAT_FOLLOW_STATUS_RESULT', reqId: e.data.reqId, result: { success: false } }, location.origin);
             return;
           }
-          window.postMessage({ type: 'CODECHAT_FOLLOW_STATUS_RESULT', reqId: e.data.reqId, result: resp || { success: false } }, '*');
+          window.postMessage({ type: 'CODECHAT_FOLLOW_STATUS_RESULT', reqId: e.data.reqId, result: resp || { success: false } }, location.origin);
         });
       } catch (err) {
-        window.postMessage({ type: 'CODECHAT_FOLLOW_STATUS_RESULT', reqId: e.data.reqId, result: { success: false } }, '*');
+        window.postMessage({ type: 'CODECHAT_FOLLOW_STATUS_RESULT', reqId: e.data.reqId, result: { success: false } }, location.origin);
       }
     }
     if (e.data && e.data.type === 'CODECHAT_FOLLOW_REQ') {
       try {
         chrome.runtime.sendMessage({ type: 'user_follow', uid: e.data.uid, follow: !!e.data.follow }, function(resp) {
           if (chrome.runtime.lastError) {
-            window.postMessage({ type: 'CODECHAT_FOLLOW_RESULT', reqId: e.data.reqId, result: { success: false, msg: '扩展上下文失效' } }, '*');
+            window.postMessage({ type: 'CODECHAT_FOLLOW_RESULT', reqId: e.data.reqId, result: { success: false, msg: '扩展上下文失效' } }, location.origin);
             return;
           }
-          window.postMessage({ type: 'CODECHAT_FOLLOW_RESULT', reqId: e.data.reqId, result: resp || {} }, '*');
+          window.postMessage({ type: 'CODECHAT_FOLLOW_RESULT', reqId: e.data.reqId, result: resp || {} }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_FOLLOW_RESULT', reqId: e.data.reqId, result: { success: false, msg: err.message } }, '*');
+        window.postMessage({ type: 'CODECHAT_FOLLOW_RESULT', reqId: e.data.reqId, result: { success: false, msg: err.message } }, location.origin);
       }
     }
     // 官网修改「正在做什么」：转发给 background（background 带 cookie 调编程猫 doing 接口）
@@ -311,43 +312,43 @@
       try {
         chrome.runtime.sendMessage({ type: 'update_user_doing', uid: e.data.uid, text: e.data.text }, function(resp) {
           if (chrome.runtime.lastError) {
-            window.postMessage({ type: 'CODECHAT_DOING_UPDATE_RESULT', reqId: e.data.reqId, result: { success: false, msg: '扩展上下文失效' } }, '*');
+            window.postMessage({ type: 'CODECHAT_DOING_UPDATE_RESULT', reqId: e.data.reqId, result: { success: false, msg: '扩展上下文失效' } }, location.origin);
             return;
           }
-          window.postMessage({ type: 'CODECHAT_DOING_UPDATE_RESULT', reqId: e.data.reqId, result: resp || {} }, '*');
+          window.postMessage({ type: 'CODECHAT_DOING_UPDATE_RESULT', reqId: e.data.reqId, result: resp || {} }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_DOING_UPDATE_RESULT', reqId: e.data.reqId, result: { success: false, msg: err.message } }, '*');
+        window.postMessage({ type: 'CODECHAT_DOING_UPDATE_RESULT', reqId: e.data.reqId, result: { success: false, msg: err.message } }, location.origin);
       }
     }
     // 官网请求作品信息：转发给 background（background 有编程猫登录态），由编程猫页面 content script 用本人登录态直连获取
     if (e.data && e.data.type === 'CODECHAT_RECRUIT_WORKINFO') {
       try {
         chrome.runtime.sendMessage({ type: 'recruitment_workinfo', workId: e.data.workId }, function(resp) {
-          window.postMessage({ type: 'CODECHAT_RECRUIT_WORKINFO_RESULT', reqId: e.data.reqId, result: resp || {} }, '*');
+          window.postMessage({ type: 'CODECHAT_RECRUIT_WORKINFO_RESULT', reqId: e.data.reqId, result: resp || {} }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_RECRUIT_WORKINFO_RESULT', reqId: e.data.reqId, result: { success: false, msg: err.message } }, '*');
+        window.postMessage({ type: 'CODECHAT_RECRUIT_WORKINFO_RESULT', reqId: e.data.reqId, result: { success: false, msg: err.message } }, location.origin);
       }
     }
     // 官网查询「我是否已关注 TA」（用本人编程猫登录态；服务端无 cookie 拿不到）
     if (e.data && e.data.type === 'CODECHAT_ATTENTION_STATUS') {
       try {
         chrome.runtime.sendMessage({ type: 'get_attention_status', uid: e.data.uid }, function(resp) {
-          window.postMessage({ type: 'CODECHAT_ATTENTION_STATUS_RESULT', reqId: e.data.reqId, result: resp || { ok: false } }, '*');
+          window.postMessage({ type: 'CODECHAT_ATTENTION_STATUS_RESULT', reqId: e.data.reqId, result: resp || { ok: false } }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_ATTENTION_STATUS_RESULT', reqId: e.data.reqId, result: { ok: false } }, '*');
+        window.postMessage({ type: 'CODECHAT_ATTENTION_STATUS_RESULT', reqId: e.data.reqId, result: { ok: false } }, location.origin);
       }
     }
     // ★ wr13（2026-10-06）资料编辑页「从编程猫获取」→ background（带编程猫登录态取资料）
     if (e.data && e.data.type === 'CODECHAT_PROFILE_REQ') {
       try {
         chrome.runtime.sendMessage({ type: 'get_codemao_profile', uid: e.data.uid }, function(resp) {
-          window.postMessage({ type: 'CODECHAT_PROFILE_RESULT', reqId: e.data.reqId, result: resp || { ok: false } }, '*');
+          window.postMessage({ type: 'CODECHAT_PROFILE_RESULT', reqId: e.data.reqId, result: resp || { ok: false } }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_PROFILE_RESULT', reqId: e.data.reqId, result: { ok: false, msg: err.message } }, '*');
+        window.postMessage({ type: 'CODECHAT_PROFILE_RESULT', reqId: e.data.reqId, result: { ok: false, msg: err.message } }, location.origin);
       }
     }
     // ★ 2026-09-25：开源积木「获取」→ background（background 带会话票据调服务端，
@@ -372,7 +373,7 @@
         var _osbReply = function (resp) {
             if (_osbReplied) return;
             _osbReplied = true;
-            try { window.postMessage({ type: 'CODECHAT_OSB_GET_RESULT', result: resp || {} }, '*'); } catch (e2) {}
+            try { window.postMessage({ type: 'CODECHAT_OSB_GET_RESULT', result: resp || {} }, location.origin); } catch (e2) {}
         };
         /* 3 秒探活：正常直连 1~2 秒内必有结果；没有就 ping 后台，ping 也不通 = 扩展已失效（扩展刷新后老页面脚本必死，Chrome 机制）。
            回明确错误，绝不无限转圈。 */
@@ -403,7 +404,7 @@
         });
       } catch(err) {
         _ccLog('err', '转发抛异常: ' + (err && err.message));
-        try { window.postMessage({ type: 'CODECHAT_OSB_GET_RESULT', result: { success: false, msg: err.message } }, '*'); } catch (e2) {}
+        try { window.postMessage({ type: 'CODECHAT_OSB_GET_RESULT', result: { success: false, msg: err.message } }, location.origin); } catch (e2) {}
       }
     }
     // ★ 2026-10-17：官网「从我的背包获取」/「获取到背包」→ background relay（编程猫页登录态直连）
@@ -411,13 +412,13 @@
       try {
         chrome.runtime.sendMessage({ type: 'backpack_list' }, function(resp) {
           if (chrome.runtime.lastError) {
-            window.postMessage({ type: 'CODECHAT_BACKPACK_LIST_RESULT', result: { success: false, msg: '扩展上下文失效' } }, '*');
+            window.postMessage({ type: 'CODECHAT_BACKPACK_LIST_RESULT', result: { success: false, msg: '扩展上下文失效' } }, location.origin);
             return;
           }
-          window.postMessage({ type: 'CODECHAT_BACKPACK_LIST_RESULT', result: resp || {} }, '*');
+          window.postMessage({ type: 'CODECHAT_BACKPACK_LIST_RESULT', result: resp || {} }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_BACKPACK_LIST_RESULT', result: { success: false, msg: err.message } }, '*');
+        window.postMessage({ type: 'CODECHAT_BACKPACK_LIST_RESULT', result: { success: false, msg: err.message } }, location.origin);
       }
     }
     // ★ 2026-10-18：背包积木「编辑器真渲染」中继——官网把 bcmp 原文交给扩展，
@@ -428,13 +429,13 @@
       try {
         chrome.runtime.sendMessage({ type: 'osb_render_bcmp', bcmp: e.data.bcmp }, function(resp) {
           if (chrome.runtime.lastError) {
-            window.postMessage({ type: 'CODECHAT_OSB_RENDER_BCMP_RESULT', reqId: e.data.reqId, result: { ok: false, error: '扩展上下文失效' } }, '*');
+            window.postMessage({ type: 'CODECHAT_OSB_RENDER_BCMP_RESULT', reqId: e.data.reqId, result: { ok: false, error: '扩展上下文失效' } }, location.origin);
             return;
           }
-          window.postMessage({ type: 'CODECHAT_OSB_RENDER_BCMP_RESULT', reqId: e.data.reqId, result: resp || { ok: false, error: '扩展无响应' } }, '*');
+          window.postMessage({ type: 'CODECHAT_OSB_RENDER_BCMP_RESULT', reqId: e.data.reqId, result: resp || { ok: false, error: '扩展无响应' } }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_OSB_RENDER_BCMP_RESULT', reqId: e.data.reqId, result: { ok: false, error: err.message } }, '*');
+        window.postMessage({ type: 'CODECHAT_OSB_RENDER_BCMP_RESULT', reqId: e.data.reqId, result: { ok: false, error: err.message } }, location.origin);
       }
     }
     // ★ 2026-10-21：官网「再创作」→ background 在编程猫登录态下 POST /nemo/v2/works/{id}/fork
@@ -442,13 +443,13 @@
       try {
         chrome.runtime.sendMessage({ type: 'osb_fork_work', workId: e.data.workId }, function(resp) {
           if (chrome.runtime.lastError) {
-            window.postMessage({ type: 'CODECHAT_OSB_FORK_RESULT', reqId: e.data.reqId, result: { success: false, msg: '扩展上下文失效' } }, '*');
+            window.postMessage({ type: 'CODECHAT_OSB_FORK_RESULT', reqId: e.data.reqId, result: { success: false, msg: '扩展上下文失效' } }, location.origin);
             return;
           }
-          window.postMessage({ type: 'CODECHAT_OSB_FORK_RESULT', reqId: e.data.reqId, result: resp || { success: false, msg: '扩展无响应' } }, '*');
+          window.postMessage({ type: 'CODECHAT_OSB_FORK_RESULT', reqId: e.data.reqId, result: resp || { success: false, msg: '扩展无响应' } }, location.origin);
         });
       } catch(err) {
-        window.postMessage({ type: 'CODECHAT_OSB_FORK_RESULT', reqId: e.data.reqId, result: { success: false, msg: err.message } }, '*');
+        window.postMessage({ type: 'CODECHAT_OSB_FORK_RESULT', reqId: e.data.reqId, result: { success: false, msg: err.message } }, location.origin);
       }
     }
     // 官网退出登录 → 告知扩展撤回授权（否则扩展仍会用编程猫 cookie 替官网动作，且会把 uid cookie 又写回来）
@@ -460,18 +461,18 @@
   // 监听后台通知：编程猫已退出登录 → 转发给页面撤回授权
   chrome.runtime.onMessage.addListener(function(msg) {
     if (msg && msg.type === 'SITE_USER_LOGOUT') {
-      window.postMessage({ type: 'CODECHAT_USER_LOGOUT' }, '*');
+      window.postMessage({ type: 'CODECHAT_USER_LOGOUT' }, location.origin);
     }
     /* ★ 2026-11-06：引导页双身份扫描的分阶段进度（background 主动推给本页面）。
        只驱动「打开站点 / 核对登录态」两处真实阶段，不是假进度。 */
     /* ★★★ 2026-11-09 混发获取总进度：background → 本站脚本 → 页面 */
     if (msg && msg.type === 'OSB_GET_PROGRESS') {
-      try { window.postMessage({ type: 'CODECHAT_OSB_GET_PROGRESS', postId: msg.postId, progress: msg.progress }, '*'); } catch (e) {}
+      try { window.postMessage({ type: 'CODECHAT_OSB_GET_PROGRESS', postId: msg.postId, progress: msg.progress }, location.origin); } catch (e) {}
     }
     if (msg && msg.type === 'CODECHAT_ONBOARD_PROGRESS') {
       try {
         window.postMessage({ type: 'CODECHAT_ONBOARD_PROGRESS', reqId: msg.reqId || '',
-          phase: msg.phase || '', detail: msg.detail || '' }, '*');
+          phase: msg.phase || '', detail: msg.detail || '' }, location.origin);
       } catch (e) {}
     }
   });

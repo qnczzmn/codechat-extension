@@ -91,29 +91,6 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev299-csp
     var CC = '[CCSearch]';
     var VER = 'dev182';
     var REQ = null;
-    // 遥测双通道：①MAIN world 直连 fetch ②postMessage→隔离世界(kitten4-collab)用扩展权限转发。
-    // 心跳阶段：bridge_boot(页面加载) / trojan_ok(找到 webpack 模块) / patch_ok(补丁完成) /
-    //           build_ok / build_err / trojan_timeout(30s 没等到 Jxq/)。root 用 GET /api/cc-search-telemetry 收。
-    function _tel(stage, err, svc) {
-      try {
-        var payload = {
-          ver: VER, stage: String(stage || ''), err: String(err || '').slice(0, 280),
-          fast: (typeof capStat !== 'undefined' && capStat) ? capStat.fast : 0,
-          fallback: (typeof capStat !== 'undefined' && capStat) ? capStat.fallback : 0,
-          ms: (typeof capStat !== 'undefined' && capStat) ? capStat.ms : 0,
-          types: svc && svc.dict && svc.dict.data ? Object.keys(svc.dict.data).length : 0
-        };
-        try {
-          fetch(CC_SERVER + '/api/cc-search-telemetry', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          }).then(function () {}, function () {}).catch(function () {});
-        } catch (e) {}
-        try { window.postMessage({ __cc: 1, from: 'cc-page', op: 'cc_search_tel', tel: payload }, '*'); } catch (e) {}
-      } catch (e) {}
-    }
-    _tel('bridge_boot');
-
     // ---- 1) webpack 特洛伊：见 pushTrojan（第 4 节，dev111 改为可重推+扫描式） ----
 
     // ---- 2) mock-builder v2：对积木定义跑一次 init()，捕获 append_field 的全部字段 ----
@@ -476,14 +453,14 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev299-csp
               try { st = s.get_state(); } catch (e3) { continue; }
               if (st && (st.theatre_state || st.project_state)) {
                 window.__ccKStore = s;
-                _tel('gsui_store', 'ok:' + ids[j] + ';th=' + !!st.theatre_state, null);
+
                 return s;
               }
             }
           }
         }
       } catch (e4) {
-        _tel('gsui_store', 'err:' + (e4 && e4.message), null);
+
       }
       return null;
     }
@@ -556,7 +533,7 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev299-csp
           f = f.return;
         }
         // 兜底：老版 redux 把 store 挂在 context 上，Provider 可能是 contextType 类组件
-        _tel('gsui_store', 'pick_fail', null);
+
       } catch (e5) {}
       return null;
     }
@@ -583,7 +560,7 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev299-csp
         } catch (e) {}
         return orig.call(this, st, cb);
       };
-      _tel('gsui_hooked', null, null);
+
       console.log(CC + ' 全局搜索增强已挂载（最近搜索 + 范围过滤）');
     }
     // ---- 3.7b) 搜索增强面板：body + fixed，JS 精确对齐（绝不碰官方 DOM）----
@@ -798,7 +775,7 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev299-csp
         try { var s2 = gPickStoreByModule(); if (s2) st = s2.get_state(); } catch (e1) {}
       }
       if (!gStoreOk(st)) {
-        if (gStoreTried < 5) { gStoreTried++; _tel('gsui_store', 'miss;range=' + gRangeNow, null); }
+        if (gStoreTried < 5) { gStoreTried++;  }
         return list;
       }
       try {
@@ -815,7 +792,7 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev299-csp
           });
           return out;
         }
-      } catch (e2) { _tel('gsui_store', 'err:' + (e2 && e2.message), null); }
+      } catch (e2) {  }
       return list;
     }
     function gCurScope() {
@@ -939,7 +916,7 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev299-csp
       clr.addEventListener('mousedown', function (e) {
         e.preventDefault(); e.stopPropagation();
         gClearHist(); gPanelRender();
-        _tel('gsui_hist', 'clear', null);
+
       });
       bar.appendChild(chips); bar.appendChild(clr);
 
@@ -1004,7 +981,7 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev299-csp
           e.preventDefault(); e.stopPropagation();
           gSetRange(r[0]);
           gPanelRender();
-          _tel('gsui_range', r[0] + ';' + gCurScope(), null);
+
           var kw = gBoundInput ? gHistNorm(gBoundInput.value) : '';
           if (kw) { gCacheKw = kw; gSetInputValue(gBoundInput, kw); }
           else gPanelShow(true);
@@ -1047,7 +1024,7 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev299-csp
         del.addEventListener('mousedown', function (e) {
           e.preventDefault(); e.stopPropagation();
           gDelHist(h.kw); gPanelRender();
-          _tel('gsui_hist', 'del:' + h.kw, null);
+
         });
         row.addEventListener('mousedown', function (e) {
           if (e.target === del || del.contains(e.target)) return;
@@ -1282,7 +1259,7 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev299-csp
           p.style.transform = 'translateY(0)';
         });
       });
-      if (gTelPanelSent < 3) { gTelPanelSent++; _tel('gsui_show', 'w=' + p.offsetWidth + ';h=' + p.offsetHeight + ';top=' + p.style.top, null); }
+      if (gTelPanelSent < 3) { gTelPanelSent++;  }
     }
     /* dev135【用户实拍第 N 次：面板收了，输入框就是不缩】——这次挖到官方源码真因了
  * ══════════════════════════════════════════════════════════════════════
@@ -1405,7 +1382,7 @@ function maybeShrinkOfficial() {
       };
       gLeaveHooked = comp;
       try { comp.forceUpdate(); } catch (e4) {}
-      _tel('gsui_leavehook', 'ok', null);
+
     }
 
     /* dev133：gWake 只解除抑制窗，不再置 focused 标记。
@@ -1451,7 +1428,7 @@ function maybeShrinkOfficial() {
       } catch (e2) {}
       try { gFiberStore(inp); } catch (e3) {}
       try { gPickStoreByModule(); } catch (e4b) {}
-      _tel('gsui_bind', 'ph=' + String((inp.getAttribute && inp.getAttribute('placeholder')) || '').slice(0, 12), null);
+
     }
 
     /* dev137【问题3 根因：收缩态根本没有 input，面板永远不显示】
@@ -1541,7 +1518,7 @@ function maybeShrinkOfficial() {
         }, true);
         gEntryHooked = 1;
         gEntryNode = btn;
-        _tel('gsui_entry', 'bound', null);
+
         return true;
       } catch (e) { return false; }
     }
@@ -1751,17 +1728,17 @@ function maybeShrinkOfficial() {
               // 立即中止官方流程（同步 throw 是唯一能真正阻止编译的手段），
               // 然后让出主线程再弹异步框——这样框能正常绘制、按钮能点。
               gPendingBlockId = (this && (this.id || (this.get_id && this.get_id()))) || '';
-              try { _tel('debug_ask_async'); } catch (e) {}
+
               setTimeout(function () {
                 gAskAsync().then(function (ok) {
                   if (ok) {
-                    _tel('debug_confirmed');
+
                     if (!gReplayClick(gPendingBlockId)) {
                       // 重放失败兜底：至少告知用户手动再点一次
                       try { console.warn(CC + ' 重放点击失败，请手动再次点击该积木运行'); } catch (e) {}
                     }
                   } else {
-                    try { _tel('debug_cancelled'); } catch (e) {}
+
                   }
                   gPendingBlockId = '';
                 });
@@ -1775,7 +1752,7 @@ function maybeShrinkOfficial() {
         window.__ccDebugPrompt = function (onoff) {
           try { localStorage.setItem('cc_debug_prompt', onoff ? 'on' : 'off'); return 'cc_debug_prompt=' + (onoff ? 'on' : 'off'); } catch (e) { return 'fail'; }
         };
-        _tel('debugconfirm_patched', null, null);
+
         console.log(CC + ' 调试运行确认弹窗已启用（全异步，关闭：__ccDebugPrompt(false)）');
         return true;
       } catch (e) { return false; }
@@ -1818,7 +1795,7 @@ function maybeShrinkOfficial() {
               return origGet.apply(this, arguments);
             };
             window.__ccGSearchPatchedId = id;
-            _tel('gsearch_patched', id, null);
+
             console.log(CC + ' 全局积木搜索提速已应用 [' + id + ']（骨架缓存架构）');
             return true;
           }
@@ -1848,14 +1825,14 @@ function maybeShrinkOfficial() {
             try { self.update_search_category(true); } catch (e) {}
             try { self.send_data_to_worker(); } catch (e) {}
             try { if (self.last_search_keyword) self.async_search(self.last_search_keyword); } catch (e) {}
-            try { _tel('build_ok', '', self); } catch (e) {}
+
           };
-          try { _tel('init_dict_called'); } catch (e) {}
+
           try {
             fastUpdateChunked(this.dict, finish);
           } catch (e) {
             try { console.warn('[CCSearch] 快速路径异常，回退官方同步构建：', e && e.message || e); } catch (e3) {}
-            try { _tel('build_err', (e && e.message) || String(e), self); } catch (e3) {}
+
             try { this.dict.update(); } catch (e2) {}
             finish();
           }
@@ -1863,7 +1840,7 @@ function maybeShrinkOfficial() {
 
         // ④send_data_to_worker：签名缓存（重复开面板零开销）
         zProto.send_data_to_worker = function () {
-          try { _tel('send_data'); } catch (e) {}
+
           if (!this.worker || this.is_initing) return;
           try {
             var sig = [];
@@ -1915,7 +1892,7 @@ function maybeShrinkOfficial() {
         };
 
         window.__ccSearchPatchReady = true;
-        _tel('patch_ok', '', svc);
+
         console.log(CC + ' 积木搜索提速补丁 ' + VER + ' 已应用' + (tag ? ' [' + tag + ']' : '') + '（XML 直读+分块+免 300ms+worker 数据缓存）');
         // dev110 心跳：search 调用探针（判官方流程是否走的这份副本）
         /* dev142【★★★ 在这里接"范围剪枝"—— 官方所有搜索必经 zProto.search】
@@ -1936,7 +1913,7 @@ function maybeShrinkOfficial() {
         try {
           var origSearch = zProto.search;
           zProto.search = function (e) {
-            try { _tel('search_called', String(e || '').slice(0, 20), this); } catch (e2) {}
+
             try {
               if (typeof gPruneByLocal === 'function' && gPruneByLocal(e)) {
                 /* 剪掉了：把官方结果列表清空，让 UI 立刻显示"无结果"，
@@ -1945,7 +1922,7 @@ function maybeShrinkOfficial() {
                 if (this && typeof this.setState === 'function') {
                   this.setState({ screen_list: [], shrink_result_with_animation: !1 });
                 }
-                _tel('gsui_pruned', String(e || '').slice(0, 20), null);
+
                 diag.lastPruneKw = String(e || '').slice(0, 20);
                 return;
               }
@@ -1957,7 +1934,7 @@ function maybeShrinkOfficial() {
         return true;
       } catch (e) {
         console.warn(CC + ' 补丁失败（官方路径不受影响）', e);
-        _tel('patch_err', (e && e.message) || String(e), svc || null);
+
         return false;
       }
     }
@@ -2022,7 +1999,7 @@ function maybeShrinkOfficial() {
           if (svc) { svcRef = svc; if (bootPatchCore(svc, req, ids[i])) patched++; }
         }
       } catch (e) {}
-      try { _tel('rescan', 'found=' + found + ';patched=' + patched + ';via=' + viaTag, svcRef); } catch (e) {}
+
       try { patchGlobalSearch(req); } catch (e) {}
       // dev116 接线：纯 DOM 路线（不再执行任何 webpack 模块）
       try { gWatchSearchInput(); } catch (e) {}
@@ -2051,13 +2028,13 @@ function maybeShrinkOfficial() {
           for (var k in n.m) { cnt++; if (cnt > 300) break; }
           if (cnt > 300) {
             REQ = n;
-            if (!__trojanTold) { __trojanTold = true; _tel('trojan_ok'); }
+            if (!__trojanTold) { __trojanTold = true;  }
             rescan(n, 'trojan');
             return;
           }
         } catch (err) {}
         if (++tries < 300) setTimeout(wait, 100);
-        else if (!__trojanTold) { __trojanTold = true; _tel('trojan_timeout'); }
+        else if (!__trojanTold) { __trojanTold = true;  }
       })();
     };
     function pushTrojan() {

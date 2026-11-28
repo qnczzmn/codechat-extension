@@ -102,6 +102,12 @@ body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;backgr
 </aside>
 
 <main class="main">
+<section class="cc-privacy-controls" style="margin:12px;padding:12px;border:1px solid #808080;border-radius:8px;line-height:1.6">
+ <label><input type="checkbox" id="cc-network-enabled"> 开启聊天联网（本次浏览器会话）</label><br>
+ <label><input type="checkbox" id="cc-site-access" disabled> 允许 CodeChat 官网联动</label>
+ <p style="margin:6px 0;font-size:12px">开启后向原作者服务器发送身份资料、在线状态和聊天内容。浏览器重启后需重新开启；平台 Cookie 不上传。</p>
+ <p id="cc-privacy-status" role="status" style="margin:0;font-size:12px">离线：不连接聊天服务器。</p>
+</section>
   <!-- 常规 -->
   <section data-nav-panel="general">
     <div class="sec-title">常规</div>
@@ -363,8 +369,8 @@ body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;backgr
       <div class="sec-desc" style="margin-bottom:10px;">所有启用的源都会被并发查询，取其中<b>版本最高</b>的一个为准（不再按顺序「首个成功即停」）。</div>
       <div id="cc-us-list"></div>
       <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
-        <button class="btn btn-ghost" id="cc-us-add">+ 添加源</button>
-        <button class="btn btn-ghost" id="cc-us-reset">恢复默认</button>
+        <button class="btn btn-ghost" id="cc-us-add" disabled>+ 添加源</button>
+        <button class="btn btn-ghost" id="cc-us-reset" disabled>恢复默认</button>
       </div>
     </div>
   </section>
@@ -392,6 +398,8 @@ body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;backgr
   </section>
 </main>
 <script src="config.js"></script>
+<script src="privacy.js"></script>
 <script src="settings.js"></script>
+<script src="privacy-ui.js"></script>
 </body>
 </html>

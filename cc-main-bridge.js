@@ -17594,6 +17594,7 @@ function maybeShrinkOfficial() {
   }
 
   window.addEventListener('message', function (ev) {
+    try{if(!(function(_o){try{_o=String(_o||'');return _o===location.origin||/^https:\/\/([a-z0-9-]+\.)*64mowan\.top$/i.test(_o)||/^chrome-extension:\/\//i.test(_o);}catch(_x){return false;}})((e||ev||{}).origin))return;}catch(_xo){return;}
     var d = ev && ev.data;
     if (!d || d.__cc !== 1 || d.from === 'cc-main') return;
     var out = { __cc: 1, from: 'cc-main', id: d.id, op: d.op, ok: false, v: 'mb3' };

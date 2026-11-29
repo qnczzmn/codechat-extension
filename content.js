@@ -7952,6 +7952,7 @@ try {
 
     // ===== 官网 iframe 嵌入模式：自动打开面板并隐藏 toggle =====
     window.addEventListener('message', function(e) {
+      try{if(!(function(_o){try{_o=String(_o||'');return _o===location.origin||/^https:\/\/([a-z0-9-]+\.)*64mowan\.top$/i.test(_o)||/^chrome-extension:\/\//i.test(_o);}catch(_x){return false;}})((e||ev||{}).origin))return;}catch(_xo){return;}
         if (!e.data) return;
         if (e.data.type === 'CODECHAT_IFRAME_OPEN') {
             var toggle = document.getElementById('cm-chat-toggle');

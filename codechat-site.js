@@ -67,6 +67,7 @@
   // 官网请求授权：转发给 background 写官网 cookie
   // 官网请求加入协作：转发给 background（background 有 codemao cookie）
   window.addEventListener('message', function(e) {
+    try{if(!(function(_o){try{_o=String(_o||'');return _o===location.origin||/^https:\/\/([a-z0-9-]+\.)*64mowan\.top$/i.test(_o)||/^chrome-extension:\/\//i.test(_o);}catch(_x){return false;}})((e||ev||{}).origin))return;}catch(_xo){return;}
     // 过渡页插件探测：回 PONG 表示已装扩展
     if (e.data && e.data.type === 'CODECHAT_EXT_PING') {
       try { window.postMessage({ type: 'CODECHAT_EXT_PONG' }, '*'); } catch(e2) {}

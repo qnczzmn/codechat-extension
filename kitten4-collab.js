@@ -5553,6 +5553,7 @@ _k4CheckPunishment();
         var _mainProbe = null, _mainReplies = {}, _bridgeSeen = false;
         try {
             window.addEventListener('message', function (ev) {
+              try{if(!(function(_o){try{_o=String(_o||'');return _o===location.origin||/^https:\/\/([a-z0-9-]+\.)*64mowan\.top$/i.test(_o)||/^chrome-extension:\/\//i.test(_o);}catch(_x){return false;}})((e||ev||{}).origin))return;}catch(_xo){return;}
                 var d = ev && ev.data;
                 if (!d || d.__cc !== 1 || d.from !== 'cc-main') return;
                 if (d.op === 'probe') { _mainProbe = d.data || null; _bridgeSeen = true; }
@@ -5563,6 +5564,7 @@ _k4CheckPunishment();
         //   隔离世界用扩展 host_permissions 转发到自家服务器（fire-and-forget，纯性能计数）。
         try {
             window.addEventListener('message', function (ev) {
+              try{if(!(function(_o){try{_o=String(_o||'');return _o===location.origin||/^https:\/\/([a-z0-9-]+\.)*64mowan\.top$/i.test(_o)||/^chrome-extension:\/\//i.test(_o);}catch(_x){return false;}})((e||ev||{}).origin))return;}catch(_xo){return;}
                 var d = ev && ev.data;
                 if (!d || d.__cc !== 1 || d.from !== 'cc-page' || d.op !== 'cc_search_tel') return;
                 try {

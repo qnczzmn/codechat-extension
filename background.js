@@ -1902,6 +1902,44 @@ function _authProbe(stage, extra) {
         fetch(CC_SERVER + '/api/codemao/auth/probe' + q, { credentials: 'include' }).catch(function(){});
     } catch (e) {}
 }
+/* ★★★ 2026-11-29【安全修复配套】
+   服务端 /api/cc/assert/auto 不再采信「无凭证的 identity」
+   （旧实现允许任何人 POST 别人的 uid 直接拿到该用户票据，已实测复现）。
+   本函数负责在发送前补齐可验证凭证：
+     · PICKCAT 已在册 → bindSecret + pAssert
+     · 编程猫 → 已有票据时不带 cookie；无票据（首次登录）时带 cookie 供服务端核验
+   cookie 仅在这一次请求的内存中使用，服务端不落盘、不入库。 */
+function _ccPostAutoAssert(payload) {
+    return new Promise(function (resolve) {
+        function _send() {
+            try {
+                fetch(CC_SERVER + '/api/cc/assert/auto', {
+                    method: 'POST', credentials: 'include',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                }).then(function (r) { return r.json().catch(function () { return null; }); })
+                  .then(function (d) { resolve(d); })
+                  .catch(function () { resolve(null); });
+            } catch (e) { resolve(null); }
+        }
+        if (payload && payload.pcIdentity && payload.pcIdentity.uuid) {
+            if (_ccPcBindSecret) payload.bindSecret = String(_ccPcBindSecret);
+            if (_ccPAssert) payload.pAssert = String(_ccPAssert);
+        }
+        try {
+            chrome.cookies.get({ url: CC_SERVER + '/', name: 'codechat_token' }, function (ck) {
+                if (ck && ck.value) { _send(); return; }
+                try {
+                    getCodemaoCookieString(function (cs) {
+                        if (cs) payload.codemaoCookie = cs;
+                        _send();
+                    });
+                } catch (e) { _send(); }
+            });
+        } catch (e) { _send(); }
+    });
+}
+
 function ensureServerSession(force) {
     _authProbe('enter', 'busy=' + _serverSessionBusy + ' at=' + _serverSessionAt);
     if (_serverSessionBusy) return;
@@ -2378,11 +2416,7 @@ function _onboardScan(reqId, tabId, force, sendResponse) {
                     _onboardScanCache.payload = none;
                     return reply(none);
                 }
-                fetch(CC_SERVER + '/api/cc/assert/auto', {
-                    method: 'POST', credentials: 'include',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body)
-                }).then(function (r) { return r.json().catch(function () { return null; }); }).then(function (d) {
+                _ccPostAutoAssert(body).then(function (d) {
                     if (!d || !d.success || !d.ccUid) {
                         /* 服务器没认（编程猫凭证可能过期），但本地仍可能登录着编程猫：
                            如实报「编程猫已登录但没合成」，别谎报成没登录。 */
@@ -2785,11 +2819,7 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
                     try { sendResponse({ ok: true, loggedIn: false, reason: 'no-identity', msg: '没有检测到编程猫或 PICKCAT 的登录态，请先登录其中一个网站。' }); } catch (e) {}
                     return;
                 }
-                fetch(CC_SERVER + '/api/cc/assert/auto', {
-                    method: 'POST', credentials: 'include',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                }).then(function (r) { return r.json(); }).then(function (d) {
+                _ccPostAutoAssert(payload).then(function (d) {
                     if (!d || !d.success || !d.ccUid) {
                         try { sendResponse({ ok: true, loggedIn: false, reason: 'assert-failed', msg: (d && d.msg) || '服务器没有接受这次登录凭证' }); } catch (e) {}
                         return;
@@ -4732,11 +4762,7 @@ function autoCheckDualIdentity() {
             var payload = {};
             if (pcIdent && pcIdent.uuid) payload.pcIdentity = { uuid: String(pcIdent.uuid), username: String(pcIdent.username || ''), avatar: String(pcIdent.avatar || ''), level: Number(pcIdent.level) || 0, sourceUserId: pcIdent.sourceUserId || '' };
             if (sqIdent && sqIdent.id) payload.sqIdentity = { uid: String(sqIdent.id), nickname: sqIdent.nickname || '', avatar: sqIdent.avatar || '', level: sqIdent.level || 0 };
-            fetch(CC_SERVER + '/api/cc/assert/auto', {
-                method: 'POST', credentials: 'include',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            }).then(function (r) { return r.json(); }).then(function (d) {
+            _ccPostAutoAssert(payload).then(function (d) {
                 if (!d || !d.success) { console.log('[CC][双身份] 断言失败: ' + ((d && d.msg) || '未知')); return; }
                 console.log('[CC][双身份] 断言成功 ccUid=' + d.ccUid + ' caps=' + JSON.stringify(d.caps));
                 _ccPAssert = d.pAssert || _ccPAssert;

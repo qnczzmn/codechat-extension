@@ -401,10 +401,65 @@ try {
 } catch(e) {}
 // 没有编程猫页面时，background 自己用 cookie 确认一次登录态（不再依赖页面注入）
 var _bgLoginBusy = false;
+/* ★★★ 2026-11-29【严重·换账号串号】
+   现象：登录账号 A 并绑定后，退出改登账号 B，
+        仍以 A 的身份发消息、以 A 的身份进官网。
+   根因（两层）：
+     ① 服务端 auth/session 只要票据有效就无条件续签，完全不看 cookie 是谁
+     ② 扩展侧 ensureBackgroundLogin 在有 currentUser 时直接短路续签，不校验账号是否已变
+   服务端已改为「带 cookie 时必须核对票据与 cookie 一致，否则 409 identity_changed」。
+   扩展这一侧要做的：
+     · 实时取当前编程猫 uid（_fetchCurrentUser 用 credentials:'include'，可信）
+     · 与本地 last_sq_uid 比对，不一致 → 清掉旧票据，再强制走完整核验
+   这样新旧账号切换时不会沿用旧票据。 */
+function _ccSqUidChanged(realUid, cb) {
+    try {
+        chrome.storage.local.get(['cc_last_sq_uid'], function (r) {
+            var last = r && r.cc_last_sq_uid ? String(r.cc_last_sq_uid) : '';
+            var now = realUid ? String(realUid) : '';
+            var changed = !!(last && now && last !== now);
+            if (changed) console.log('[BG][AUTH] 检测到编程猫账号切换 ' + last + ' → ' + now + '，将清除旧票据');
+            try { chrome.storage.local.set({ cc_last_sq_uid: now }); } catch (e) {}
+            try { cb(changed); } catch (e) {}
+        });
+    } catch (e) { try { cb(false); } catch (e2) {} }
+}
+
+/* 清掉本地 CodeChat 票据（host-only 与旧域级都清），强制下次走完整核验 */
+function _ccClearAuthCookies(cb) {
+    var left = 4;
+    function done() { if (--left <= 0) { try { cb(); } catch (e) {} } }
+    try {
+        chrome.cookies.remove({ url: CC_SERVER + '/', name: 'codechat_token' }, function () { void chrome.runtime.lastError; done(); });
+        chrome.cookies.remove({ url: CC_SERVER + '/', name: 'codechat_uid' }, function () { void chrome.runtime.lastError; done(); });
+        chrome.cookies.remove({ url: 'https://64mowan.top/', name: 'codechat_token' }, function () { void chrome.runtime.lastError; done(); });
+        chrome.cookies.remove({ url: 'https://64mowan.top/', name: 'codechat_uid' }, function () { void chrome.runtime.lastError; done(); });
+    } catch (e) { try { cb(); } catch (e2) {} }
+}
+
 function ensureBackgroundLogin(cb) {
     if (currentUser && currentUser.id) {
-        try { ensureServerSession(false); } catch(e) {}
-        if (cb) cb(true);
+        /* ★ 2026-11-29：不能直接短路续签 —— 用户可能已经换了账号，但 currentUser 还是旧的。
+           先实时问一次编程猫「现在登录的是谁」，与上次记录比对。 */
+        _fetchCurrentUser().then(function (uNow) {
+            var realId = (uNow && uNow.id) ? String(uNow.id) : '';
+            _ccSqUidChanged(realId, function (changed) {
+                if (changed) {
+                    _ccClearAuthCookies(function () {
+                        currentUser = uNow;
+                        try { saveUserToStorage(); } catch (e) {}
+                        try { ensureServerSession(true); } catch (e) {}
+                        if (cb) cb(true);
+                    });
+                    return;
+                }
+                try { ensureServerSession(false); } catch(e) {}
+                if (cb) cb(true);
+            });
+        }).catch(function () {
+            try { ensureServerSession(false); } catch(e) {}
+            if (cb) cb(true);
+        });
         return;
     }
     if (_bgLoginBusy) return;
@@ -412,10 +467,18 @@ function ensureBackgroundLogin(cb) {
     _fetchCurrentUser().then(function(u) {
         _bgLoginBusy = false;
         if (u && u.id) {
+            var _prevId = (currentUser && currentUser.id) ? String(currentUser.id) : '';
             currentUser = u;
             saveUserToStorage();
             try { syncPlayerCookieRule('login'); } catch (e) {}
-            try { ensureServerSession(true); } catch(e) {}
+            _ccSqUidChanged(String(u.id), function (changed) {
+                /* 账号变了（或从未记录）→ 先清旧票据再强制核验，避免旧票据把新账号盖掉 */
+                if (changed || !_prevId) {
+                    _ccClearAuthCookies(function () { try { ensureServerSession(true); } catch(e) {} });
+                } else {
+                    try { ensureServerSession(true); } catch(e) {}
+                }
+            });
             updateBadge(_wsStatus);
             if (!ws || ws.readyState !== WebSocket.OPEN) connectWS();
             if (cb) cb(true);
@@ -1933,9 +1996,30 @@ function _ccPostAutoAssert(payload) {
     });
 }
 
+/* ★ 2026-11-29：失败退避。旧版失败时不更新 _serverSessionAt，
+   导致 cookie 已过期的用户被各个触发点反复调用 → 打到服务端限流（30次/10分钟）。
+   现在失败后按指数退避（5min → 15min → 60min 封顶），避免无意义的重复请求。 */
+var _serverSessionFailAt = 0;
+var _serverSessionFailN = 0;
+function _ccSessionBackoffMs() {
+    if (!_serverSessionFailN) return 0;
+    var steps = [5 * 60 * 1000, 15 * 60 * 1000, 60 * 60 * 1000];
+    return steps[Math.min(_serverSessionFailN - 1, steps.length - 1)];
+}
+function _ccSessionFail() {
+    _serverSessionFailN = Math.min(_serverSessionFailN + 1, 3);
+    _serverSessionFailAt = Date.now();
+}
+function _ccSessionOk() { _serverSessionFailN = 0; _serverSessionFailAt = 0; }
+
 function ensureServerSession(force) {
     _authProbe('enter', 'busy=' + _serverSessionBusy + ' at=' + _serverSessionAt);
     if (_serverSessionBusy) return;
+    /* 失败退避：非强制调用在退避期内直接跳过，避免把服务端打到限流 */
+    if (!force && _serverSessionFailN > 0 && Date.now() - _serverSessionFailAt < _ccSessionBackoffMs()) {
+        _authProbe('backoff', 'n=' + _serverSessionFailN);
+        return;
+    }
     if (!force && Date.now() - _serverSessionAt < 6 * 3600 * 1000) return;
     if (!currentUser || !currentUser.id) { _authProbe('no-user'); return; }
     _serverSessionBusy = true;
@@ -1953,13 +2037,27 @@ function ensureServerSession(force) {
             .then(function(r) { return r.json().catch(function() { return null; }); })
             .then(function(d) {
                 _serverSessionBusy = false;
+                /* ★ 2026-11-29：服务端发现票据与当前登录态不符 → 清本地身份，提示重新登录 */
+                if (d && d.code === 'identity_changed') {
+                    console.warn('[BG][AUTH] 账号已变更，清理本地身份并要求重新登录');
+                    _ccClearAuthCookies(function () {
+                        try { currentUser = null; saveUserToStorage(); } catch (e) {}
+                        try { chrome.storage.local.remove(['cc_passert', 'pc_identity']); } catch (e) {}
+                        try { if (ws && ws.readyState === WebSocket.OPEN) ws.close(4002, 'identity_changed'); } catch (e) {}
+                    });
+                    _authProbe('identity-changed', (d && d.msg) || '');
+                    _ccSessionFail();
+                    return;
+                }
                 if (!d || !d.success || !d.token) {
                     console.warn('[BG][AUTH] 会话签发失败:', (d && d.msg) || 'no token');
                     _authProbe('resp-fail', (d && d.msg) || 'no token');
+                    _ccSessionFail();
                     return;
                 }
                 _authProbe('resp-ok', 'tokenLen=' + String(d.token).length);
                 _serverSessionAt = Date.now();
+                _ccSessionOk();
                 try {
                     var expAt = Math.floor(Date.now() / 1000) + 30 * 24 * 3600;
                     chrome.cookies.set({ url: CC_SERVER + '', name: 'codechat_token', value: d.token,
@@ -1971,7 +2069,7 @@ function ensureServerSession(force) {
                 } catch(e) {}
                 console.log('[BG][AUTH] 已签发签名会话 uid=' + d.uid);
             })
-            .catch(function(e) { _serverSessionBusy = false; console.warn('[BG][AUTH] 会话签发异常:', e && e.message); _authProbe('fetch-err', (e && e.message) || 'err'); });
+            .catch(function(e) { _serverSessionBusy = false; console.warn('[BG][AUTH] 会话签发异常:', e && e.message); _authProbe('fetch-err', (e && e.message) || 'err'); _ccSessionFail(); });
         } catch(e) { _serverSessionBusy = false; }
     });
 }

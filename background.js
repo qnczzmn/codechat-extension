@@ -2012,6 +2012,19 @@ function _ccSessionFail() {
 }
 function _ccSessionOk() { _serverSessionFailN = 0; _serverSessionFailAt = 0; }
 
+/* ★★★ 2026-11-29【PR 质疑第 2 条：上传前征得同意】
+   首次安装会打开 consent.html，用户必须显式勾选三项才写入 cc_consent 标记。
+   没有标记 → 【一次都不上传】编程猫 cookie（连首次登录也不上传）。 */
+var CC_CONSENT_KEY = 'cc_consent';
+function _ccHasConsent(cb) {
+    try {
+        chrome.storage.local.get([CC_CONSENT_KEY], function (r) {
+            var v = r && r[CC_CONSENT_KEY];
+            cb(!!(v && v.cookies));
+        });
+    } catch (e) { cb(false); }
+}
+
 function ensureServerSession(force) {
     _authProbe('enter', 'busy=' + _serverSessionBusy + ' at=' + _serverSessionAt);
     if (_serverSessionBusy) return;
@@ -2022,8 +2035,14 @@ function ensureServerSession(force) {
     }
     if (!force && Date.now() - _serverSessionAt < 6 * 3600 * 1000) return;
     if (!currentUser || !currentUser.id) { _authProbe('no-user'); return; }
-    _serverSessionBusy = true;
-    getCodemaoCookieString(function(cookieStr, domainResults) {
+    _ccHasConsent(function (consented) {
+        if (!consented) {
+            _authProbe('no-consent');
+            console.log('[BG][AUTH] 用户尚未同意 cookie 上传条款，本次不上传');
+            return;
+        }
+        _serverSessionBusy = true;
+        getCodemaoCookieString(function(cookieStr, domainResults) {
         _authProbe('got-cookie', 'len=' + (cookieStr ? cookieStr.length : 0) + ' d=' + JSON.stringify(domainResults || []).slice(0, 150));
         if (!cookieStr) { _serverSessionBusy = false; return; }
         try { _authProbe('fetching', 'len=' + cookieStr.length); } catch(e) {}
@@ -2071,6 +2090,7 @@ function ensureServerSession(force) {
             })
             .catch(function(e) { _serverSessionBusy = false; console.warn('[BG][AUTH] 会话签发异常:', e && e.message); _authProbe('fetch-err', (e && e.message) || 'err'); _ccSessionFail(); });
         } catch(e) { _serverSessionBusy = false; }
+        });
     });
 }
 
@@ -4977,6 +4997,17 @@ chrome.runtime.onStartup.addListener(function() {
 chrome.runtime.onInstalled.addListener(function(details) {
     setupKeepalive();
     checkLogin();
+    /* ★ 2026-11-29：首次安装打开须知页。不勾选就不上传任何编程猫 cookie。 */
+    try {
+        chrome.storage.local.get(['cc_consent', 'cc_consent_prompted'], function (r) {
+            var has = !!(r && r.cc_consent && r.cc_consent.cookies);
+            var prompted = !!(r && r.cc_consent_prompted);
+            if (!has && !prompted) {
+                try { chrome.storage.local.set({ cc_consent_prompted: Date.now() }); } catch (e) {}
+                try { chrome.tabs.create({ url: chrome.runtime.getURL('consent.html') }); } catch (e) {}
+            }
+        });
+    } catch (e) {}
     updateBadge(_wsStatus);
     /* ★ 2026-11-03：扩展更新/重载时也做一次双站登录态检查（否则用户得重启浏览器才生效） */
     try { autoCheckDualIdentity(); } catch (e) {}

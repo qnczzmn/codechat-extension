@@ -441,12 +441,17 @@
                         if (DL) DL.style.display = 'none';
                     }
                     if (DETAIL && Array.isArray(r.results)) {
-                        DETAIL.innerHTML = '本机 v' + r.currentVersion + '　·　渠道 ' +
-                            (CHANNEL_LABEL[r.channel] || r.channel || '?') + '<br>' +
-                            r.results.map(function (x) {
+                        /* 安全修复（M4）：更新源名称/版本号来自用户输入和网络，改用 textContent 渲染 */
+                        var _lines = ['本机 v' + r.currentVersion + '　·　渠道 ' + (CHANNEL_LABEL[r.channel] || r.channel || '?')]
+                            .concat(r.results.map(function (x) {
                                 return (x.ok ? '✓ ' : '✗ ') + (x.name || '?') + ' → ' +
                                     (x.version ? 'v' + x.version : '（未取到）');
-                            }).join('<br>');
+                            }));
+                        DETAIL.textContent = '';
+                        _lines.forEach(function (ln, i) {
+                            if (i) DETAIL.appendChild(document.createElement('br'));
+                            DETAIL.appendChild(document.createTextNode(String(ln)));
+                        });
                     }
                 });
             } catch (e) {

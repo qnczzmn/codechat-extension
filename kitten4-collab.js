@@ -2587,7 +2587,7 @@ _k4CheckPunishment();
             : (authorAvatar ? '<img src="' + escHtml(authorAvatar) + '" style="width:22px;height:22px;border-radius:50%;object-fit:cover;flex-shrink:0;margin-right:6px;vertical-align:middle;" loading="lazy" ' + _ccImgFallbackAttr('hide') + '>' : '');
         var author = authorName ? '<div style="color:rgba(255,255,255,0.38);font-size:10.56px;margin-top:2px;">' + escHtml(authorName) + '</div>' : '';
         var sub = card.type === 'postCard' ? '编程猫帖子' : (card.type === 'recruitCard' ? '协作者招募' : (card.type === 'reviewCard' ? '大家都来评' : '点击查看作品'));
-        return '<a href="' + escHtml(url) + '" target="_blank" rel="noopener" style="display:block;margin-top:7px;max-width:280px;text-decoration:none;border:1px solid rgba(45,212,191,0.28);border-radius:10px;overflow:hidden;background:rgba(45,212,191,0.06);">' + img +
+        return '<a href="' + escHtml((window.CCShared && window.CCShared.safeHref ? window.CCShared.safeHref(url) : '') || '#') + '" target="_blank" rel="noopener" style="display:block;margin-top:7px;max-width:280px;text-decoration:none;border:1px solid rgba(45,212,191,0.28);border-radius:10px;overflow:hidden;background:rgba(45,212,191,0.06);">' + img +
             '<div style="padding:8px 11px;"><div style="font-size:12.48px;font-weight:600;color:#5eead4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escHtml(title) + '</div>' + author +
             '<div style="color:rgba(94,234,212,0.5);font-size:9.92px;margin-top:2px;">' + escHtml(sub) + '</div></div></a>';
     }
@@ -2680,8 +2680,11 @@ _k4CheckPunishment();
                 dlBtn.innerHTML = origHtml; dlBtn.disabled = false;
             }).catch(function() {
                 var a = document.createElement('a');
-                a.href = src; a.download = ''; a.target = '_blank';
-                document.body.appendChild(a); a.click(); a.remove();
+                /* 安全修复：只把 http(s)/blob/data:image 当链接点开，可执行协议直接放弃 */
+                if (/^(https?:|blob:|data:image\/)/i.test(String(src).replace(/[\u0000-\u0020]/g, ''))) {
+                    a.href = src; a.download = ''; a.target = '_blank';
+                    document.body.appendChild(a); a.click(); a.remove();
+                }
                 dlBtn.innerHTML = origHtml; dlBtn.disabled = false;
             });
         };
@@ -5361,7 +5364,7 @@ _k4CheckPunishment();
             return null;
         }
         function _escXml(s) {
-            return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
         }
         // 自写序列化（只靠 block 对象的公有/常见属性，不依赖 Blockly 全局）
         function _blkToXmlManual(blk, depth) {
@@ -5555,6 +5558,7 @@ _k4CheckPunishment();
             window.addEventListener('message', function (ev) {
                 var d = ev && ev.data;
                 if (!d || d.__cc !== 1 || d.from !== 'cc-main') return;
+                if (ev.source !== window) return;   // 安全修复：只认本窗口主世界桥，忽略其它 frame 伪造
                 if (d.op === 'probe') { _mainProbe = d.data || null; _bridgeSeen = true; }
                 else if (d.id) { _mainReplies[d.id] = d; _bridgeSeen = true; }
             }, false);
@@ -5565,6 +5569,7 @@ _k4CheckPunishment();
             window.addEventListener('message', function (ev) {
                 var d = ev && ev.data;
                 if (!d || d.__cc !== 1 || d.from !== 'cc-page' || d.op !== 'cc_search_tel') return;
+                if (ev.source !== window) return;   // 安全修复：其它 frame 不能借扩展往服务器发数据
                 try {
                     fetch(CC_SERVER + '/api/cc-search-telemetry', {
                         method: 'POST', headers: { 'Content-Type': 'application/json' },

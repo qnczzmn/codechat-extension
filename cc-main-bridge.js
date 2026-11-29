@@ -11218,7 +11218,7 @@ function maybeShrinkOfficial() {
   }
 
   function esc(s) {
-    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
   // ★ 2026-09-24：Kitten 自己的序列化/解析会往控制台喷红字（`Undefined workspace element: [object SVGGElement]`、
@@ -17596,6 +17596,7 @@ function maybeShrinkOfficial() {
   window.addEventListener('message', function (ev) {
     var d = ev && ev.data;
     if (!d || d.__cc !== 1 || d.from === 'cc-main') return;
+    if (ev.source !== window) return;   // 安全修复：只处理本窗口发来的请求，忽略子/父 frame
     var out = { __cc: 1, from: 'cc-main', id: d.id, op: d.op, ok: false, v: 'mb3' };
     var _skipPost = false;
     try {

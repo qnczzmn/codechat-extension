@@ -754,7 +754,7 @@
                     ? '<img class="pr-cover" src="' + ppEsc(cover) + '" alt="">'
                     : '<div class="pr-cover pr-cover-fb"></div>';
                 var action = (a.status === 'approved' && a.inviteUrl)
-                    ? '<a class="pr-btn pr-ok" style="text-decoration:none;" href="' + ppEsc(a.inviteUrl) + '" target="_blank" rel="noopener">去加入协作</a>'
+                    ? '<a class="pr-btn pr-ok" style="text-decoration:none;" href="' + ppEsc((window.CCShared && window.CCShared.safeHref ? window.CCShared.safeHref(a.inviteUrl) : '') || '#') + '" target="_blank" rel="noopener">去加入协作</a>'
                     : '';
                 return '<div class="pr-card">' +
                     '<div class="pr-head">' + coverHtml +

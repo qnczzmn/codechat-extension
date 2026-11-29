@@ -158,63 +158,56 @@ function refreshUnreadBadge() {
 // 兼容旧调用点（WS 状态变化时调用）：状态不再改角标，只顺带保证未读轮询在跑
 function updateBadge(status) { _badgeKick(); }
 
-// ===== ★ 2026-10-17：把编程猫会话 cookie 升级为 SameSite=None =====
-//   官网详情页的播放器是**跨站 iframe**（kn.codemao.cn 嵌在 64mowan.top 页面里）。
-//   编程猫自己种的会话 cookie 是 SameSite=Lax —— Chrome 收紧第三方 cookie 后，
-//   Lax cookie 在跨站 iframe 的请求里**一律不带**，播放器就成了「未登录」。
-//   扩展有 cookies 权限，把这几个关键 cookie 原值重写为 SameSite=None + Secure，
-//   player 立刻恢复登录态（社区页/编辑器不受影响，None 同样正常发送）。
-var _cookieFixBusy = false;
-var _cookieFixAt = 0;
-function upgradeCodemaoCookies(reason) {
-    if (_cookieFixBusy) return;
-    // 30 分钟做一次就够：编程猫只在登录/续期时重种这些 cookie
-    if (!reason && Date.now() - _cookieFixAt < 30 * 60 * 1000) return;
-    _cookieFixBusy = true;
-    var _done = function () { _cookieFixBusy = false; _cookieFixAt = Date.now(); };
+// ===== 安全修复（H2）：撤销「编程猫会话 cookie 降级为 SameSite=None」=====
+//   旧版本（upgradeCodemaoCookies）会把编程猫的关键会话 cookie 改写成 SameSite=None，
+//   让官网里跨站嵌入的播放器 iframe 带上登录态。代价是：任何第三方网站对 codemao.cn
+//   发起的跨站请求都会带上用户登录态，等于关掉了编程猫依赖的 SameSite=Lax CSRF 防护。
+//   播放器登录态已由 syncPlayerCookieRule（DNR 规则）处理，这里不再降级 cookie。
+//
+//   对已被旧版本改写过的用户：扩展安装/更新后执行一次回滚，把这些 cookie 恢复为
+//   SameSite=Lax（编程猫自己种下时的取值）。编程猫下次续期/重新登录时会再按自己的设置重种。
+var CC_SAMESITE_REVERT_KEY = 'cc_samesite_reverted_v1';
+var CC_SESSION_COOKIE_RE = /^(Authorization|authorization|session|sessionId|sessionid|token|jwt|kid|phpalchemyGUID|kuaikanweb|ctt|kt_captch)|(_uid|uid|login|sid)$/i;
+function revertCodemaoCookieDowngrade() {
     try {
-        chrome.cookies.getAll({}, function (all) {
-            var targets = (all || []).filter(function (c) {
-                var d = String(c.domain || '').replace(/^\./, '');
-                if (!/codemao\.cn$/i.test(d)) return false;
-                // 只动会话相关的关键 cookie（动无关 cookie 没意义还容易踩域校验）
-                return /^(Authorization|authorization|session|sessionId|sessionid|token|jwt|kid|phpalchemyGUID|kuaikanweb|ctt|kt_captch)|(_uid|uid|login|sid)$/i.test(c.name)
-                    || /Authorization/i.test(c.name);
-            });
-            if (!targets.length) { _done(); return; }
-            var left = targets.length;
-            var fixed = 0;
-            targets.forEach(function (c) {
-                // 已经是 None 就别动（重复 set 反而可能触发域校验失败）
-                if (c.sameSite === 'no_restriction' && c.secure) {
-                    left--; if (!left) { console.log('[BG][CookieFix] 已是跨站可用，无需升级 n=' + fixed); _done(); }
-                    return;
+        chrome.storage.local.get([CC_SAMESITE_REVERT_KEY], function (r) {
+            if (r && r[CC_SAMESITE_REVERT_KEY]) return;
+            chrome.cookies.getAll({ domain: 'codemao.cn' }, function (cks) {
+                var targets = (cks || []).filter(function (c) {
+                    return c && c.sameSite === 'no_restriction' &&
+                        (CC_SESSION_COOKIE_RE.test(c.name) || /Authorization/i.test(c.name));
+                });
+                var left = targets.length, fixed = 0;
+                function done() {
+                    console.log('[BG][CookieRevert] SameSite 回滚完成 ' + fixed + '/' + targets.length);
+                    var o = {}; o[CC_SAMESITE_REVERT_KEY] = Date.now();
+                    try { chrome.storage.local.set(o); } catch (e) {}
                 }
-                try {
-                    chrome.cookies.set({
-                        url: 'https://' + d2u(c.domain),
+                if (!left) { done(); return; }
+                targets.forEach(function (c) {
+                    var host = String(c.domain || '').replace(/^\./, '') || 'codemao.cn';
+                    var d = {
+                        url: 'https://' + host + (c.path || '/'),
                         name: c.name, value: c.value,
-                        domain: c.domain, path: c.path || '/',
-                        secure: true, httpOnly: c.httpOnly,
-                        sameSite: 'no_restriction',
-                        expirationDate: c.expirationDate,
+                        path: c.path || '/',
+                        secure: !!c.secure, httpOnly: !!c.httpOnly,
+                        sameSite: 'lax',
                         storeId: c.storeId
-                    }, function () {
-                        if (!chrome.runtime.lastError) fixed++;
-                        left--;
-                        if (!left) { console.log('[BG][CookieFix] 升级完成 ' + fixed + '/' + targets.length + ' (' + (reason || 'timer') + ')'); _done(); }
-                    });
-                } catch (e) { left--; if (!left) _done(); }
+                    };
+                    if (!c.hostOnly) d.domain = c.domain;           // host-only cookie 不能带 domain，否则会变成域 cookie
+                    if (!c.session && c.expirationDate) d.expirationDate = c.expirationDate;
+                    try {
+                        chrome.cookies.set(d, function () {
+                            if (!chrome.runtime.lastError) fixed++;
+                            if (--left <= 0) done();
+                        });
+                    } catch (e) { if (--left <= 0) done(); }
+                });
             });
-            function d2u(domain) {
-                var d = String(domain || '').replace(/^\./, '');
-                return d || 'codemao.cn';
-            }
         });
-    } catch (e) { _cookieFixBusy = false; }
+    } catch (e) {}
 }
-// 触发点：SW 启动 + 登录成功 + 定期（挂在已有的 1 分钟保活 alarm 上，内部有 30 分钟节流）
-try { upgradeCodemaoCookies('sw-start'); } catch (e) {}
+try { revertCodemaoCookieDowngrade(); } catch (e) {}
 
 // ===== ★ 2026-10-17：播放器 iframe 登录态修复（DNR 网络层注入 authorization）=====
 // 【根因】官网详情页把 player.codemao.cn 嵌成**跨站 iframe**（顶层是 64mowan.top）。
@@ -283,7 +276,9 @@ function syncPlayerCookieRule(reason) {
                        ⇒ 后端取到插件补的那个 ⇒ /web/users/details 401
                        ⇒ 用户实拍的「已登录却被跳成未登录；关掉插件刷新就正常」。
                        只保留真正需要的：被我们站点跨站嵌入的播放器 + 我们自己的站点。 */
-                    initiatorDomains: ['player.codemao.cn', CC_HOST + '', '64mowan.top', 'www.64mowan.top']
+                    /* 安全修复（M2）：initiatorDomains 会连子域一起匹配，旧列表里的 '64mowan.top'
+                       等于放行 *.64mowan.top 下任何页面以用户身份调用编程猫 API。只留确实需要的精确主机。 */
+                    initiatorDomains: ['player.codemao.cn', CC_HOST + '']
                 }
             };
             /* ★ 2026-10-18：kn 播放器登录态 = URL 上的 token 参数（axios 直接读 searchParams）。
@@ -302,7 +297,11 @@ function syncPlayerCookieRule(reason) {
                 },
                 condition: {
                     regexFilter: '^https://kn\\.codemao\\.cn/player\\?((?:[^t]|t[^o]|to[^k]|tok[^e]|toke[^n]|token[^=])*)$',
-                    resourceTypes: ['sub_frame', 'main_frame']
+                    /* 安全修复（M2）：以前不限发起方 —— 任意网站嵌一个 kn 播放器 iframe 或跳转过去，
+                       用户的 authorization JWT 就会被拼进 URL（进历史、日志、Referer）。
+                       现在只对 CodeChat 官网嵌入的播放器 iframe 生效；不再改写顶层导航。 */
+                    initiatorDomains: [CC_HOST + ''],
+                    resourceTypes: ['sub_frame']
                 }
             };
             try {
@@ -415,8 +414,6 @@ function ensureBackgroundLogin(cb) {
         if (u && u.id) {
             currentUser = u;
             saveUserToStorage();
-            // ★ 登录成功 → 编程猫可能刚重种了会话 cookie，立即升级为跨站可用
-            try { upgradeCodemaoCookies('login'); } catch (e) {}
             try { syncPlayerCookieRule('login'); } catch (e) {}
             try { ensureServerSession(true); } catch(e) {}
             updateBadge(_wsStatus);
@@ -430,11 +427,7 @@ function ensureBackgroundLogin(cb) {
 
 chrome.alarms.onAlarm.addListener(function(alarm) {
     if (alarm.name === SW_KEEPALIVE_ALARM) {
-        // ★ 2026-10-17：定期把编程猫会话 cookie 升级为跨站可用（内部 30 分钟节流），
-        //   否则官网里嵌的播放器 iframe（player.codemao.cn）不带登录态 = 播放器「未登录」。
-        //   ★ 真正的修复是 syncPlayerCookieRule（DNR 网络层注入 authorization，绕开 SameSite）；
-        //     upgradeCodemaoCookies 只作辅助（让同站请求也带上），两者都要跑。
-        try { upgradeCodemaoCookies('alarm'); } catch (e) {}
+        // 播放器登录态由 DNR 规则处理（安全修复 H2：不再把会话 cookie 降级为 SameSite=None）
         try { syncPlayerCookieRule('alarm'); } catch (e) {}
         /* ★ 2026-11-05：每分钟校准一次 pickcat 登录态。
            这是唯一不依赖「有没有开着编程猫页面」的检测路径 ——
@@ -592,7 +585,7 @@ function _resolveTabStatus(tab) {
        聚焦在 pickcat 时这里返回 null → 兜底逻辑把状态判成 online 或 off_community。 */
     if (/(^|\.)pickcat\.dao3\.fun$/.test(host)) return { status: 'on_pickcat', projectId: '' };
     if (/(^|\.)shequ\.codemao\.cn$/.test(host)) return { status: 'online', projectId: '' };
-    if (CC_HOST_RE.test(host) || CC_HOST_RE.test(url)) return { status: 'on_site', projectId: '' };
+    if (CC_HOST_RE.test(host)) return { status: 'on_site', projectId: '' };
     return null;
 }
 // 统一出口：同状态+同作品 1.5 秒内不重发（缩短防抖，降低状态延迟），避免无意义广播
@@ -1902,6 +1895,44 @@ function _authProbe(stage, extra) {
         fetch(CC_SERVER + '/api/codemao/auth/probe' + q, { credentials: 'include' }).catch(function(){});
     } catch (e) {}
 }
+/* ★★★ 2026-11-29【服务端安全修复配套】
+   服务端 /api/cc/assert/auto 不再采信「无凭证的 identity」
+   （旧实现允许任何人 POST 别人的 uid 直接拿到该用户票据，已实测复现）。
+   发送前补齐可验证凭证：
+     · PICKCAT 已在册 → bindSecret + pAssert
+     · 编程猫 → 已有票据时不带 cookie；无票据（首次登录）时带 cookie 供服务端核验
+   cookie 仅在这一次请求的内存中使用，服务端不落盘、不入库。 */
+function _ccPostAutoAssert(payload) {
+    return new Promise(function (resolve) {
+        function _send() {
+            try {
+                fetch(CC_SERVER + '/api/cc/assert/auto', {
+                    method: 'POST', credentials: 'include',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                }).then(function (r) { return r.json().catch(function () { return null; }); })
+                  .then(function (d) { resolve(d); })
+                  .catch(function () { resolve(null); });
+            } catch (e) { resolve(null); }
+        }
+        if (payload && payload.pcIdentity && payload.pcIdentity.uuid) {
+            if (_ccPcBindSecret) payload.bindSecret = String(_ccPcBindSecret);
+            if (_ccPAssert) payload.pAssert = String(_ccPAssert);
+        }
+        try {
+            chrome.cookies.get({ url: CC_SERVER + '/', name: 'codechat_token' }, function (ck) {
+                if (ck && ck.value) { _send(); return; }
+                try {
+                    getCodemaoCookieString(function (cs) {
+                        if (cs) payload.codemaoCookie = cs;
+                        _send();
+                    });
+                } catch (e) { _send(); }
+            });
+        } catch (e) { _send(); }
+    });
+}
+
 function ensureServerSession(force) {
     _authProbe('enter', 'busy=' + _serverSessionBusy + ' at=' + _serverSessionAt);
     if (_serverSessionBusy) return;
@@ -1932,10 +1963,10 @@ function ensureServerSession(force) {
                 try {
                     var expAt = Math.floor(Date.now() / 1000) + 30 * 24 * 3600;
                     chrome.cookies.set({ url: CC_SERVER + '', name: 'codechat_token', value: d.token,
-                        domain: '.64mowan.top', path: '/', secure: true, httpOnly: true,
+                        path: '/', secure: true, httpOnly: true,
                         sameSite: 'no_restriction', expirationDate: expAt }, function() {});
                     chrome.cookies.set({ url: CC_SERVER + '', name: 'codechat_uid', value: String(d.uid),
-                        domain: '.64mowan.top', path: '/', secure: true, httpOnly: false,
+                        path: '/', secure: true, httpOnly: false,
                         sameSite: 'no_restriction', expirationDate: expAt }, function() {});
                 } catch(e) {}
                 console.log('[BG][AUTH] 已签发签名会话 uid=' + d.uid);
@@ -1944,6 +1975,41 @@ function ensureServerSession(force) {
         } catch(e) { _serverSessionBusy = false; }
     });
 }
+
+/* 安全修复（低危）：codechat_token / codechat_uid 以前写在 Domain=.64mowan.top 上，
+   *.64mowan.top 下所有子域都会收到 CodeChat 会话令牌。现在一律写成只属于官网主机（CC_HOST）的 host-only cookie。
+   一次性迁移：把旧的域 cookie 原值搬到 host-only，再删掉旧的。 */
+function _ccMigrateSiteCookies() {
+    try {
+        chrome.storage.local.get(['cc_site_cookie_scoped_v1'], function (r) {
+            if (r && r.cc_site_cookie_scoped_v1) return;
+            chrome.cookies.getAll({ domain: '64mowan.top' }, function (list) {
+                var olds = (list || []).filter(function (c) {
+                    return c && !c.hostOnly && String(c.domain).replace(/^\./, '') === '64mowan.top' &&
+                        (c.name === 'codechat_token' || c.name === 'codechat_uid');
+                });
+                var left = olds.length;
+                function done() { try { chrome.storage.local.set({ cc_site_cookie_scoped_v1: Date.now() }); } catch (e) {} }
+                if (!left) { done(); return; }
+                olds.forEach(function (c) {
+                    var d = { url: CC_SERVER + '/', name: c.name, value: c.value, path: '/', secure: true,
+                              httpOnly: !!c.httpOnly, sameSite: c.sameSite || 'no_restriction' };
+                    if (!c.session && c.expirationDate) d.expirationDate = c.expirationDate;
+                    try {
+                        chrome.cookies.set(d, function () {
+                            void chrome.runtime.lastError;
+                            chrome.cookies.remove({ url: 'https://64mowan.top' + (c.path || '/'), name: c.name }, function () {
+                                void chrome.runtime.lastError;
+                                if (--left <= 0) done();
+                            });
+                        });
+                    } catch (e) { if (--left <= 0) done(); }
+                });
+            });
+        });
+    } catch (e) {}
+}
+try { _ccMigrateSiteCookies(); } catch (e) {}
 
 function syncUserCookieToSite() {
     if (!currentUser || !currentUser.id) return;
@@ -1955,7 +2021,6 @@ function syncUserCookieToSite() {
                 url: CC_SERVER + '',
                 name: 'codechat_uid',
                 value: String(currentUser.id),
-                domain: '.64mowan.top',
                 path: '/',
                 secure: true,
                 sameSite: 'no_restriction',
@@ -2378,11 +2443,7 @@ function _onboardScan(reqId, tabId, force, sendResponse) {
                     _onboardScanCache.payload = none;
                     return reply(none);
                 }
-                fetch(CC_SERVER + '/api/cc/assert/auto', {
-                    method: 'POST', credentials: 'include',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body)
-                }).then(function (r) { return r.json().catch(function () { return null; }); }).then(function (d) {
+                _ccPostAutoAssert(body).then(function (d) {
                     if (!d || !d.success || !d.ccUid) {
                         /* 服务器没认（编程猫凭证可能过期），但本地仍可能登录着编程猫：
                            如实报「编程猫已登录但没合成」，别谎报成没登录。 */
@@ -2446,7 +2507,7 @@ function _onboardScan(reqId, tabId, force, sendResponse) {
                     try {
                         chrome.cookies.set({
                             url: CC_SERVER + '', name: 'codechat_uid', value: String(d.ccUid),
-                            domain: '.64mowan.top', path: '/', secure: true, sameSite: 'no_restriction',
+                            path: '/', secure: true, sameSite: 'no_restriction',
                             expirationDate: Math.floor(Date.now() / 1000) + 86400 * 30
                         }, function () { _finishScan(); });
                     } catch (e) { _finishScan(); }
@@ -2754,9 +2815,6 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
                : (ws && ws.readyState === WebSocket.CONNECTING) ? 'connecting' : 'disconnected';
         // 若已登录但未连接，顺便触发一次重连
         if (currentUser && st === 'disconnected') _scheduleReconnect(true);
-        // ★ 顺手把编程猫会话 cookie 升级为跨站可用（节流在函数内部）：
-        //   编程猫页面刚打开时可能刚重种了 Lax cookie，播放器 iframe 需要 None
-        try { upgradeCodemaoCookies('ws-status'); } catch (e) {}
         try { sendResponse({ status: st }); } catch(e) {}
         return;
     }
@@ -2785,11 +2843,7 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
                     try { sendResponse({ ok: true, loggedIn: false, reason: 'no-identity', msg: '没有检测到编程猫或 PICKCAT 的登录态，请先登录其中一个网站。' }); } catch (e) {}
                     return;
                 }
-                fetch(CC_SERVER + '/api/cc/assert/auto', {
-                    method: 'POST', credentials: 'include',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                }).then(function (r) { return r.json(); }).then(function (d) {
+                _ccPostAutoAssert(payload).then(function (d) {
                     if (!d || !d.success || !d.ccUid) {
                         try { sendResponse({ ok: true, loggedIn: false, reason: 'assert-failed', msg: (d && d.msg) || '服务器没有接受这次登录凭证' }); } catch (e) {}
                         return;
@@ -2805,7 +2859,7 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
                     try {
                         chrome.cookies.set({
                             url: CC_SERVER + '', name: 'codechat_uid', value: String(d.ccUid),
-                            domain: '.64mowan.top', path: '/', secure: true, sameSite: 'no_restriction',
+                            path: '/', secure: true, sameSite: 'no_restriction',
                             expirationDate: Math.floor(Date.now() / 1000) + 86400 * 30
                         }, function () {
                             try { sendResponse({ ok: true, loggedIn: true, ccUid: String(d.ccUid), providers: d.providers, caps: d.caps }); } catch (e) {}
@@ -2826,7 +2880,7 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
                 try {
                     chrome.cookies.set({
                         url: CC_SERVER + '', name: 'codechat_uid', value: String(user.id),
-                        domain: '.64mowan.top', path: '/', secure: true, sameSite: 'no_restriction',
+                        path: '/', secure: true, sameSite: 'no_restriction',
                         expirationDate: Math.floor(Date.now() / 1000) + 86400 * 30
                     }, function() { try { sendResponse({ ok: true, loggedIn: true }); } catch(e){} });
                 } catch(e) { try { sendResponse({ ok: true, loggedIn: false }); } catch(e2){} }
@@ -2865,7 +2919,7 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
                 try {
                     chrome.cookies.set({
                         url: CC_SERVER + '', name: 'codechat_uid', value: String(d.ccUid),
-                        domain: '.64mowan.top', path: '/', secure: true, sameSite: 'no_restriction',
+                        path: '/', secure: true, sameSite: 'no_restriction',
                         expirationDate: Math.floor(Date.now() / 1000) + 86400 * 30
                     }, function () {
                         try { sendResponse({ ok: true, loggedIn: true, ccUid: String(d.ccUid), via: 'pickcat', identity: d.identity }); } catch (e) {}
@@ -3475,6 +3529,9 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
     /* ★ 2026-10-19：官网脚本探活。扩展刷新后老页面的 content script 已死（收不到消息），
        site 脚本 3 秒探活用这条判断扩展本体是否存活。必须放在监听器最前面、无条件应答。 */
     if (msg.type === 'cc_force_reload') {
+        /* 安全修复（低危）：以前任何内容脚本（含官网页面转发）都能让扩展重载。
+           仓库里没有任何发送方，只保留给扩展自己的页面（弹窗/设置页，sender 无 tab）。 */
+        if (!sender || sender.tab || sender.id !== chrome.runtime.id) { try { sendResponse({ ok: false }); } catch (e) {} return; }
         try { sendResponse({ ok: true }); } catch (e) {}
         setTimeout(function () { try { chrome.runtime.reload(); } catch (e) {} }, 150);
         return;
@@ -4502,6 +4559,19 @@ function _ccUpdateSources(cb) {
         });
     } catch (e) { try { cb(def); } catch (e2) {} }
 }
+/* 安全修复（M4）：版本数据来自网络（官网 / 用户自加的更新源 / GitHub raw），
+   以前原样拼进页面与设置页的 innerHTML，url 也不校验协议。这里统一收窄：
+   版本号只能是数字点分；文字字段截断为纯文本；下载地址只认 https。 */
+function _ccCleanVersionData(d) {
+    if (!d || typeof d !== 'object') return null;
+    var v = String(d.version == null ? '' : d.version).trim();
+    if (!/^\d{1,5}(\.\d{1,5}){0,4}$/.test(v)) return null;
+    var out = { version: v, important: d.important === true, forceNotify: d.forceNotify === true };
+    if (typeof d.message === 'string') out.message = d.message.slice(0, 300);
+    if (typeof d.title === 'string') out.title = d.title.slice(0, 60);
+    if (typeof d.url === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(d.url)) out.url = d.url;
+    return out;
+}
 /* 依次尝试各源：第一个成功即用（成功后再判断是否有更新） */
 /* 取单个源（8 秒超时，失败回调 null） */
 function _ccFetchVersion(url, cb) {
@@ -4518,7 +4588,7 @@ function _ccFetchVersion(url, cb) {
             return r.json();
         }).then(function (d) {
             if (timer) clearTimeout(timer);
-            done((d && d.version) ? d : null);
+            done(_ccCleanVersionData(d));
         }).catch(function () {
             if (timer) clearTimeout(timer);
             done(null);
@@ -4604,7 +4674,8 @@ function _checkVersionFrom(_vurl, _allowFallback) {
    现在只有【服务器版本更高】才提示。 */
 function _handleVersionData(data, srcName) {
     try {
-        if (!data || !data.version) return;
+        data = _ccCleanVersionData(data);
+        if (!data) return;
         var cmp = _ccVerCmp(data.version, EXT_VERSION);
         var hasUpdate = cmp > 0;
         /* ★ dev365：服务器版本【比本机低】时绝不提示 —— 那是降级，不是更新。
@@ -4732,11 +4803,7 @@ function autoCheckDualIdentity() {
             var payload = {};
             if (pcIdent && pcIdent.uuid) payload.pcIdentity = { uuid: String(pcIdent.uuid), username: String(pcIdent.username || ''), avatar: String(pcIdent.avatar || ''), level: Number(pcIdent.level) || 0, sourceUserId: pcIdent.sourceUserId || '' };
             if (sqIdent && sqIdent.id) payload.sqIdentity = { uid: String(sqIdent.id), nickname: sqIdent.nickname || '', avatar: sqIdent.avatar || '', level: sqIdent.level || 0 };
-            fetch(CC_SERVER + '/api/cc/assert/auto', {
-                method: 'POST', credentials: 'include',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            }).then(function (r) { return r.json(); }).then(function (d) {
+            _ccPostAutoAssert(payload).then(function (d) {
                 if (!d || !d.success) { console.log('[CC][双身份] 断言失败: ' + ((d && d.msg) || '未知')); return; }
                 console.log('[CC][双身份] 断言成功 ccUid=' + d.ccUid + ' caps=' + JSON.stringify(d.caps));
                 _ccPAssert = d.pAssert || _ccPAssert;
@@ -4751,7 +4818,7 @@ function autoCheckDualIdentity() {
                 try {
                     chrome.cookies.set({
                         url: CC_SERVER + '', name: 'codechat_uid', value: String(d.ccUid),
-                        domain: '.64mowan.top', path: '/', secure: true, sameSite: 'no_restriction',
+                        path: '/', secure: true, sameSite: 'no_restriction',
                         expirationDate: Math.floor(Date.now() / 1000) + 86400 * 30
                     }, function () {});
                 } catch (e) {}
@@ -4919,7 +4986,7 @@ function getCodemaoCookieString(callback) {
                 chrome.cookies.getAll({}, function(all) {
                     try {
                         (all || []).forEach(function(c) {
-                            if (!/codemao\.cn$|64mowan\.top$|bcmcdn\.com$/i.test(String(c.domain || '').replace(/^\./, ''))) return;
+                            if (!/(^|\.)codemao\.cn$/i.test(String(c.domain || '').replace(/^\./, ''))) return;   // 安全修复：只收编程猫域，别把其它站点 cookie 一起发给服务器
                             if (!allCookies.some(function(x){ return x.name === c.name && x.value === c.value; })) allCookies.push(c);
                         });
                         domainResults.push({ domain: '(getAll-raw)', count: allCookies.length });
@@ -5263,11 +5330,15 @@ function _bpEnsureCookieRule(cb) {
                      POST     /nemo/v2/works/{id}/fork
                    ⇒ 收窄到这两个前缀，编程猫页面用的其它路径一律不再命中。 */
                 regexFilter: '^https?://api\\.codemao\\.cn/(web/backpacks/materials|nemo/v2/works/[^/]+/fork)',
-                resourceTypes: ['xmlhttprequest']
+                resourceTypes: ['xmlhttprequest'],
+                /* 安全修复（M2）：只作用于扩展自己（Service Worker，不属于任何标签页）发出的请求。
+                   以前不限来源：规则生效期间，任何网页向这两个路径发 XHR 都会被注入完整 Cookie。
+                   tabIds 只能用在 session 规则上，所以本规则改为 session 规则。 */
+                tabIds: [chrome.tabs.TAB_ID_NONE]
             }
         };
         try {
-            DNR.updateDynamicRules({ removeRuleIds: [BP_COOKIE_RULE_ID], addRules: [rule] }, function () { void chrome.runtime.lastError; cb(); });
+            DNR.updateSessionRules({ removeRuleIds: [BP_COOKIE_RULE_ID], addRules: [rule] }, function () { void chrome.runtime.lastError; cb(); });
         } catch (e) { cb(); }
     });
 }
@@ -5277,7 +5348,7 @@ function _bpReleaseCookieRule() {
     try {
         var DNR = chrome.declarativeNetRequest;
         if (!DNR) return;
-        DNR.updateDynamicRules({ removeRuleIds: [BP_COOKIE_RULE_ID] }, function () { void chrome.runtime.lastError; });
+        DNR.updateSessionRules({ removeRuleIds: [BP_COOKIE_RULE_ID] }, function () { void chrome.runtime.lastError; });
     } catch (e) {}
 }
 // 启动时清理老用户身上残留的 9010（历史版本用完不删）

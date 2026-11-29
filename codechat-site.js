@@ -67,6 +67,12 @@
   // 官网请求授权：转发给 background 写官网 cookie
   // 官网请求加入协作：转发给 background（background 有 codemao cookie）
   window.addEventListener('message', function(e) {
+    /* 安全修复（H1）：只接受官网同源发来的消息。
+       以前不校验来源：任意网站 window.open 官网后 postMessage，就能让扩展以用户身份
+       关注/取关、改签名、凭码加入协作、fork 作品、发招募帖……
+       跨源窗口/iframe 的 e.origin 是它自己的源，这里直接丢弃；同源页面本来就能操作本页，不放大权限。 */
+    if (!e || e.origin !== window.location.origin) return;
+    if (!e.data || typeof e.data !== 'object') return;
     // 过渡页插件探测：回 PONG 表示已装扩展
     if (e.data && e.data.type === 'CODECHAT_EXT_PING') {
       try { window.postMessage({ type: 'CODECHAT_EXT_PONG' }, '*'); } catch(e2) {}

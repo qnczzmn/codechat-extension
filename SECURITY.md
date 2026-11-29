@@ -52,6 +52,12 @@
 | --- | --- | --- |
 | 2026-11-27 | 服务端带用户 cookie 高频直连 PICKCAT，可能触发平台「异地使用」判定并撤销用户登录态 | 永久禁用服务端代查，改为页面内同源断言（0 次带凭证请求） |
 | 2026-11-28 | 客户端身份上报可被伪造 UUID 冒充他人（高危） | 引入 `bindSecret` + 账号令牌归属校验；实测冒充被 403 拦截 |
+| 2026-11-28 | 官网桥接脚本不校验 `postMessage` 来源：任意网站打开官网窗口即可让扩展以用户身份关注、改签名、凭码加入协作、fork 作品等（高危） | `codechat-site.js` 只接受 `e.origin === location.origin`；其余 `message` 监听器同样加来源校验 |
+| 2026-11-28 | 扩展把编程猫会话 cookie 改写为 `SameSite=None`，削弱编程猫全站 CSRF 防护（高危） | 删除降级逻辑；安装/更新后一次性回滚为 `SameSite=Lax` |
+| 2026-11-28 | DNR 规则把用户 JWT 拼进任意来源嵌入的播放器 URL；`initiatorDomains` 含 `64mowan.top`（会匹配全部子域）；背包规则不限来源（中危） | 播放器规则只对官网嵌入的 iframe 生效；去掉 `64mowan.top`；背包规则改为仅限扩展自身请求的 session 规则 |
+| 2026-11-28 | `CC_HOST_ESC` 转义失效，仿冒域名（如 `codechat.codemao-64mowan.top`）可通过 `cssUrl` 白名单（中危） | 修正转义并锚定；`cssUrl` 改为 URL 解析后比对主机名 |
+| 2026-11-28 | 更新源返回的版本号/说明未转义写入 innerHTML，下载地址不校验协议（中危） | 后台统一清洗版本数据（版本号仅数字点分、链接仅 https）；渲染端转义 / 改 textContent |
+| 2026-11-28 | 卡片/通知链接、图片下载兜底可走 `javascript:` 等可执行协议；HTML 转义不处理单引号；`codechat_token` 写在 `.64mowan.top` 全子域；任意内容脚本可触发扩展重载（低危） | 新增 `CCShared.safeHref` 并给内容脚本的 `window.open` 加闸；转义补单引号；会话 cookie 改为官网 host-only 并迁移；重载仅限扩展自身页面 |
 
 ---
 

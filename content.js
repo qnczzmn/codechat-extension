@@ -1319,7 +1319,9 @@ try {
 
     // ===== ★ 2026-09-19：全局消息搜索（公共 + 本地私聊 + 服务器）=====
     var _cmSearchOpen = false;
-    function _cmEscape(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function(c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
+    /* 安全修复（低危）：卡片/邀请链接的 href 只放行 http(s) 与相对地址（见 CCShared.safeHref） */
+    function _ccSafeHref(u) { try { return window.CCShared.safeHref(u); } catch (e) { return ''; } }
+    function _cmEscape(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
     // ★ 2026-10-31（XSS 修复）：图片/头像 URL 消毒（CCShared 优先，本地兜底同款）
     var _cmSafeImg = (window.CCShared && typeof window.CCShared.safeImg === 'function') ? window.CCShared.safeImg : function (u) {
         if (u == null) return '';
@@ -4273,7 +4275,7 @@ try {
         if (!acts || !acts.length) return '';
         return '<div style="display:flex;gap:6px;margin-top:8px;">' + acts.map(function (a) {
             var isPrimary = acts.length > 1 && a === acts[0];
-            return '<a href="' + escHtml(a.href || card.url || '#') + '" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:5px 8px;border-radius:7px;font-size:11px;font-weight:600;text-decoration:none;' +
+            return '<a href="' + escHtml(_ccSafeHref(a.href || card.url) || '#') + '" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:5px 8px;border-radius:7px;font-size:11px;font-weight:600;text-decoration:none;' +
                 (isPrimary
                     ? 'background:rgba(13,148,136,0.16);border:1px solid rgba(13,148,136,0.45);color:#0d9488;'
                     : 'background:rgba(27,36,48,0.05);border:1px solid rgba(27,36,48,0.14);color:rgba(27,36,48,0.7);') +
@@ -4301,7 +4303,7 @@ try {
             }
             if (card.pcLevel) _lv += '<span style="display:inline-flex;align-items:center;height:15px;padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;color:#fff;background:#1d4ed8;vertical-align:middle;line-height:1;flex:none;">Lv' + escHtml(card.pcLevel) + '</span>';
             var _studio = card.studio ? '<div style="margin-top:5px;font-size:10.5px;color:rgba(27,36,48,0.6);">工作室：' + escHtml(card.studio) + '</div>' : '';
-            return '<a href="' + escHtml(card.url || '#') + '" target="_blank" rel="noopener" style="display:block;margin-top:7px;max-width:280px;text-decoration:none;position:relative;border:1px solid rgba(27,36,48,0.10);border-radius:10px;overflow:hidden;background:rgba(16,24,40,0.35);">' + _cmCardLogo('profile') +
+            return '<a href="' + escHtml(_ccSafeHref(card.url) || '#') + '" target="_blank" rel="noopener" style="display:block;margin-top:7px;max-width:280px;text-decoration:none;position:relative;border:1px solid rgba(27,36,48,0.10);border-radius:10px;overflow:hidden;background:rgba(16,24,40,0.35);">' + _cmCardLogo('profile') +
                 '<div style="padding:10px 11px;">' +
                 '<div style="display:flex;gap:9px;align-items:center;">' +
                 (card.avatar ? '<img src="' + _cmSafeImg(_ccAvatarUrl(card.avatar)) + '" style="width:38px;height:38px;border-radius:50%;object-fit:cover;flex:none;">' : '') +
@@ -4331,7 +4333,7 @@ try {
             : (card.type === 'ccProfileCard' ? 'CodeChat 个人主页'
             : '点击查看作品'))))));
         var _logoKind = card.logo || (card.type === 'pickcatTopicCard' ? 'pickcat' : '');
-        return '<a href="' + escHtml(url) + '" target="_blank" rel="noopener" style="display:block;margin-top:7px;max-width:280px;text-decoration:none;position:relative;border:1px solid rgba(27,36,48,0.10);border-radius:10px;overflow:hidden;background:rgba(16,24,40,0.35);">' +
+        return '<a href="' + escHtml(_ccSafeHref(url) || '#') + '" target="_blank" rel="noopener" style="display:block;margin-top:7px;max-width:280px;text-decoration:none;position:relative;border:1px solid rgba(27,36,48,0.10);border-radius:10px;overflow:hidden;background:rgba(16,24,40,0.35);">' +
             (img ? '<div style="position:relative;background:rgba(16,24,40,0.55);">' + img + _cmCardLogo(_logoKind) + '</div>' : _cmCardLogo(_logoKind)) +
             '<div style="padding:8px 10px;">' +
             '<div style="font-size:12.48px;font-weight:600;color:#1b2430;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:22px;">' + escHtml(title) + '</div>' + author + desc +
@@ -4355,7 +4357,7 @@ try {
         }
         // 图片
         if (msg.image) {
-            html += '<div class="cm-msg-image-wrap"><img src="'+escHtml(msg.image)+'" data-img-url="'+encodeURIComponent(msg.image)+'" class="cm-msg-image" loading="lazy"></div>';
+            html += '<div class="cm-msg-image-wrap"><img src="'+escHtml(_cmSafeImg(msg.image))+'" data-img-url="'+encodeURIComponent(msg.image)+'" class="cm-msg-image" loading="lazy"></div>';
         }
         // 作品卡片
         /* ★ 2026-11-08 一体化：卡片不再拼在气泡外，而是随文字一起在气泡内部。 */
@@ -6971,8 +6973,11 @@ try {
             }).catch(function() {
                 // 兜底：直接打开
                 var a = document.createElement('a');
-                a.href = src; a.download = ''; a.target = '_blank';
-                document.body.appendChild(a); a.click(); a.remove();
+                /* 安全修复：只把 http(s)/blob/data:image 当链接点开，可执行协议直接放弃 */
+                if (/^(https?:|blob:|data:image\/)/i.test(String(src).replace(/[\u0000-\u0020]/g, ''))) {
+                    a.href = src; a.download = ''; a.target = '_blank';
+                    document.body.appendChild(a); a.click(); a.remove();
+                }
                 dlBtn.innerHTML = origHtml;
                 dlBtn.disabled = false;
             });
@@ -7008,6 +7013,13 @@ try {
     }
 
     function handleVersionUpdate(msg) {
+        /* 安全修复（M4）：版本号/说明会进 innerHTML，下载地址会进 window.open —— 先清洗 */
+        msg = Object.assign({}, msg || {});
+        msg.latestVersion = /^\d{1,5}(\.\d{1,5}){0,4}$/.test(String(msg.latestVersion || '')) ? String(msg.latestVersion) : '';
+        msg._rawMessage = String(msg.message || '').slice(0, 300);
+        msg.message = escHtml(msg._rawMessage);
+        msg.updateUrl = /^https:\/\/[^\s"'<>]+$/i.test(String(msg.updateUrl || '')) ? String(msg.updateUrl) : '';
+        if (!msg.latestVersion) return;
         var isImportant = msg.important === true;
         var C = isImportant
             ? { color: '#ff4d4f', bg: 'rgba(255,77,79,0.15)', border: 'rgba(255,77,79,0.4)', link: '#ff4d4f', text: '#ff4d4f' }
@@ -7028,7 +7040,7 @@ try {
             var verEl = document.getElementById('cm-update-ver');
             var msgEl = document.getElementById('cm-update-msg');
             if (verEl) { verEl.textContent = 'v' + msg.latestVersion; verEl.style.color = C.text; }
-            if (msgEl) { msgEl.textContent = msg.message || headText; msgEl.style.color = C.text; }
+            if (msgEl) { msgEl.textContent = msg._rawMessage || headText; msgEl.style.color = C.text; }
             banner.style.background = C.bg;
             banner.style.borderBottom = '1px solid ' + C.border;
             banner.style.display = 'flex';
@@ -7953,6 +7965,8 @@ try {
     // ===== 官网 iframe 嵌入模式：自动打开面板并隐藏 toggle =====
     window.addEventListener('message', function(e) {
         if (!e.data) return;
+        /* 安全修复（低危）：只接受同源或 CodeChat 官网发来的嵌入指令 */
+        if (e.origin !== window.location.origin && e.origin !== CC_SERVER) return;
         if (e.data.type === 'CODECHAT_IFRAME_OPEN') {
             var toggle = document.getElementById('cm-chat-toggle');
             if (toggle) toggle.classList.add('cm-hidden');
@@ -8237,7 +8251,7 @@ try {
                         ? ('<img src="' + escHtml(a.postCover) + '" style="width:40px;height:40px;border-radius:8px;object-fit:cover;flex-shrink:0;">')
                         : ('<div style="width:40px;height:40px;border-radius:8px;background:rgba(45,212,191,0.2);display:flex;align-items:center;justify-content:center;color:#088;font-weight:700;flex-shrink:0;">作</div>');
                     var actionHtml = (a.status === 'approved' && a.inviteUrl)
-                        ? ('<a href="' + escHtml(a.inviteUrl) + '" target="_blank" style="flex:1;text-align:center;padding:7px;border-radius:8px;background:linear-gradient(135deg,#27ae60,#2ecc71);color:#fff;font-size:13.12px;font-weight:600;text-decoration:none;">进入协作</a>')
+                        ? ('<a href="' + escHtml(_ccSafeHref(a.inviteUrl) || '#') + '" target="_blank" style="flex:1;text-align:center;padding:7px;border-radius:8px;background:linear-gradient(135deg,#27ae60,#2ecc71);color:#fff;font-size:13.12px;font-weight:600;text-decoration:none;">进入协作</a>')
                         : ('<span style="flex:1;text-align:center;padding:7px;border-radius:8px;background:#f1f5f9;color:#5b6472;font-size:13.12px;">' + st.label + '</span>');
                     return '<div class="cm-glass-card" style="border-radius:10px;padding:12px;margin-bottom:10px;">' +
                         '<div style="display:flex;align-items:center;gap:10px;">' + avatarHtml +
@@ -8545,7 +8559,7 @@ try {
         var myLevel = currentUser ? (currentUser.badgeLevel || 0) : 0;
         var myLevelImage = (myLevel >= 2 && myLevel < BADGE_IMAGES.length) ? (BADGE_BASE + BADGE_IMAGES[myLevel]) : '';
 
-        function esc(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+        function esc(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
         // 单条评论卡片（支持嵌套回复展示）
         function renderOneComment(c, isReply, topId) {
             var isMine = myId && String(c.uid) === myId;
@@ -8876,7 +8890,7 @@ try {
     // ===== 工具函数 =====
     function escHtml(str) {
         if (!str) return '';
-        return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
     }
 
     // ===== 社区页面唤回协作者 =====

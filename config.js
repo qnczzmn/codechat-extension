@@ -15,8 +15,10 @@ var CC_SERVER = 'https://' + CC_HOST;
 var CC_WS = 'wss://' + CC_HOST;
 
 /* 主机名正则（避免各文件重复硬编码；适配 fork 改域名） */
-var CC_HOST_ESC = (function () { try { return CC_HOST.replace(/[.*+?^${}()|[]\]/g, '\/* 官方站点根（用于页面跳转/分享链接） */'); } catch (e) { return CC_HOST; } })();
-var CC_HOST_RE = new RegExp(CC_HOST_ESC);
+/* 安全修复（M3）：旧写法的字符类写错，什么都没转义 —— 域名里的「.」成了通配符，
+   codechat.codemao-64mowan.top 这类可注册的仿冒域名也能通过白名单。 */
+var CC_HOST_ESC = CC_HOST.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+var CC_HOST_RE = new RegExp('^' + CC_HOST_ESC + '$', 'i');   /* 只用于匹配 hostname（整串锚定） */
 var CC_SITE_RE = new RegExp('^https://' + CC_HOST_ESC + '/');
 
 /* 官方站点根（用于页面跳转/分享链接） */

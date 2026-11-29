@@ -40,8 +40,39 @@
 
     function escHtml(s) {
         if (!s) return '';
-        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
+
+    /* 安全修复（低危）：链接地址统一消毒。只放行 http(s) 绝对地址、协议相对地址与站内相对路径/锚点；
+       javascript: / data: / vbscript: 等可执行协议一律返回空串。
+       浏览器解析协议前会剔除空白与控制字符（如 "java\tscript:"），这里先同样剔除再判断。 */
+    function safeHref(u, allowBlob) {
+        if (u == null) return '';
+        var s = String(u).trim();
+        if (!s) return '';
+        var probe = s.replace(/[\u0000-\u0020\u007f]/g, '');
+        var m = /^([a-zA-Z][a-zA-Z0-9+.\-]*):/.exec(probe);
+        if (!m) return s;                                   // 无协议 = 相对地址
+        var proto = m[1].toLowerCase();
+        if (proto === 'http' || proto === 'https') return s;
+        if (allowBlob && proto === 'blob') return s;
+        return '';
+    }
+    /* 内容脚本里所有 window.open(动态链接) 统一过一道闸（只影响扩展自己的隔离世界，不改页面的 window.open）。
+       通知/卡片/公告里的 link 字段来自服务器或其他用户，以前直接 window.open。 */
+    try {
+        if (typeof window !== 'undefined' && typeof window.open === 'function' && !window.__ccOpenGuard) {
+            var _ccRawOpen = window.open;
+            window.open = function (url) {
+                if (url != null && url !== '' && !safeHref(url, true)) {
+                    try { console.warn('[CC] 已拦截不安全链接', String(url).slice(0, 80)); } catch (e) {}
+                    return null;
+                }
+                return _ccRawOpen.apply(window, arguments);
+            };
+            window.__ccOpenGuard = true;
+        }
+    } catch (e) {}
 
     // ★ 2026-10-31（XSS 修复）：图片/头像/徽章 URL 统一消毒。
     //   两道闸：
@@ -552,7 +583,12 @@
             // ★ 共享样式表模式：注入一次托管 CSS（域名白名单，防外人塞地址）+ 把主题变量写在本包裹上（作用域隔离）
             var _cssUrl = '';
             try {
-                if (block.cssUrl && new RegExp('^https://' + CC_HOST_ESC + '/[A-Za-z0-9._-]{1,64}\.css$').test(String(block.cssUrl))) _cssUrl = String(block.cssUrl);
+                /* 安全修复（M3）：用 URL 解析比对主机名，不再拼正则（旧正则未转义，仿冒域名可通过） */
+                if (block.cssUrl) {
+                    var _cu = new URL(String(block.cssUrl));
+                    if (_cu.protocol === 'https:' && _cu.host === CC_HOST && !_cu.search && !_cu.hash &&
+                        /^\/[A-Za-z0-9._-]{1,64}\.css$/.test(_cu.pathname)) _cssUrl = _cu.href;
+                }
             } catch (e) {}
             if (_cssUrl) _ensureBlocksCss(_cssUrl);
             var _vars = '';
@@ -895,6 +931,7 @@
     window.CCShared = {
         SITE: SITE,
         escHtml: escHtml,
+        safeHref: safeHref,
         safeImg: safeImg,
         formatTime: formatTime,
         quoteSummary: quoteSummary,

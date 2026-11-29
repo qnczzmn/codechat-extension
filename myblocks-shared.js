@@ -21,7 +21,7 @@
     // ---------- 小工具 ----------
     function esc(s) {
         if (window.CCShared && window.CCShared.escHtml) return window.CCShared.escHtml(s);
-        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
     function fmtBytes(n) {
         n = Number(n) || 0;

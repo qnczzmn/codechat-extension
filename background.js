@@ -2025,6 +2025,58 @@ function _ccHasConsent(cb) {
     } catch (e) { cb(false); }
 }
 
+/* ★★★ 2026-11-29【Cookie 授权闸门 —— 扩展侧第二道闸】
+   来源：站点 welcome 引导页的 consent-gate.js 通过 codechat-site.js 桥转发。
+   未授权时：不连 WS、不上传 cookie、不登录、不拉任何数据。
+   授权后：立即补一次完整登录 + 重连。 */
+var _ccConsentCache = null;
+chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
+    if (!msg) return;
+    if (msg.type === 'cc_consent_state') {
+        try {
+            chrome.storage.local.get([CC_CONSENT_KEY], function (r) {
+                var v = r && r[CC_CONSENT_KEY];
+                var granted = !!(v && v.cookies);
+                _ccConsentCache = granted;
+                try {
+                    sendResponse({
+                        ok: true,
+                        granted: granted,
+                        version: chrome.runtime.getManifest().version
+                    });
+                } catch (e) {}
+            });
+        } catch (e) {
+            try { sendResponse({ ok: false, granted: false }); } catch (e2) {}
+        }
+        return true;
+    }
+    if (msg.type === 'cc_consent_set') {
+        try {
+            var c = msg.consent || {};
+            var payload = {};
+            payload[CC_CONSENT_KEY] = {
+                v: Number(c.v) || 1,
+                at: Date.now(),
+                cookies: true,
+                policy: String(c.policy || 'privacy.html'),
+                risk: !!c.risk
+            };
+            chrome.storage.local.set(payload, function () {
+                _ccConsentCache = true;
+                console.log('[BG][CONSENT] 用户已授权，开始启用功能');
+                try { checkLogin(); } catch (e) {}
+                try { ensureServerSession(true); } catch (e) {}
+                try { if (!ws || ws.readyState !== WebSocket.OPEN) connectWS(); } catch (e) {}
+                try { sendResponse({ ok: true, granted: true }); } catch (e) {}
+            });
+        } catch (e) {
+            try { sendResponse({ ok: false, msg: e.message }); } catch (e2) {}
+        }
+        return true;
+    }
+});
+
 function ensureServerSession(force) {
     _authProbe('enter', 'busy=' + _serverSessionBusy + ' at=' + _serverSessionAt);
     if (_serverSessionBusy) return;

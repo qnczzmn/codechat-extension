@@ -118,6 +118,41 @@
           result: { ok: false, phase: 'error', reason: 'ext-error', msg: String(err && err.message || err) } }, '*');
       }
     }
+    /* ★★★ 2026-11-29【Cookie 授权闸门 —— 第二道闸】
+       未授权时：页面整屏锁定（consent-gate.js），这里也不转发任何业务消息给 background。
+       只放行授权状态查询与设置。 */
+    if (e.data && (e.data.type === 'CODECHAT_CONSENT_STATE_QUERY' || e.data.type === 'CODECHAT_CONSENT_SET')) {
+      var _cId = e.data.reqId || '';
+      var _isSet = e.data.type === 'CODECHAT_CONSENT_SET';
+      try {
+        chrome.runtime.sendMessage(
+          _isSet ? { type: 'cc_consent_set', consent: e.data.consent || {} } : { type: 'cc_consent_state' },
+          function (resp) {
+            try {
+              window.postMessage({
+                type: _isSet ? 'CODECHAT_CONSENT_SET_RESULT' : 'CODECHAT_CONSENT_STATE_RESULT',
+                reqId: _cId,
+                ok: !!(resp && resp.ok),
+                granted: !!(resp && resp.granted),
+                msg: (resp && resp.msg) || '',
+                version: (resp && resp.version) || ''
+              }, '*');
+            } catch (e2) {}
+          }
+        );
+      } catch (err) {
+        try {
+          window.postMessage({
+            type: _isSet ? 'CODECHAT_CONSENT_SET_RESULT' : 'CODECHAT_CONSENT_STATE_RESULT',
+            reqId: _cId, ok: false, granted: false, msg: '扩展未响应'
+          }, '*');
+        } catch (e2) {}
+      }
+    }
+    /* 未授权时，除授权相关以外的消息一律不转发 */
+    if (e.data && typeof e.data.type === 'string' && !/^CODECHAT_CONSENT_/.test(e.data.type)) {
+      if (window.__ccConsentGranted === false) { return; }
+    }
     if (e.data && e.data.type === 'CODECHAT_ONBOARD_GET_SETTINGS') {
       var _obSetId = e.data.reqId || '';
       try {

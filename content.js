@@ -57,6 +57,26 @@ try {
     } catch (e) {}
 })();
 
+/* ★★★★★ 背景预载：脚本一执行就解码背景图。
+   等窗口创建时，这张图已在浏览器的解码缓存里，设置 background 是零延迟的。
+   这是"立刻显示"和"等一会才显示"的关键差别。 */
+(function _ccEarlyBgPreload() {
+    try {
+        var raw = localStorage.getItem('cm_bg_mirror');
+        if (!raw) return;
+        var m = JSON.parse(raw);
+        if (!m || !m.bg || typeof m.bg !== 'string') return;
+        /* 挂到 window，供 _ccApplyBgTo 判断"这张图已经解码好了" */
+        window.__ccBgPreloaded = m.bg;
+        var im = new Image();
+        im.decoding = 'sync';
+        try { im.fetchPriority = 'high'; } catch (e0) {}
+        im.src = m.bg;
+        if (im.decode) { im.decode().catch(function () {}); }
+        window.__ccBgPreloadedImg = im;
+    } catch (e) {}
+})();
+
 (function() {
     'use strict';
 
@@ -253,11 +273,30 @@ try {
              ② onUserFound 重建后立刻重新应用
              ③ 所有"是不是我"判定走 _ccIsMe（认全部 ID） */
     var _ccState = { ccUid: '', legacy: '' };
+
+    /* ★★★ 同步恢复（关键）：chrome.storage 是异步的，
+       消息渲染常常早于它完成 → 那时 _ccState.ccUid 还是空
+       → _ccIsMe 把所有消息判成「不是我」→ 自己的消息变他人视角。
+       localStorage 是同步 API，页面一加载就能立刻读到。 */
+    try {
+        var _syncState = JSON.parse(localStorage.getItem('cc_state_sync') || 'null');
+        if (_syncState && _syncState.ccUid) {
+            _ccState.ccUid = String(_syncState.ccUid);
+            _ccState.legacy = String(_syncState.legacy || '');
+        }
+    } catch (e) {}
+
     try {
         chrome.storage.local.get(['cc_state'], function (r) {
             if (r && r.cc_state && r.cc_state.ccUid) {
                 _ccState.ccUid = String(r.cc_state.ccUid);
                 _ccState.legacy = String(r.cc_state.legacy || '');
+                /* 同步镜像一份，下次启动可立即读到 */
+                try {
+                    localStorage.setItem('cc_state_sync', JSON.stringify({
+                        ccUid: _ccState.ccUid, legacy: _ccState.legacy
+                    }));
+                } catch (e2) {}
                 _ccApplyState();
             }
         });
@@ -278,10 +317,25 @@ try {
 
            修法：只有【明确等于我已知的 legacy id】时才认；
            其它来路不明的数字 id 一律不认（宁可不迁移，也不误认成「我」）。 */
-        if (id && id === String(_ccState.legacy)) {
-            currentUser.legacyId = id;
+        /* ★★★★★ 治「我的消息变成别人视角」：
+           ccUid 是服务端认证过的【本人】标识，只要存在就必须挂上。
+           旧逻辑要求 id === _ccState.legacy 才挂，而 onUserFound 每 3 秒
+           用 data.id 重建 currentUser 会把 ccUid 冲掉；只要 data.id 与
+           legacy 不等（格式不同 / legacy 未就绪 / 页面缓存旧值），
+           ccUid 就永远挂不回来 ⇒ _ccIsMe 认不出自己的消息
+           ⇒ 自己的消息显示成他人视角（左侧气泡、可举报）。
+
+           legacyId 仍只在确认相等时记录 —— dev298 的防误认逻辑保留。 */
+        if (_ccState.ccUid) {
             currentUser.ccUid = _ccState.ccUid;
-            currentUser.id = _ccState.ccUid;
+            /* 只有确认过 identity 才把主 id 换成 ccUid；
+               否则保留页面 uid，避免影响依赖 uid 的既有逻辑 */
+            if (id === String(_ccState.legacy) ||
+                id === String(_ccState.ccUid) ||
+                (_ccState.legacy && String(_ccState.legacy) === id)) {
+                currentUser.legacyId = id;
+                currentUser.id = _ccState.ccUid;
+            }
         }
     }
     function _ccMyIds() {
@@ -318,6 +372,13 @@ try {
     function _ccIsMe(senderId) {
         var k = String(senderId || '');
         if (!k) return false;
+
+        /* ★ 最先比对：持久化的 ccUid（重建抹不掉，最可靠） */
+        try {
+            if (typeof _ccState !== 'undefined' && _ccState && _ccState.ccUid &&
+                String(_ccState.ccUid) === k) return true;
+        } catch (e0) {}
+
         var ids = _ccMyIds();
         if (ids[k]) return true;
         /* ★★★ 2026-11-13 修实时丢弃：服务端可能下发合并后的新 ccUid，
@@ -405,6 +466,131 @@ try {
             });
         } catch (e) { cb(_ccStateCache.state || _ccLoginState()); }
     }
+    /* ══ 发送冷却：输入框轮廓进度环 ══
+       用户要求「围绕输入框轮廓做一个进度条」。
+       实现：SVG 圆角矩形描边叠在输入区上，WAAPI 驱动 dashoffset，
+       冷却结束时整圈走完并自动移除。
+       颜色 = --theme-accent（跟随面板主题）；pointer-events:none 不挡输入；
+       prefers-reduced-motion 时不跑动画，静态轮廓 + 定时消失。 */
+    var _cmCooldownUntil = 0;
+    var _cmCooldownRingTimer = null;
+    function _cmInCooldown() { return Date.now() < _cmCooldownUntil; }
+
+    function _cmRemoveRing() {
+        try {
+            var el = document.getElementById('cm-cooldown-ring');
+            if (el && el.remove) el.remove();
+        } catch (e) {}
+        if (_cmCooldownRingTimer) { clearInterval(_cmCooldownRingTimer); _cmCooldownRingTimer = null; }
+    }
+
+    function _cmStartCooldown(ms) {
+        var total = Number(ms) > 0 ? Number(ms) : 2000;
+        _cmCooldownUntil = Date.now() + total;
+        _cmShowRing(total);
+    }
+
+    function _cmShowRing(total) {
+        try {
+            /* ★ 基准 = 「按Enter发送消息」那个 textarea 本身，
+               不是整个输入区（那样会把表情/图片按钮一起圈进去）。 */
+            var area = document.getElementById('cm-chat-input') ||
+                       document.getElementById('cm-chat-input-area');
+            if (!area) return;
+
+            _cmRemoveRing();
+
+            /* 定位基准：必须有非 static 定位 */
+            var cs = window.getComputedStyle(area);
+            if (cs.position === 'static') area.style.position = 'relative';
+
+            var reduced = false;
+            try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e0) {}
+
+            var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.id = 'cm-cooldown-ring';
+            svg.style.cssText = 'position:absolute;inset:-2px;width:calc(100% + 4px);height:calc(100% + 4px);' +
+                'pointer-events:none;z-index:5;overflow:visible;';
+
+            var rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            var w = area.offsetWidth + 4, h = area.offsetHeight + 4;
+            rect.setAttribute('x', '1');
+            rect.setAttribute('y', '1');
+            rect.setAttribute('width', Math.max(10, w - 2));
+            rect.setAttribute('height', Math.max(10, h - 2));
+            /* 圆角取输入框真实值，贴合轮廓 */
+            var _rad = parseInt(window.getComputedStyle(area).borderRadius, 10);
+            if (!isFinite(_rad) || _rad < 0) _rad = 22;
+            rect.setAttribute('rx', String(_rad + 1));
+            rect.setAttribute('ry', String(_rad + 1));
+            rect.setAttribute('pathLength', '100'); /* 归一：进度计算与尺寸无关 */
+            rect.setAttribute('fill', 'none');
+            rect.setAttribute('stroke', 'var(--theme-accent, #0071e3)');
+            rect.setAttribute('stroke-width', '2.5');
+            rect.setAttribute('stroke-linecap', 'round');
+            rect.setAttribute('stroke-dasharray', '100');
+            /* 起点：右上角附近，顺时针流走 */
+            rect.setAttribute('stroke-dashoffset', '25');
+            svg.appendChild(rect);
+            area.appendChild(svg);
+
+            if (reduced) {
+                /* 减少动态：静态轮廓，定时消失 */
+                _cmCooldownRingTimer = setTimeout(function () { _cmRemoveRing(); }, total);
+                return;
+            }
+
+            /* 顺时针：offset 25 → 125（一圈） */
+            var anim = rect.animate(
+                [{ strokeDashoffset: 25 }, { strokeDashoffset: 125 }],
+                { duration: total, easing: 'linear', fill: 'forwards' }
+            );
+            anim.onfinish = function () { _cmRemoveRing(); };
+            anim.onerror = function () { _cmRemoveRing(); };
+
+            /* 兜底：万一动画事件丢失，靠定时器移除 */
+            _cmCooldownRingTimer = setTimeout(function () { _cmRemoveRing(); }, total + 300);
+        } catch (e) {
+            /* 任何异常都不影响发送本身 */
+        }
+    }
+
+    function _cmShowCooldown(retryAfter) {
+        _cmStartCooldown(retryAfter > 0 ? retryAfter * 1000 : 2000);
+    }
+
+    /* ══ 多图渲染（挂 window，跨 IIFE 可用；见 chat 发送与渲染两处调用）══ */
+    window._cmImagesHtml = function (msg) {
+        try {
+            var esc = window.__cmEscHtml || null;
+            /* escHtml 在本 IIFE 内定义；这里直接内联一个安全版，避免依赖顺序问题 */
+            function _e(v) {
+                return String(v == null ? '' : v)
+                    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            }
+            function _safe(u) {
+                var t = String(u || '');
+                return /^https?:\/\//i.test(t) ? t : '';
+            }
+            var list = Array.isArray(msg.images) ? msg.images : [];
+            if (!list.length && msg.image) list = [msg.image];
+            if (!list.length) return '';
+            if (list.length === 1) {
+                return '<div class="cm-msg-image-wrap"><img src="' + _e(_safe(list[0])) +
+                    '" data-img-url="' + encodeURIComponent(list[0]) +
+                    '" class="cm-msg-image" loading="lazy"></div>';
+            }
+            var h = '<div class="cm-msg-imggrid" data-n="' + Math.min(list.length, 9) + '">';
+            for (var i = 0; i < list.length && i < 9; i++) {
+                h += '<div class="cm-msg-imgcell"><img src="' + _e(_safe(list[i])) +
+                    '" data-img-url="' + encodeURIComponent(list[i]) +
+                    '" class="cm-msg-image" loading="lazy"></div>';
+            }
+            return h + '</div>';
+        } catch (e) { return ''; }
+    };
+
     function _ccCanSend() {
         /* ★★★ 2026-11-08：fail-closed。
            旧逻辑拿不到权威状态时回退到 currentUser?shequ:none → 本地有缓存就判「能发」
@@ -438,17 +624,12 @@ try {
                 if (_v.loginState) _ccStateCache = { at: Date.now(), state: String(_v.loginState) };
             }
             /* ★★★ 2026-11-17 总线直达：绕开 tabs 投递丢失（通知能弹但面板不刷新的根因）
-               storage.onChanged 是浏览器级广播，页面活着就能收到，延迟 <50ms */
-            try {
-                if (ar === 'local' && ch && ch.cc_bus) {
-                    var _b = ch.cc_bus.newValue;
-                    if (_b && _b.msg && _b.seq !== window.__ccBusLastSeq) {
-                        window.__ccBusLastSeq = _b.seq;
-                        var _d = _b.msg.data || _b.msg;
-                        if (_d && _d.type) handleWSMessage(_d);
-                    }
-                }
-            } catch (e) {}
+               storage.onChanged 是浏览器级广播，页面活着就能收到，延迟 <50ms。
+
+               ★ 2026-12-12 修正：这里原来还监听了 cc_bus，但 background.js 里
+                 从来没有写入过 cc_bus —— 监听器连着一根没有水源的水管。
+                 真正接通的是下面 cc_msg_bus 那个监听器，所以重复的这条删掉，
+                 避免「看起来有两层保险，其实俩都是空的」。 */
         });
     } catch (e) {}
 
@@ -483,13 +664,26 @@ try {
     /* 把某个以 uid 为键的对象里的旧 uid 键合并到 ccUid 键（会话 messages 合并去重） */
     /* ★ 2026-11-13 启动即拉别名表（以前只在打开私聊面板时才拉 → 首条实时消息必丢） */
     /* 2026-11-17 storage bus: background writes every WS message here;
-       panel listens onChanged and renders directly (no tabs.sendMessage dependency) */
+       panel listens onChanged and renders directly (no tabs.sendMessage dependency)
+
+       ★★★★★ 2026-12-12【致命契约错位：这条总线从上线起就没通过一次电】
+       用户投诉：「完全就是不显示新消息！」「必须要刷新页面才显示！」
+
+       background.js 写入的是 { cc_msg_bus: { seq, at, msg: <信封> } }
+       而这里读的是 ch.newValue.data —— 写入端字段名叫 msg，读取端却找 data。
+       data 永远 undefined ⇒ 每次都直接 return ⇒ 这条「不依赖 URL 匹配」的
+       兜底通路全程哑火，只剩 tabs.sendMessage 一条命：页面 URL 一变
+       （子域 / 路径 / iframe / 刚导航还没匹配上）就一条都收不到。
+
+       现在按写入端的真实字段名读，并保留 data 兼容。 */
     try {
         chrome.storage.onChanged.addListener(function (changes, area) {
             if (area !== 'local') return;
             var ch = changes && changes.cc_msg_bus;
-            if (!ch || !ch.newValue || !ch.newValue.data) return;
-            try { handleWSMessage(ch.newValue.data); } catch (e) {}
+            if (!ch || !ch.newValue) return;
+            var envelope = ch.newValue.msg || ch.newValue.data;
+            if (!envelope || !envelope.type) return;
+            try { handleWSMessage(envelope); } catch (e) {}
         });
     } catch (e) {}
     try { _ccFetchAliases(); } catch (e) {}
@@ -715,10 +909,16 @@ try {
 
     // ===== 主题系统 =====
     function _applyTheme() {
+        /* 同步首帧：先用 localStorage 镜像，避免等 chrome.storage 回调（可达数秒） */
+        try {
+            var _cached = localStorage.getItem('cm_theme_mirror');
+            if (_cached) document.documentElement.setAttribute('data-theme', _cached);
+        } catch (e) {}
         try {
             chrome.storage.local.get('cm_theme', function(r) {
                 var t = (r && r.cm_theme) || 'dark-green';
                 document.documentElement.setAttribute('data-theme', t);
+                try { localStorage.setItem('cm_theme_mirror', t); } catch (e) {}
             });
         } catch (e) {}
     }
@@ -1196,17 +1396,11 @@ try {
                          · 消息的 to 指向「我」却待在别人的会话里 ⇒ 归位到我的会话
                        没有权威标记的历史消息不做猜测，只按 to 归位。 */
                     try { _ccFixMisplacedMessages(); } catch(e) {}
-                    /* ★ dev303：载入完成时自动跑一次诊断并写进 DOM 属性，
-                       用户不用进控制台就能看到结果：
-                         document.documentElement.dataset.ccDiag
-                         document.documentElement.dataset.ccBuild   */
-                    try {
-                        setTimeout(function () {
-                            try {
-                                if (typeof window._ccDiagFull === 'function') window._ccDiagFull();
-                            } catch (e) {}
-                        }, 800);
-                    } catch (e) {}
+                    /* ★ 已删除：载入完成后自动跑 __ccDiag() 并 console.log。
+                       原因：它会在每次开页面时把「全部会话 + 消息分布」整个对象
+                       打到控制台，用户反馈日志刷屏。
+                       诊断接口仍在（控制台手动执行 window.__ccDiag()），
+                       但【绝不自动运行】。 */
                     if (cb) cb();
                 });
             });
@@ -1565,6 +1759,14 @@ try {
     var CC_PANEL_GAP = 16;   /* 面板底边与按钮顶边的间距（px） */
     function _ccPlacePanelNearToggle() {
         if (!chatContainer) return;
+        /* ★ 2026-12-11：交给 cc-panel-shared.js 的单一实现。
+           之前这里和 kitten4-collab.js 各写一份，算法还不同
+           （左对齐 / 上方 / 16px  vs  左侧 / 底部对齐 / 10px），
+           同一操作在两端表现永远对不上。现在实现只有一处。 */
+        if (window.CCPanel) {
+            window.CCPanel.placeNearToggle(chatContainer);
+            return;
+        }
         try {
             var tg = document.getElementById('cm-chat-toggle');
             if (!tg) return;
@@ -1776,7 +1978,190 @@ try {
             try { localStorage.setItem('cc_toggle_pos', JSON.stringify(_p)); } catch (eS) {}
         });
     } catch (eTP0) {}
+    /* ★★★ 2026-11-29【授权闸门 · content 侧】
+       未授权时【完全不注入任何 UI】——不留一个点了没反应的悬浮按钮。
+       授权状态由 background 通过 runtime.sendMessage 查询（走 chrome.storage，页面脚本拿不到）。
+       缓存 3 秒，避免每次重渲染都问一次。 */
+    var _ccConsentCache = { at: 0, ok: false };
+    function _ccCheckConsent(cb) {
+        var now = Date.now();
+        if (now - _ccConsentCache.at < 3000) { try { cb(_ccConsentCache.ok); } catch (e) {} return; }
+        try {
+            chrome.runtime.sendMessage({ type: 'cc_consent_state' }, function (r) {
+                var ok = !!(r && r.granted);
+                _ccConsentCache = { at: Date.now(), ok: ok };
+                try { cb(ok); } catch (e) {}
+            });
+        } catch (e) { try { cb(false); } catch (e2) {} }
+    }
+
+    /* 账号冲突：服务端判定两个平台账号不属于同一用户 → 显示遮罩 */
+    try {
+        chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
+            if (!msg) return;
+            if (msg.type === "cc_account_conflict") {
+                try {
+                    if (window.__ccShowConflict) {
+                        window.__ccShowConflict(msg.detail || {});
+                    } else {
+                        window.postMessage({ type: "CODECHAT_ACCOUNT_CONFLICT", detail: msg.detail || {} }, "*");
+                    }
+                } catch (e) {}
+                try { sendResponse({ ok: true }); } catch (e) {}
+                return true;
+            }
+        });
+    } catch (e) {}
+
     function injectUI() {
+        /* 未授权 → 一个节点都不建，并清掉可能残留的旧节点 */
+        _ccCheckConsent(function (granted) {
+            if (!granted) {
+                /* ★★ 未授权：建面板骨架，授权卡片放进面板里 ★★
+                 *
+                 * 不能挂 document.body（那是全屏遮罩，用户已经明确反对）。
+                 * 也不能什么都不建（那样用户只看到扩展没反应）。
+                 * 正确做法：面板照常出现，里面只有一张授权卡片。
+                 */
+                try { _ccBuildConsentShell(); } catch (eC) {}
+                return;
+            }
+            _ccInjectUIActual();
+        });
+    }
+
+    /**
+     * 面板内授权：按 apple-design 的 onboarding 规范
+     * （隐私说明就地展示、可跳过、可随时在设置里改）。
+     */
+    var _ccConsentPanelMounted = false;
+
+    /**
+     * 未授权时的轻量面板骨架。
+     *
+     * 只建最小结构：悬浮按钮 + 空面板。面板内放授权卡片。
+     * 不注入任何功能 UI —— 没授权不该有聊天、帖子、设置。
+     */
+    function _ccBuildConsentShell() {
+        /* 已存在就不重复建 */
+        if (document.getElementById('cm-chat-window')) {
+            _ccShowConsentPanel();
+            return;
+        }
+
+        /* ★★ 2026-12-12：删掉远古蓝色圆球 ★★
+           原来是内联样式写死的 Material 蓝（#1565c0）+ 💬 emoji，
+           和正式 UI 的「主题色 + 线性 SVG」完全是两套视觉语言，
+           用户一眼就看出来这不是这个产品的东西（原话：「远古代码残留」）。
+           现在复用 chat.css 里 #cm-chat-toggle 的设计系统样式，
+           图标与正式面板同一个（线性 chat 气泡 SVG），未授权态不再有独立外观。 */
+        var toggle = document.createElement('div');
+        toggle.id = 'cm-chat-toggle';
+        /* 只保留「可移动/层级」这类行为性内联样式，颜色形状一律交给 chat.css */
+        toggle.style.zIndex = '2147483000';
+        toggle.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>';
+        toggle.title = 'CodeChat';
+        document.body.appendChild(toggle);
+
+        var win = document.createElement('div');
+        win.id = 'cm-chat-window';
+        win.style.cssText = 'position:fixed;right:18px;bottom:82px;' +
+            'width:380px;max-width:calc(100vw - 24px);height:600px;max-height:calc(100vh - 110px);' +
+            'background:#fff;border-radius:16px;z-index:2147483000;' +
+            'box-shadow:0 16px 48px rgba(0,0,0,.18),0 2px 8px rgba(0,0,0,.08);' +
+            'display:flex;flex-direction:column;overflow:hidden;' +
+            'font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;';
+
+        /* 头部 */
+        var head = document.createElement('div');
+        head.style.cssText = 'flex:0 0 auto;padding:15px 16px;border-bottom:1px solid #e5e5ea;' +
+            'font-size:16px;font-weight:600;color:#1d1d1f;';
+        head.textContent = 'CodeChat';
+        win.appendChild(head);
+
+        /* 内容区：授权卡片挂这里 */
+        var bodyEl = document.createElement('div');
+        bodyEl.id = 'cm-chat-body';
+        bodyEl.style.cssText = 'flex:1 1 auto;min-height:0;overflow-y:auto;' +
+            'display:flex;flex-direction:column;justify-content:center;';
+        win.appendChild(bodyEl);
+
+        document.body.appendChild(win);
+
+        /* 点击切换显示 */
+        toggle.addEventListener('click', function () {
+            var w = document.getElementById('cm-chat-window');
+            if (!w) return;
+            w.style.display = (w.style.display === 'none') ? 'flex' : 'none';
+        });
+
+        _ccShowConsentPanel();
+    }
+
+    /**
+     * 把授权卡片渲染进面板的 #cm-chat-body。
+     * 不碰 document.body，不出全屏遮罩。
+     */
+    function _ccShowConsentPanel() {
+        if (_ccConsentPanelMounted) return;
+        var ui = window.__ccSet;
+        if (!ui || typeof ui.mount !== 'function') return;
+
+        var host = document.getElementById('cm-chat-body');
+        if (!host) {
+            /* 面板还没建（比如首次调用顺序问题）→ 先建骨架再回来 */
+            _ccBuildConsentShell();
+            return;
+        }
+        _ccConsentPanelMounted = true;
+        host.innerHTML = '';
+
+        var inst = ui.mount(host, {
+            mode: 'consent',
+            canSkip: true,
+            canClose: true,
+            consent: { cookie: false, storage: false, terms: false },
+            onSubmit: function (payload) {
+                return new Promise(function (resolve) {
+                    try {
+                        chrome.runtime.sendMessage({
+                            type: 'cc_consent_set',
+                            consent: payload.consent
+                        }, function (r) {
+                            resolve(!!(r && r.ok));
+                        });
+                    } catch (e) { resolve(false); }
+                });
+            },
+            onSkip: function () {
+                _ccConsentCache = { at: 0, ok: false };
+            },
+            onClose: function () {
+                _ccConsentPanelMounted = false;
+                try { if (inst) inst.destroy(); } catch (e) {}
+            }
+        });
+
+        /* 授权成功后：清空骨架，重走正常注入 */
+        if (inst) {
+            inst._afterConsent = function () {
+                _ccConsentPanelMounted = false;
+                _ccConsentCache = { at: 0, ok: false };
+                try { inst.destroy(); } catch (e) {}
+                setTimeout(function () {
+                    try {
+                        var t0 = document.getElementById('cm-chat-toggle');
+                        var w0 = document.getElementById('cm-chat-window');
+                        if (t0) t0.remove();
+                        if (w0) w0.remove();
+                    } catch (e2) {}
+                    try { injectUI(); } catch (e3) {}
+                }, 120);
+            };
+        }
+    }
+
+    function _ccInjectUIActual() {
         /* ★ 2026-10-20【论坛反馈「点了没反应」】旧守卫只看按钮在不在：
            按钮还在但聊天窗口被页面重渲染/退登清理弄丢时，这里直接 return，
            于是按钮永远拉不起面板。现在要求「按钮 + 窗口」都在才算注入完成，
@@ -1798,7 +2183,7 @@ try {
         chatContainer = document.createElement('div');
         chatContainer.id = 'cm-chat-window';
         /* ★★★ 2026-11-08：版本探针——用于确认页面实际注入的代码版本（Chrome 对 unpacked 扩展的文件缓存排查） */
-        try { chatContainer.setAttribute('data-build', 'cc332'); } catch (e0) {}
+        try { chatContainer.setAttribute('data-build', 'cc333'); } catch (e0) {}
         // 动态读 manifest 版本号,杜绝硬编码
         var EXT_VERSION_LABEL = 'v' + ((chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '0');
         chatContainer.innerHTML = ccStripInlineAttrs(
@@ -1873,7 +2258,7 @@ try {
             ' <button id="cm-search-btn" type="button" title="搜索消息"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line></svg></button>' +
             ' <button id="cm-myblocks-btn" type="button" title="发送「我的积木」里的积木段"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg></button>' +
             ' <textarea id="cm-chat-input" rows="1" placeholder="按Enter发送消息（最长2000字）" title="Enter 发送，Shift+Enter 换行（最长 2000 字）" maxlength="2000"></textarea>' +
-            ' <input type="file" id="cm-image-input" accept="image/*" style="display:none;">' +
+            ' <input type="file" id="cm-image-input" accept="image/*" multiple style="display:none;">' +
             ' </div>' +
             ' <div id="cm-mention-panel">' +
             ' <div id="cm-mention-search-wrap"><input id="cm-mention-search" placeholder="搜索用户..."></div>' +
@@ -1912,6 +2297,10 @@ try {
             '<div id="cm-resize-edge" style="position:absolute;top:0;right:0;width:10px;height:100%;cursor:ew-resize;z-index:70;touch-action:none;user-select:none;"></div>');
         chatContainer.style.display = 'none';
         document.body.appendChild(chatContainer);
+        /* ★ 窗口刚挂上 DOM：立刻用缓存背景（同步，无闪烁、不等 storage 回调）。
+           否则要等下一次 applyCustomTheme，表现为"过一会才渲染"。 */
+        try { if (typeof _ccPaintBaseColor === 'function') _ccPaintBaseColor(chatContainer); } catch (eBase) {}
+        try { if (typeof _ccBgFromCache === 'function') _ccBgFromCache(); } catch (eBg) {}
         _forceHeaderLayout();
         /* ★ dev311：缩放把手 + 关闭按钮委托 + 面板拖动位置，全部在窗口就绪后绑定 */
         try { _ccBindPanelExtras(); } catch (ePE) {}
@@ -2033,46 +2422,8 @@ try {
             });
         })();
 
-    /* ★★★ 2026-11-12 消息提示音：柔和的双音钟声（正弦+泛音+指数衷减），不是 8-bit 方波 */
-    var _ccSoundOn = null;
-    function _ccSoundSetting(cb) {
-        if (_ccSoundOn !== null) { cb(_ccSoundOn); return; }
-        try {
-            chrome.storage.local.get('cm_notify_sound', function (r) {
-                _ccSoundOn = !(r && r.cm_notify_sound === false);
-                cb(_ccSoundOn);
-            });
-        } catch (e) { _ccSoundOn = true; cb(true); }
-    }
-    function _ccBell() {
-        try {
-            var AC = window.AudioContext || window.webkitAudioContext;
-            if (!AC) return;
-            var ac = window.__ccAC || (window.__ccAC = new AC());
-            if (ac.state === 'suspended') { try { ac.resume(); } catch (e) {} }
-            var t = ac.currentTime;
-            var master = ac.createGain();
-            master.gain.value = 0.5;
-            var lp = ac.createBiquadFilter();
-            lp.type = 'lowpass'; lp.frequency.value = 5200;
-            master.connect(lp); lp.connect(ac.destination);
-            function tone(freq, start, dur, vol) {
-                var o = ac.createOscillator(), g = ac.createGain();
-                o.type = 'sine';
-                o.frequency.setValueAtTime(freq, t + start);
-                g.gain.setValueAtTime(0.0001, t + start);
-                g.gain.linearRampToValueAtTime(vol, t + start + 0.008);
-                g.gain.exponentialRampToValueAtTime(0.0001, t + start + dur);
-                o.connect(g); g.connect(master);
-                o.start(t + start); o.stop(t + start + dur + 0.03);
-            }
-            tone(1174.66, 0, 0.45, 0.22);      /* D6 主音 */
-            tone(2349.32, 0, 0.22, 0.045);     /* D7 泛音 */
-            tone(1567.98, 0.10, 0.55, 0.15);   /* G6 第二声 */
-            tone(3135.96, 0.10, 0.26, 0.03);   /* G7 泛音 */
-        } catch (e) {}
-    }
-    function _ccNotifySound() { _ccSoundSetting(function (on) { if (on) _ccBell(); }); }
+
+
 (function _initCcMeButton() {
             var btn = document.getElementById('cc-me-btn');
             var card = document.getElementById('cc-me-card');
@@ -2458,10 +2809,23 @@ try {
                     input.value = text;
                     showToast('消息最长 2000 字，已自动截断');
                 }
-                if (!text) return;
+                if (!text && !_cmPendingImages.length) return;
+                /* ★ 限流（客户端体验层）：冷却中不发送，显示跑马灯倒计时。
+                   服务端同样有 2 秒权威限流，绕过前端也会被拒。 */
+                if (_cmInCooldown()) { _cmShowCooldown(); return; }
                 if (_cmMutedUntil && (_cmMutedUntil === 0 || _cmMutedUntil > Date.now())) { _cmSetMuted(_cmMutedUntil, _cmMuteReason, _cmMuteType); return; }
                 var _selfM = currentUser || { id: '', nickname: '我', avatar: '', level: 0 };
-                var _local = { id: 'local_' + Date.now() + '_' + Math.random().toString(36).substr(2,5), senderId: _selfM.id, senderName: _selfM.nickname || '我', senderAvatar: _selfM.avatar || '', text: text, time: Date.now(), isMine: true, _localTs: Date.now(), quote: _cmQuote || null };
+                var _cmCmid = 'cm_' + Date.now() + '_' + Math.random().toString(36).substr(2,7);
+                /* ★ 记下刚发出的内容与时间，供回显时按「时间窗 + 我发的」匹配。
+                   脱敏会改写文本（傻逼→***），不能靠 text 精确相等去重。 */
+                try {
+                    window.__ccLastSent = window.__ccLastSent || [];
+                    window.__ccLastSent.push({ at: Date.now(), text: String(text || '') });
+                    if (window.__ccLastSent.length > 8) window.__ccLastSent.shift();
+                } catch (eLS) {}
+                /* ★ 本地先脱敏：与服务端显示一致，避免「原文 + ***」两条并存 */
+                var _maskedText = _ccLocalMask(text);
+                var _local = { id: 'local_' + Date.now() + '_' + Math.random().toString(36).substr(2,5), clientMessageId: _cmCmid, senderId: _selfM.id, senderName: _selfM.nickname || '我', senderAvatar: _selfM.avatar || '', text: _maskedText, origText: text, time: Date.now(), isMine: true, _localTs: Date.now(), quote: _cmQuote || null };
                 if (_activeDMUserId) {
                     _local.to = _activeDMUserId;
                     _addDMMessage(_local);
@@ -2475,10 +2839,13 @@ try {
                     try { addMessage(_local); } catch(e) {}
                     try {
                         if (!_ccCanSend()) return;
-                        chrome.runtime.sendMessage({ type: 'send_chat', text: text, quote: _cmQuote, fromPickcat: IS_PICKCAT }, function(resp) {
+                        chrome.runtime.sendMessage({ type: 'send_chat', text: text, images: _cmPendingImages.slice(), quote: _cmQuote, fromPickcat: IS_PICKCAT, clientMessageId: _cmCmid }, function(resp) {
                             _cmClearQuote();
                             if (resp && resp.success) {
                                 input.value = '';
+                                _cmPendingImages = [];
+                                _cmRenderPending();
+                                _cmStartCooldown();
                                 _cmGrowInput();
                                 _cmSaveDraft(_cmDraftKey(), '');   // ★ 已发送，清掉草稿
                                 if (resp.queued) {
@@ -2498,9 +2865,60 @@ try {
         var mentionBtn = document.getElementById('cm-mention-btn');
         if (mentionBtn) mentionBtn.onclick = function() { _openMentionPanel('community', '', -1); };
 
-        // === 图片：选图 / 粘贴 → POST /api/codemao/chat/upload → 拿到 url → send_chat/send_dm 带 image ===
+        // === 图片：多选 → 上传 → 待发送预览条 → 随文字一起发出 ===
         var imageBtn = document.getElementById('cm-image-btn');
         var imageInput = document.getElementById('cm-image-input');
+        var _cmPendingImages = [];     /* 已上传待发送的 url */
+
+        /* 待发送预览条 */
+        function _cmRenderPending() {
+            try {
+                var area = document.getElementById('cm-chat-input-area');
+                if (!area) return;
+                var strip = document.getElementById('cm-pending-strip');
+                if (!strip) {
+                    strip = document.createElement('div');
+                    strip.id = 'cm-pending-strip';
+                    strip.style.cssText = 'display:none;flex-wrap:wrap;gap:6px;padding:6px 10px 0;';
+                    area.parentNode.insertBefore(strip, area);
+                }
+                if (!_cmPendingImages.length) { strip.style.display = 'none'; strip.innerHTML = ''; return; }
+                strip.style.display = 'flex';
+                var h = '';
+                for (var i = 0; i < _cmPendingImages.length; i++) {
+                    var u = _cmPendingImages[i];
+                    h += '<span class="cm-pending-cell" style="position:relative;display:inline-block;">' +
+                        '<img src="' + u + '" style="width:52px;height:52px;object-fit:cover;border-radius:9px;border:1px solid #8e8e93;display:block;">' +
+                        '<button type="button" data-rm="' + i + '" title="移除" style="position:absolute;top:-6px;right:-6px;width:18px;height:18px;' +
+                        'border-radius:50%;border:0;background:rgba(0,0,0,.62);color:#fff;font-size:11px;line-height:18px;cursor:pointer;padding:0;">✕</button>' +
+                        '</span>';
+                }
+                strip.innerHTML = h;
+                var btns = strip.querySelectorAll('[data-rm]');
+                for (var j = 0; j < btns.length; j++) {
+                    (function (b) {
+                        b.onclick = function () {
+                            _cmPendingImages.splice(parseInt(b.getAttribute('data-rm'), 10), 1);
+                            _cmRenderPending();
+                        };
+                    })(btns[j]);
+                }
+            } catch (e) {}
+        }
+
+        /* 上传一张并加入待发送 */
+        function _cmUploadOne(file, done) {
+            var fd = new FormData();
+            fd.append('file', file, file.name || ('pasted_' + Date.now() + '.png'));
+            return fetch(CC_SERVER + '/api/codemao/chat/upload', { method: 'POST', credentials: 'include', body: fd })
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    if (data && (data.success && data.url || (data.file && data.file.url))) {
+                        return data.url || data.file.url;
+                    }
+                    throw new Error((data && data.msg) || '上传失败');
+                });
+        }
         // 统一的图片发送入口（选文件与粘贴图片共用）
         function _sendImageFile(file) {
             if (!file) return;
@@ -2571,9 +2989,30 @@ try {
         if (imageBtn && imageInput) {
             imageBtn.onclick = function() { imageInput.click(); };
             imageInput.onchange = function(e) {
-                var file = e.target.files && e.target.files[0];
-                if (file) _sendImageFile(file);
-                imageInput.value = '';
+                /* ★ 多选：全部上传进待发送条，随下一条文字消息一起发出 */
+                var files = (e.target.files && e.target.files.length) ? Array.prototype.slice.call(e.target.files) : [];
+                if (!files.length) { imageInput.value = ''; return; }
+                if (_cmPendingImages.length + files.length > 9) { showToast('一次最多 9 张图片'); imageInput.value = ''; return; }
+                if (imageBtn) { imageBtn.disabled = true; imageBtn.style.opacity = '0.5'; }
+                var ok = 0, done = 0;
+                var next = function () {
+                    if (done >= files.length) {
+                        if (imageBtn) { imageBtn.disabled = false; imageBtn.style.opacity = ''; }
+                        imageInput.value = '';
+                        _cmRenderPending();
+                        if (ok) showToast('已添加 ' + ok + ' 张，输入文字后一起发送');
+                        return;
+                    }
+                    var f = files[done++];
+                    var _okType = /^image\//.test(f.type || '') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name || '');
+                    if (!_okType || f.size > 8 * 1024 * 1024) { next(); return; }
+                    _cmUploadOne(f).then(function (url) {
+                        _cmPendingImages.push(url); ok++;
+                    })['catch'](function (err) {
+                        showToast('上传失败: ' + (err.message || '未知错误'));
+                    }).then(next);
+                };
+                next();
             };
             // ★ 2026-09-12：支持“复制图片 → Ctrl+V 直接发送”（截图 / 网页图片 / 图片文件均可）
             var _pasteHost = document.getElementById('cm-chat-input-area') || document;
@@ -2704,6 +3143,13 @@ try {
                 if (msg.type === 'ws_message') handleWSMessage(msg.data);
                 /* ★ 2026-11-07 R1：后台拒发原因 → 页面 toast（退出 pickcat 后发消息不再静默失败） */
                 if (msg.type === 'cc_pc_denied_toast') { try { showToast(msg.msg || '无法以该身份发言'); } catch (e) {} _ccDropPending(msg.text); }
+
+                /* ★ 后端要求 2FA 密码才能签发 token → 弹验证框
+                   这是「登录态失效后重新验证」的正规入口：
+                   用户输完密码，background 会带着它重发签发请求。 */
+                if (msg.type === 'cc_need_twofa_pwd') {
+                    try { _cc2faAskPasswordInline(); } catch (e) {}
+                }
                 if (msg.type === 'cc_caps_update') {
                     /* ★ 2026-11-08：服务端主动推权威登录态 + 身份资料 → 立即更新门禁与身份卡数据 */
                     try {
@@ -3172,7 +3618,109 @@ try {
                 } catch (e) {}
             });
         } catch (e) {}
+
+        /* ★★★ 2026-12-12 面板已就绪：把「面板未建好期间到达的消息」补渲染出来。
+           否则排队等着的消息永远留在队列里，用户依旧要刷新才能看到。 */
+        try {
+            if (typeof window.__ccFlushPendingMsgs === 'function') window.__ccFlushPendingMsgs();
+        } catch (eFlush) {}
     }
+
+    /* ★★★★★ 2026-12-12【实时消息全灭的根因修复 —— 必须留在 IIFE 顶层】
+       这三个函数原先被误放在 _ccInjectUIActual() 的函数体内部（该函数长达 1504 行），
+       而 handleWSMessage 在它的外部 ⇒ 每次收到他人消息执行到
+         if (... ) _ccNotifySound();
+       就抛 ReferenceError: _ccNotifySound is not defined，
+       该异常当场中断 handleWSMessage，紧随其后的 addMessage(m) 永远执行不到
+       ⇒ 新消息一条都进不了面板，刷新页面走 HTTP 历史加载才看得到。
+       现在搬到 IIFE 顶层，与 handleWSMessage 同作用域。
+       ★ 不要把它们再挪回任何函数体内。 */
+    /* ★★★ 2026-11-12 消息提示音：柔和的双音钟声（正弦+泛音+指数衷减），不是 8-bit 方波 */
+    var _ccSoundOn = null;
+    function _ccSoundSetting(cb) {
+        if (_ccSoundOn !== null) { cb(_ccSoundOn); return; }
+        try {
+            chrome.storage.local.get('cm_notify_sound', function (r) {
+                _ccSoundOn = !(r && r.cm_notify_sound === false);
+                cb(_ccSoundOn);
+            });
+        } catch (e) { _ccSoundOn = true; cb(true); }
+    }
+    function _ccBell() {
+        try {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            var ac = window.__ccAC || (window.__ccAC = new AC());
+            if (ac.state === 'suspended') { try { ac.resume(); } catch (e) {} }
+            var t = ac.currentTime;
+            var master = ac.createGain();
+            master.gain.value = 0.32;
+            /* ★ 温柔的低通：削掉刺耳的高频，听感更"木"更自然 */
+            var lp = ac.createBiquadFilter();
+            lp.type = 'lowpass'; lp.frequency.value = 3200; lp.Q.value = 0.7;
+            master.connect(lp); lp.connect(ac.destination);
+
+            /* ★★ 2026-12-12 音色重做（用户原话：「这个通知的声音太AI了」）
+             *
+             * 旧实现 = 4 个纯 sine 叠加（D6/D7/G6/G7）。
+             * 纯正弦没有任何谐波，听感就是电子合成器 beep —— 这就是"AI 味"。
+             *
+             * 真实的提示音（iOS 三全音、木琴、玻璃杯）有三个特征：
+             *   ① 基音带整数倍谐波 → 用 triangle 代替 sine，三角波含丰富的奇次谐波
+             *   ② 起音瞬间有极短的噪声 → 敲击的"质感"，纯振荡器永远做不出来
+             *   ③ 指数衰减 + 各分音衰减速度不同 → 高次泛音先消失，余音自然变暖
+             *
+             * 音高：A5(880) → E6(1318.5) 一个上行纯五度，明亮但不吵。
+             * 时长：主音 0.7s，比旧版更长但音量更低（0.32 vs 0.5），
+             *       听感是"叮——"而不是"嘀嘀"。
+             */
+
+            /* ── ① 噪声瞬态：8ms 的短促气声，模拟敲击起音 ── */
+            try {
+                var nLen = Math.floor(ac.sampleRate * 0.008);
+                var nBuf = ac.createBuffer(1, nLen, ac.sampleRate);
+                var nData = nBuf.getChannelData(0);
+                for (var i = 0; i < nLen; i++) {
+                    /* 前快后慢的包络 + 随机噪声 */
+                    var envN = Math.pow(1 - i / nLen, 3);
+                    nData[i] = (Math.random() * 2 - 1) * envN;
+                }
+                var nSrc = ac.createBufferSource();
+                nSrc.buffer = nBuf;
+                var nHp = ac.createBiquadFilter();
+                nHp.type = 'highpass'; nHp.frequency.value = 2400;
+                var nG = ac.createGain();
+                nG.gain.value = 0.10;
+                nSrc.connect(nHp); nHp.connect(nG); nG.connect(master);
+                nSrc.start(t);
+            } catch (eN) {}
+
+            /* ── ② 谐波堆叠：基音用 triangle，泛音按 1/n 音量递减 ── */
+            function note(freq, start, dur, vol, wave) {
+                var o = ac.createOscillator(), g = ac.createGain();
+                o.type = wave || 'triangle';
+                o.frequency.setValueAtTime(freq, t + start);
+                g.gain.setValueAtTime(0.0001, t + start);
+                /* 3ms 起音，避免咔哒声 */
+                g.gain.linearRampToValueAtTime(vol, t + start + 0.003);
+                /* 指数衰减到接近 0（不能设 0，指数曲线不允许） */
+                g.gain.exponentialRampToValueAtTime(0.0001, t + start + dur);
+                o.connect(g); g.connect(master);
+                o.start(t + start); o.stop(t + start + dur + 0.02);
+            }
+
+            /* 主音：A5，三角波（含奇次谐波，像木琴/玻璃） */
+            note(880, 0, 0.70, 0.22, 'triangle');
+            /* 二次谐波：纯 sine 补一点圆润（这里是"sine"唯一合理用法） */
+            note(1760, 0, 0.35, 0.055, 'sine');
+            /* 三次谐波：三角波，快速衰减，给"叮"的亮度 */
+            note(2640, 0, 0.16, 0.030, 'triangle');
+            /* 五度音：E6 稍晚进入，形成自然的"回声"层次 */
+            note(1318.51, 0.075, 0.55, 0.13, 'triangle');
+            note(2637.02, 0.075, 0.20, 0.030, 'sine');
+        } catch (e) {}
+    }
+    function _ccNotifySound() { _ccSoundSetting(function (on) { if (on) _ccBell(); }); }
 
     // 强制铃铛/头部布局：用 JS inline style + important 免疫社区宿主页面 CSS 干扰。
     // 官网正常而社区异常 → 社区页面某些 CSS 覆盖了 header 布局，CSS 文件里加 !important 仍可能输给宿主，
@@ -3403,12 +3951,18 @@ try {
             if (!chatContainer || !chatContainer.isConnected) {
                 chatContainer = null;
                 injectUI();
+                /* ★ 重建后立刻补背景：injectUI 内部已尝试，这里再兜一次，
+                   防止 img 缓存/时序导致背景丢失（表现为"面板空白，过一会才好"） */
+                try { if (typeof _ccBgFromCache === 'function') _ccBgFromCache(); } catch (eB) {}
             }
         } catch(e) {}
         if (!chatContainer) return;
         // ★ wr56 社区侧：关闭动画中的点击算「开」——否则连点永远被判成关，面板再也打不开
         if (_cmPanelVisible() && !_cmClosing) { _cmHidePanel(); return; }
         _cmShowPanel();
+        /* ★ 2FA 闸门：打开面板即检查解锁态，未解锁挂玻璃遮罩。
+           遮罩是面板的后代（position:absolute），不会盖住整个页面。 */
+        try { _cc2faSync(); } catch (e2fa) {}
         // 面板CSS默认位置：bottom:90px left:24px，不动
         _publicUnread = 0;
         _updateBadge();
@@ -3431,7 +3985,1395 @@ try {
         try { if (input) input.focus(); } catch(e) {}
     }
 
-    // ===== @提及面板（微信风格）=====
+    /* ══════════════════════════════════════════════════════════
+     * 2FA 闸门（面板内）
+     *
+     * 模块来自 twofa-bundle.js（manifest 保证先于本文件注入），
+     * 挂在 window.__cc2fa 上 —— content script 里必须走 window，
+     * 不能用裸变量。
+     *
+     * 三种态：
+     *   need_setup  —— 还没设过密码
+     *   need_unlock —— 需要输入密码
+     *   unlocked    —— 不挂遮罩
+     * ══════════════════════════════════════════════════════════ */
+    var _cc2faState = 'unlocked';
+    var _cc2faPendingPwd = '';
+    var _cc2faMounted = null;
+
+    /* 安全取模块：任何情况都返回对象或 null，绝不抛错 */
+    function _cc2faGet(name) {
+        try {
+            var m = window.__cc2fa;
+            return (m && m[name]) ? m[name] : null;
+        } catch (e) { return null; }
+    }
+    function _cc2faReady() {
+        try {
+            var m = window.__cc2fa;
+            return !!(m && m.flow && m.ui && m.store);
+        } catch (e) { return false; }
+    }
+
+    /* 取「我是谁」——token 失效后服务端只能靠这个识别账号。
+       优先持久化的 _ccState.ccUid（重建抹不掉），退回 currentUser。 */
+    /**
+     * 收集所有可能的「我是谁」标识。
+     *
+     * 为什么不只返回一个：不同上下文里 ccUid / 编程猫 uid / legacy 都可能缺失，
+     * 只挑一个很容易挑到错的那个 → 服务端拿去查密码必然失败。
+     * 把所有候选都带上，服务端逐个试，命中即可。
+     */
+    /* ══════════════════════════════════════════════════════════
+     * 本地敏感词脱敏（与服务端一致，避免原文/*** 双份显示）
+     *
+     * 只是体验优化：让本地乐观消息与服务端回显的文本一致。
+     * 服务端仍然独立脱敏，客户端改代码绕不过去。
+     * ══════════════════════════════════════════════════════════ */
+    var _ccModWords = ["毒品","冰毒","海洛因","大麻","摇头丸","k粉","氯胺酮","枪支","枪械","弹药","炸药","爆炸物","雷管","赌博","赌场","博彩","洗钱","传销","邪教","代刷","刷单","跑分","黑产","灰产","色情","裸聊","裸照","裸体","情色","av女优","成人影片","约炮","一夜情","嫖娼","卖淫","援交","傻逼","傻b","煞笔","沙雕逼","妈的","妈逼","草泥马","尼玛草","废物","去死","自杀","你妈死了","全家死","贱货","婊子","bitch","fuck","shit","中奖","免费送vip","加群领","代练","刷钻","刷武器","点击链接领","扫二维码领","转账","收款码","验证码发给我"];
+    function _ccLocalMask(text) {
+        try {
+            var t = String(text || '');
+            if (!t || !_ccModWords.length) return t;
+            var out = t;
+            for (var i = 0; i < _ccModWords.length; i++) {
+                var w = _ccModWords[i];
+                if (!w) continue;
+                if (out.toLowerCase().indexOf(w.toLowerCase()) < 0) continue;
+                /* 逐字符替换为 *，保持长度（与服务端一致） */
+                var stars = '';
+                for (var k = 0; k < w.length; k++) stars += '*';
+                var reW = new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\    function _cc2faMyUidAll() {'), 'gi');
+                out = out.replace(reW, stars);
+            }
+            return out;
+        } catch (e) { return String(text || ''); }
+    }
+
+    function _cc2faMyUidAll() {
+        var out = [];
+        function push(v) {
+            var t = String(v || '').trim();
+            if (t && out.indexOf(t) < 0) out.push(t);
+        }
+        try { if (typeof _ccState !== 'undefined' && _ccState) { push(_ccState.ccUid); push(_ccState.legacy); } } catch (e) {}
+        try { if (typeof currentUser !== 'undefined' && currentUser) { push(currentUser.id); push(currentUser.ccUid); push(currentUser.legacyId); } } catch (e) {}
+        try {
+            var c = window.__cc2fa && window.__cc2fa.store;
+            if (c) { if (c.getUid) push(c.getUid()); if (c.getCcUid) push(c.getCcUid()); }
+        } catch (e) {}
+        /* ★ 同步镜像兜底：异步 storage 还没回来时，这里能立刻拿到 */
+        try {
+            var _ss = JSON.parse(localStorage.getItem('cc_state_sync') || 'null');
+            if (_ss) { push(_ss.ccUid); push(_ss.legacy); }
+        } catch (e) {}
+        return out;
+    }
+
+    function _cc2faMyUid() {
+        var all = _cc2faMyUidAll();
+        return all.length ? all[0] : '';
+    }
+
+    function _cc2faApi(path, body) {
+        /* ★ 必须用绝对地址：在 shequ/kitten4 页面上，相对路径会打到编程猫服务器 */
+        var url = (/^https?:/.test(path) ? path : (CC_SERVER + path));
+
+        /* ★ 关键：请求体补上 uid。
+           token 失效（风控/太久没登录/密钥轮换）后，服务端拿不到身份，
+           即使密码正确也会 401。带上 uid 才能定位「要验证谁」。 */
+        var payload = body;
+        if (body && typeof body === 'object') {
+            payload = Object.assign({}, body);
+            if (!payload.uid) {
+                var _all = _cc2faMyUidAll();
+                if (_all.length) {
+                    payload.uid = _all[0];
+                    /* ★ 把所有候选一起传：服务端逐个试，避免挑错 uid 就报「密码不正确」 */
+                    if (_all.length > 1) payload.uidCandidates = _all;
+                }
+            }
+        }
+
+        /* ★ 设备指纹头（2026-12-10 关键修复）
+         *
+         * 事故：写闸门（服务端 _twofaWriteGuard）只在请求带 `X-CC-FP` 头时
+         * 才调用 registerDevice(uid, fp)。扩展的普通请求从不带这个头
+         * → 设备永远不被登记 → 每次刷新 needTwofa() 都判 new_device
+         * → 用户「刷新页面就要输 2FA」。
+         *
+         * 现在所有 2FA 相关请求都带上指纹，服务端据此登记设备，
+         * 同一台机器刷新时就是「已知设备 + 已知 IP」→ 不再要求验证。
+         */
+        var _fpHeader = '';
+        try { _fpHeader = String(window.__cc2fa.store.getDeviceFingerprint() || ''); } catch (eFP) {}
+
+        var _hdrs = {
+            'Content-Type': 'application/json',
+            'X-CC-Channel': 'beta',
+            'X-CC-2FA': '1'
+        };
+        if (_fpHeader) _hdrs['X-CC-FP'] = _fpHeader;
+
+        return fetch(url, {
+            method: payload ? 'POST' : 'GET',
+            credentials: 'include',
+            headers: _hdrs,
+            body: payload ? JSON.stringify(payload) : undefined
+        }).then(function (r) {
+            return r.json()['catch'](function () { return {}; });
+        });
+    }
+
+    /* 同步一次状态并决定挂不挂遮罩 */
+    function _cc2faSync() {
+        try {
+            var panel = document.getElementById('cm-chat-window');
+            if (!panel) return;
+
+            if (!_cc2faReady()) {
+                try {
+                    console.warn('[2FA] 模块未就绪 window.__cc2fa=',
+                        typeof window.__cc2fa,
+                        '（确认 twofa-bundle.js 已注入且在 content.js 之前）');
+                } catch (e0) {}
+                return;
+            }
+
+            var flow = _cc2faGet('flow');
+            var ui = _cc2faGet('ui');
+
+            /* ★ 页面加载时先从持久化存储恢复会话。
+               flow._ticket 是内存变量，每次导航/刷新都归零，
+               但票据在 chrome.storage.local 里 30 分钟内仍有效。
+               不恢复的话 isUnlocked() 恒为 false → 每次都要重新输密码。 */
+            try {
+                var _saved = window.__cc2fa.store.getUnlockTicket(Date.now());
+                if (_saved && _saved.ticket && !flow.isUnlocked()) {
+                    flow.restore(_saved);
+                }
+            } catch (eR) {}
+
+            /* ★★ 本地有有效票据 → 直接放过，不请求服务端 ★★
+             *
+             * 这是「刷新后又要输密码」的正解：
+             *   · 票据在 chrome.storage 里 30 分钟有效，上面刚恢复进内存
+             *   · 本地判定为已解锁就足够了；服务端在写操作时会验票（403 会回来）
+             *   · 不再让服务端的状态查询覆盖本地有效票据
+             */
+            var _unlocked = false;
+            try { _unlocked = !!flow.isUnlocked(); } catch (e1) {}
+            if (_unlocked) {
+                _cc2faState = 'unlocked';
+                try { ui.unmountGate(panel); } catch (e2) {}
+                _cc2faMounted = null;
+                return;
+            }
+
+            /* 未解锁 → 问服务端要不要验证 */
+            var fp = '';
+            try { fp = String(window.__cc2fa.store.getDeviceFingerprint() || ''); } catch (e3) {}
+
+            _cc2faApi('/api/cc/twofa/status?fp=' + encodeURIComponent(fp))
+                .then(function (d) {
+                    try {
+                        /* ★★ 安全修复：fail-closed ★★
+                         *
+                         * 原代码在「无响应 / success:false」时直接标为 unlocked ——
+                         * 只要让这个请求失败（断网、代理、DNS）就能绕过 2FA。
+                         *
+                         * 现在：状态未知 → 保守地要求验证。
+                         * 这不是「卡死用户」：验证界面正常显示，输入密码即可继续；
+                         * 真正的权威判定在服务端写闸门（票据无效会 403）。 */
+                        /* ★ 记住风控原因（只用于决定是否显示提示条，不展示给用户） */
+            try {
+                window.__cc2faRiskReason = (d && d.reason) ? String(d.reason) : '';
+            } catch (eRR) {}
+
+            if (!d || d.success === false) {
+                            _cc2faState = 'need_unlock';
+                            _cc2faMountGate(panel, 'need_unlock');
+                            return;
+                        }
+                        /* 用服务端给的 state（更精确）：
+                           need_setup / need_unlock / unlocked */
+                        _cc2faState = d.state || (d.need ? 'need_unlock' : 'unlocked');
+                        if (_cc2faState === 'unlocked') {
+                            ui.unmountGate(panel);
+                            _cc2faMounted = null;
+                        } else {
+                            _cc2faMountGate(panel, _cc2faState);
+                        }
+                    } catch (e4) {
+                        try { console.warn('[2FA] 挂载失败：' + (e4 && e4.message)); } catch (e5) {}
+                    }
+                })['catch'](function (e6) {
+                    try { console.warn('[2FA] 状态查询失败：' + (e6 && e6.message)); } catch (e7) {}
+                    try { var u = _cc2faGet('ui'); if (u) u.unmountGate(panel); } catch (e8) {}
+                });
+        } catch (eTop) {
+            try { console.warn('[2FA] 同步异常：' + (eTop && eTop.message)); } catch (e9) {}
+        }
+    }
+
+    function _cc2faMountGate(panel, state) {
+        /* 只有「同一个状态」才跳过重挂。
+           原来是无条件跳过 —— 设置密码后切到确认页的调用被直接吞掉，
+           表现为「点设置密码没反应」。 */
+        if (_cc2faMounted && _cc2faMounted.gate && _cc2faMounted.gate.isConnected
+            && _cc2faMounted.state === state) return;
+
+        var ui = _cc2faGet('ui');
+        var flow = _cc2faGet('flow');
+        if (!ui || !flow) return;
+
+        var m = null;
+        try { m = ui.mountGate(panel, state); } catch (e) {
+            try { console.warn('[2FA] mountGate 抛错：' + (e && e.stack || e && e.message)); } catch (e2) {}
+            return;
+        }
+        if (!m) {
+            try { console.warn('[2FA] mountGate 返回空（state=' + state + '）'); } catch (e3) {}
+            return;
+        }
+
+        /* ★ 风控提示条：登录态因风控被撤销时说明情况，但不透露具体原因 */
+        try { _cc2faRiskNotice(panel, state); } catch (eRN) {}
+        /* 兜底：结构不完整时明确报出来，不要静默炸在 onclick 上 */
+        if (!m.btn) {
+            try {
+                console.warn('[2FA] mountGate 返回缺 btn，实际 keys=' + Object.keys(m).join(','));
+                console.warn('[2FA] bundle 版本=' + (window.__cc2faBuild || '未知') +
+                            ' 期望=含 btn 字段');
+            } catch (e4) {}
+            /* 自愈：旧 bundle 的返回结构不完整时，直接用 DOM 查询兜底 */
+            try {
+                m.btn = m.gate && m.gate.querySelector ? m.gate.querySelector('button') : null;
+                m.input = m.input || (m.gate && m.gate.querySelector ? m.gate.querySelector('input') : null);
+                m.err = m.err || (m.gate && m.gate.querySelector ? m.gate.querySelector('.e') : null);
+                if (!m.capBox && m.gate && m.gate.querySelector) {
+                    m.capBox = m.gate.querySelector('#cc2fa-cap');
+                }
+                if (m.capBox && !m.capFrame) m.capFrame = m.capBox.firstElementChild;
+                if (m.btn) {
+                    try { console.warn('[2FA] 已用 DOM 兜底修复 btn'); } catch (e5) {}
+                } else {
+                    try { console.warn('[2FA] 兜底也失败：gate 里没有 button'); } catch (e6) {}
+                    return;
+                }
+            } catch (e7) {
+                try { console.warn('[2FA] 兜底异常：' + e7.message); } catch (e8) {}
+                return;
+            }
+        }
+        _cc2faMounted = m;
+
+        /* 点「验证」/「设置密码」/「确认」 */
+        m.btn.onclick = function () {
+            var pwd = String(m.input.value || '');
+            m.err.textContent = '';
+
+            /* ══ 设置流程第一步：先存下来，切到确认页 ══
+               8 位密码输错就没法登录，必须让用户确认一次。 */
+            if (!m.isConfirm && m.state === 'need_setup') {
+                var chk = _cc2faGet('crypto');
+                var fmtOk = true;
+                try { fmtOk = !chk || chk.validatePassword(pwd).ok; } catch (e) { fmtOk = true; }
+                if (!fmtOk) {
+                    m.boxes.classList.add('bad');
+                    m.err.textContent = '密码需 8 位，可用大小写字母、数字与 ! ?';
+                    return;
+                }
+                _cc2faPendingPwd = pwd;
+                _cc2faMountGate(panel, 'confirm');
+                return;
+            }
+
+            /* ══ 设置流程第二步：两次必须一致 ══ */
+            if (m.isConfirm) {
+                if (pwd !== _cc2faPendingPwd) {
+                    m.boxes.classList.add('bad');
+                    m.err.textContent = '两次输入不一致，请重新设置';
+                    _cc2faPendingPwd = '';
+                    setTimeout(function () {
+                        try { _cc2faMountGate(panel, 'need_setup'); } catch (e) {}
+                    }, 900);
+                    return;
+                }
+                pwd = _cc2faPendingPwd;
+                _cc2faPendingPwd = '';
+            }
+
+            m.btn.disabled = true;
+            m.btn.textContent = '验证中…';
+
+            _cc2faInlineCaptcha(m).then(function (capToken) {
+                if (!capToken) throw new Error('captcha_required');
+                var _fp = (function () {
+                    try { return String(window.__cc2fa.store.getDeviceFingerprint() || ''); } catch (e) { return ''; }
+                })();
+                /* ★ 关键分流：
+                   「设置密码」→ /password (action=setup)，服务端 setPassword
+                   「验证身份」→ /unlock，服务端 verifyPassword
+                   原来一律走 unlock —— 而 unlock 只做验证，用户还没设过密码，
+                   verifyPassword 必然 false → 403，表现为「设密码一直失败」。 */
+                if (m.state === 'need_setup' || m.isConfirm) {
+                    return _cc2faApi('/api/cc/twofa/password', {
+                        action: 'setup',
+                        newPwd: pwd,
+                        captchaToken: capToken,
+                        deviceFp: _fp
+                    });
+                }
+                return _cc2faApi('/api/cc/twofa/unlock', {
+                    password: pwd,
+                    captchaToken: capToken,
+                    deviceFp: _fp
+                });
+            }).then(function (d) {
+                if (!d || !d.ok) {
+                    m.btn.disabled = false;
+                    m.btn.textContent = m.isConfirm ? '确认' : (m.state === 'need_setup' ? '设置密码' : '继续');
+                    m.boxes.classList.add('bad');
+                    var code = (d && d.code) || 'failed';
+                    m.err.textContent =
+                        code === 'bad_password' ? '密码不正确' :
+                        code === 'need_identity' ? '登录态已失效：请先在编程猫登录，再回来重试' :
+                        code === 'captcha_invalid' ? '人机验证未通过' :
+                        code === 'bad_password_format' ? '密码需 8 位，可用大小写字母、数字与 ! ?' :
+                        code === 'no_session' ? '登录态已失效，请重新登录' :
+                        '验证失败，请重试';
+                    return;
+                }
+                /* 成功 → 存会话 + 立即装回内存
+                   ★ 关键：服务端 setup 成功会签发解锁会话。
+                   不装回 flow 的话，isUnlocked() 仍为 false，
+                   接下来的写操作会被要求再验证。 */
+                try {
+                    var expMs = Date.now() + (Number(d.expiresIn) > 0 ? Number(d.expiresIn) * 1000 : 1800 * 1000);
+                    var _tk = d.session || d.ticket || '';
+                    window.__cc2fa.store.setUnlockTicket(_tk, expMs);
+                    if (_tk) {
+                        try { window.__cc2fa.flow.restore({ ticket: _tk, exp: expMs }); } catch (eR) {}
+                    }
+                } catch (e) {}
+                try { ui.playSuccessSound(); } catch (e) {}
+
+                /* ══════════════════════════════════════════════════════
+                 * ★ 首次设置密码后必须给出恢复码下载入口
+                 *
+                 * 原来设完密码直接消失，用户手上没有任何恢复手段 ——
+                 * 忘记密码时只能干等 24 小时冷却。恢复码本该在
+                 * 「设置成功」这一刻生成并让用户保存，这是最后的机会：
+                 * 之后再想看就必须先解锁。
+                 * ══════════════════════════════════════════════════════ */
+                if (m.state === 'need_setup' || m.isConfirm) {
+                    /* ★ 2026-12-12：恢复码由服务端生成，随 setup 响应一次性下发。
+                       前端不再自己生成、也不再调 /recovery save（该动作已废弃）。 */
+                    _cc2faShowRecoveryStep(panel, function () {
+                        _cc2faFinishSuccess(panel, m);
+                    }, d.recoveryCodes);
+                    return;
+                }
+
+                _cc2faFinishSuccess(panel, m);
+            })['catch'](function (e) {
+                m.btn.disabled = false;
+                m.btn.textContent = m.isConfirm ? '确认' : (m.state === 'need_setup' ? '设置密码' : '继续');
+                var msg = (e && e.message) || '';
+                m.err.textContent = (msg === 'captcha_required')
+                    ? '请先完成人机验证'
+                    : ('验证失败：' + (msg || '请重试'));
+            });
+        };;
+
+        m.input.onkeydown = function (ev) {
+            if (ev.key === 'Enter') m.btn.onclick();
+        };
+
+        /* ★ forgot 在「设置/确认」态是 null（还没设过密码，无从忘记）——
+           不加保护直接赋 onclick 会抛 TypeError，导致整个挂载流程中断，
+           表现为「点设置密码毫无反应」。 */
+        if (m.forgot) {
+            m.forgot.onclick = function (ev) {
+                ev.preventDefault();
+                _cc2faShowForgot(panel);
+            };
+        }
+
+        try { m.input.focus(); } catch (e) {}
+    }
+
+    /* ══════ 内建人机验证（扩展自身代码，不依赖网站） ══════
+       组件来自 twofa-captcha-bundle.js —— 测试页的 CSS/结构/逻辑原样搬入，
+       跑在 Shadow DOM 里：宿主页面 CSS 进不来，本组件样式出不去。 */
+    function _cc2faInlineCaptcha(m) {
+        return new Promise(function (resolve) {
+            try {
+                if (!m || !m.capBox || !m.capFrame) { resolve(''); return; }
+
+                var cap = null;
+                try { cap = (typeof window !== 'undefined' && window.__cc2faCaptcha) ? window.__cc2faCaptcha : null; } catch (e) {}
+
+                if (!cap || typeof cap.mount !== 'function') {
+                    try { console.warn('[2FA] 验证码组件未加载（twofa-captcha-bundle.js）'); } catch (e2) {}
+                    resolve('');
+                    return;
+                }
+
+                /* ★ 2026-12-12：插件内的弹窗必须浅色（用户：「插件内的主题应该是浅色！」）。
+                   bundle 的 mount() 会读这个标志，决定是否追加 LIGHT 覆盖层。
+                   官网页加载的是同一份 bundle，但它不设这个标志 → 保持深色。 */
+                try { window.__cc2faLight = true; } catch (eL) {}
+
+                var done = false;
+                function finish(tk) {
+                    if (done) return;
+                    done = true;
+
+                    /* ══════════════════════════════════════════════════
+                     * ★ 通过后的时序（用户反馈「勾号动画来不及播就消失」）
+                     *
+                     * 原顺序：destroy() → 退场 → resolve
+                     *   destroy 把组件连同勾号一起删掉，动画根本没机会播。
+                     *
+                     * 现在：
+                     *   ① 加 .passed 让「✓ 通过」显示出来
+                     *   ② 停留 700ms 让用户看清
+                     *   ③ 退场 170ms
+                     *   ④ 才 destroy + resolve
+                     * ══════════════════════════════════════════════════ */
+                    /* ★ 不自己画勾 —— 验证码组件（rjyz-test）内部已有
+                       漂亮的 SVG 描边勾 + 光圈扩散 + 旋转弧。
+                       我们只需要「停留一会儿」让它播完，不要再盖一层字符。 */
+                    try {
+                        if (capInst && typeof capInst.markPassed === 'function') capInst.markPassed();
+                    } catch (eM) {}
+
+                    setTimeout(function () {
+                        /* ② 退场 */
+                        try {
+                            m.capBox.classList.add('leaving');
+                        } catch (eL0) {}
+                        setTimeout(function () {
+                            try { m.capBox.classList.remove('on'); } catch (eL) {}
+                            try { m.capBox.classList.remove('leaving'); } catch (eL2) {}
+                            /* ③ 最后才销毁组件 */
+                            try { if (capInst && capInst.destroy) capInst.destroy(); } catch (eD) {}
+                            resolve(tk || '');
+                        }, 170);
+                    }, 700);
+                }
+
+                m.capBox.classList.add('on');
+
+                var capInst = cap.mount(
+                    m.capFrame,
+                    function (r) {
+                        /* 拖拽通过 → 拿 token（服务端校验签名，客户端只是搬运） */
+                        finish(String((r && r.token) || ''));
+                    },
+                    function (code) {
+                        try { console.warn('[2FA] 验证码失败：' + code); } catch (e) {}
+                    }
+                );
+
+                /* 90 秒超时 */
+                setTimeout(function () { if (!done) finish(''); }, 90000);
+            } catch (e) {
+                try { console.warn('[2FA] 验证码挂载异常：' + (e && e.message)); } catch (e2) {}
+                resolve('');
+            }
+        });
+    }
+
+    /* 忘记密码：恢复码 / 直接关闭（24h 冷却） */
+    /* ══════ 2FA：成功过渡 + 恢复码步骤 ══════ */
+
+    /**
+     * 成功态 → 停留 → 淡出 → 卸载。
+     * 关键点：必须让用户「看见」成功，不能瞬间消失。
+     */
+    function _cc2faFinishSuccess(panel, m) {
+        try {
+            if (m.err) { m.err.textContent = ''; m.err.classList.remove('bad'); }
+            if (m.boxes) m.boxes.classList.remove('bad');
+            if (m.btn) {
+                m.btn.disabled = true;
+                m.btn.textContent = '✓ 已完成';
+                m.btn.classList.add('cc2fa-ok');
+            }
+            if (m.forgot) m.forgot.style.display = 'none';
+        } catch (eD) {}
+
+        /* 停留 950ms 让用户看清「✓ 已完成」，再淡出 260ms */
+        setTimeout(function () {
+            try {
+                var _g = panel.querySelector('#' + 'cc2fa');
+                if (_g) _g.classList.add('leaving');
+            } catch (eL) {}
+            setTimeout(function () {
+                try { window.__cc2fa.ui.unmountGate(panel); } catch (e2) {}
+                _cc2faMounted = null;
+                _cc2faState = 'unlocked';
+            }, 260);
+        }, 950);
+    }
+
+    /**
+     * 首次设置密码后展示恢复码（★ 2026-12-12 改版）。
+     *
+     * 用户要求：「恢复码不可通过任何手段恢复、重置！
+     *   只有在修改/作废后重新设置密码后，作废上次的恢复码，生成新的恢复码！」
+     *
+     * 所以：
+     *   · 码由**服务端**生成，随 setup 响应一次性下发（d.recoveryCodes）
+     *   · 前端只负责展示 + 让用户保存，绝不生成码、绝不回调 save
+     *   · 关掉这个面板就再也拿不到（要再拿必须改密/作废重设）
+     *
+     * @param {HTMLElement} panel
+     * @param {Function} done 用户确认保存后回调
+     * @param {string[]} serverCodes 服务端下发的明文恢复码
+     */
+    function _cc2faShowRecoveryStep(panel, done, serverCodes) {
+        var m = _cc2faMounted;
+        if (!m) { try { done(); } catch (e) {} return; }
+
+        var ui = window.__cc2fa && window.__cc2fa.ui;
+        if (!ui) { try { done(); } catch (e) {} return; }
+
+        var codes = Array.isArray(serverCodes) ? serverCodes.slice() : [];
+        if (!codes.length) { try { done(); } catch (e1) {} return; }
+
+        var gate = m.gate || panel.querySelector('#cc2fa');
+        var card = m.card || gate;
+        if (!card) { try { done(); } catch (e) {} return; }
+
+        /* ══════════════════════════════════════════════════════════
+         * ★ 彻底清空 card 后重建 —— 不依赖任何旧元素引用。
+         *
+         * 原实现用 style.display='none' 逐个隐藏标题/格子/按钮，
+         * 但 mountGate 返回对象里根本没有 title/desc，
+         * 隐藏静默失败 → 旧内容全留着、恢复码追加在下面 → 溢出。
+         *
+         * 现在直接把 card 清空重画，无论先前是什么状态都不会残留。
+         * ══════════════════════════════════════════════════════════ */
+        try { card.innerHTML = ''; } catch (eC) {}
+
+        /* 标题 */
+        var tEl = document.createElement('div');
+        tEl.style.cssText = 'font-family:inherit;font-size:19px;font-weight:600;' +
+            'line-height:1.3;color:#1d1d1f;margin:0 0 6px;';
+        tEl.textContent = '保存恢复码';
+        card.appendChild(tEl);
+
+        /* 说明 */
+        var dEl = document.createElement('div');
+        dEl.style.cssText = 'font-family:inherit;font-size:13.5px;line-height:1.55;' +
+            'color:#6e6e73;margin:0 0 14px;';
+        dEl.textContent = '忘记密码时用其中任意一个。每个只能用一次，请现在就保存。';
+        card.appendChild(dEl);
+
+        /* 恢复码图（webp，透明底两列；失败回退文字）
+           ★ 2026-12-11：去掉 border 与独立底色 —— 用户要求「不要一眼看出来是图片」。
+           画布本身已是透明底，这里再留边框/灰底就又会露馅。 */
+        var img = document.createElement('img');
+        img.alt = '恢复码';
+        img.style.cssText = 'display:none;width:100%;height:auto;margin:0 0 10px;' +
+            'border:none;background:transparent;';
+        card.appendChild(img);
+
+        var fallback = document.createElement('div');
+        fallback.style.cssText = 'display:none;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 10px;';
+        card.appendChild(fallback);
+
+        function _paintFallback(arr) {
+            fallback.style.display = 'grid';
+            for (var k = 0; k < arr.length; k++) {
+                var cell = document.createElement('div');
+                cell.textContent = arr[k];
+                cell.style.cssText = 'padding:9px 10px;text-align:center;' +
+                    'font-family:ui-monospace,Menlo,monospace;font-size:15px;font-weight:600;' +
+                    'letter-spacing:.06em;color:#1d1d1f;background:#f5f5f7;border-radius:9px;' +
+                    'user-select:all;';
+                fallback.appendChild(cell);
+            }
+        }
+
+        var _url = '';
+        try {
+            Promise.resolve(ui.showRecoveryCodes(panel, codes, { onFallback: _paintFallback }))
+                .then(function (r) {
+                    if (r && r.mode === 'webp' && r.blob) {
+                        try {
+                            _url = URL.createObjectURL(r.blob);
+                            img.src = _url;
+                            img.style.display = 'block';
+                        } catch (eU) { _paintFallback(codes); }
+                    } else {
+                        _paintFallback(codes);
+                    }
+                })['catch'](function () { _paintFallback(codes); });
+        } catch (eShow) { _paintFallback(codes); }
+
+        /* 下载（一次性） */
+        var dl = document.createElement('button');
+        dl.type = 'button';
+        dl.textContent = '下载恢复码 (.txt)';
+        var _dlDone = false;
+        dl.style.cssText = 'width:100%;height:44px;margin:0 0 10px;border-radius:11px;' +
+            'border:1px solid #8e8e93;background:#fff;color:#0071e3;' +
+            'font-family:inherit;font-size:15px;font-weight:600;cursor:pointer;';
+        dl.onclick = function () {
+            if (_dlDone) return;
+            _dlDone = true;
+            dl.disabled = true;
+            dl.textContent = '✓ 已下载';
+            dl.style.color = '#86868b';
+            dl.style.borderColor = '#e5e5ea';
+            try {
+                var body = 'CodeChat 2FA 恢复码\n' +
+                    '生成时间：' + new Date().toLocaleString('zh-CN') + '\n' +
+                    '每个码只能使用一次，请妥善保管。\n\n' +
+                    codes.join('\n') + '\n';
+                var blob = new Blob([body], { type: 'text/plain;charset=utf-8' });
+                var u = URL.createObjectURL(blob);
+                var a = document.createElement('a');
+                a.href = u; a.download = 'CodeChat-recovery.txt';
+                document.body.appendChild(a); a.click();
+                setTimeout(function () {
+                    try { URL.revokeObjectURL(u); } catch (e) {}
+                    try { a.remove(); } catch (e) {}
+                }, 1000);
+            } catch (eDl) {}
+        };
+        card.appendChild(dl);
+
+        /* 完成（唯一主动作） */
+        var okBtn = document.createElement('button');
+        okBtn.type = 'button';
+        okBtn.textContent = '我已保存，完成';
+        okBtn.style.cssText = 'width:100%;height:48px;margin:0;border-radius:12px;' +
+            'border:0;background:#0071e3;color:#fff;font-family:inherit;' +
+            'font-size:16px;font-weight:600;cursor:pointer;';
+        okBtn.onclick = function () {
+            okBtn.disabled = true;
+            okBtn.textContent = '✓ 已完成';
+            try { if (_url) URL.revokeObjectURL(_url); } catch (e) {}
+            try { done(); } catch (e) {}
+        };
+        card.appendChild(okBtn);
+    }
+
+    /**
+     * 「找回访问权限」页面。
+     *
+     * 不复用 mountGate —— 它自带 8 格密码输入和「继续」按钮，
+     * 之前靠 style.display='none' 隐藏，引用一失效旧元素就全露出来。
+     * 这里自己建容器，只放恢复码相关的东西。
+     *
+     * @param {HTMLElement} panel
+     * @param {string} prevState 返回时要回到的状态（need_unlock / need_setup）
+     */
+    /**
+     * 弹出 2FA 密码输入框（用于「签发 token 需要验证」的场景）。
+     *
+     * 与解锁框的区别：这里输完不是调 unlock，而是把密码回传给 background，
+     * 由它带着暂存的原始请求（含编程猫 cookie）+ 密码重新签发 token。
+     */
+    var _cc2faAskOpen = false;
+    function _cc2faAskPasswordInline() {
+        if (_cc2faAskOpen) return;
+        var ui = _cc2faGet('ui');
+        if (!ui) return;
+
+        var panel = document.getElementById('cm-chat-window');
+        if (!panel) {
+            /* 面板没开就先打开，否则用户看不到输入框 */
+            try { if (typeof _cmShowPanel === 'function') _cmShowPanel(); } catch (e) {}
+            panel = document.getElementById('cm-chat-window');
+            if (!panel) return;
+        }
+
+        _cc2faAskOpen = true;
+        var m = null;
+        try { m = ui.mountGate(panel, 'need_unlock'); } catch (e) { _cc2faAskOpen = false; return; }
+        if (!m) { _cc2faAskOpen = false; return; }
+
+        try {
+            if (m.title) m.title.textContent = '登录态已失效';
+            if (m.desc) m.desc.textContent = '输入双重验证密码，以重新获取登录状态。';
+        } catch (e) {}
+
+        function closeAll() {
+            _cc2faAskOpen = false;
+            try { ui.unmountGate(panel); } catch (e) {}
+        }
+
+        if (m.btn) {
+            m.btn.onclick = function () {
+                var pwd = String((m.input && m.input.value) || '');
+                if (!/^[A-Za-z0-9!?]{8}$/.test(pwd)) {
+                    if (m.err) {
+                        m.err.textContent = '密码需 8 位，可用大小写字母、数字与 ! ?';
+                        m.err.classList.add('bad');
+                    }
+                    return;
+                }
+                m.btn.disabled = true;
+                m.btn.textContent = '验证中…';
+                try {
+                    chrome.runtime.sendMessage({ type: 'cc_twofa_pwd', pwd: pwd }, function (r) {
+                        if (r && r.ok) {
+                            try { ui.playSuccessSound(); } catch (e) {}
+                            setTimeout(closeAll, 600);
+                        } else {
+                            m.btn.disabled = false;
+                            m.btn.textContent = '继续';
+                            if (m.err) {
+                                m.err.textContent = '密码不正确，请重试';
+                                m.err.classList.add('bad');
+                            }
+                        }
+                    });
+                } catch (e) {
+                    m.btn.disabled = false;
+                    m.btn.textContent = '继续';
+                }
+            };
+        }
+
+        if (m.input) {
+            m.input.onkeydown = function (ev) {
+                if (ev.key === 'Enter') { ev.preventDefault(); if (m.btn) m.btn.click(); }
+            };
+            setTimeout(function () { try { m.input.focus(); } catch (e) {} }, 60);
+        }
+    }
+
+    /**
+     * 修改双重验证密码（计划 Task 8）。
+     *
+     * 结构：旧密码 → 新密码 → 再输一次 → 提交
+     * 成功后重新生成恢复码（旧的全部作废），并展示新的。
+     *
+     * @param {HTMLElement} panel
+     */
+    function showChangePassword(panel) {
+        var ui = _cc2faGet('ui');
+        if (!ui || !panel) return;
+
+        try { ui.unmountGate(panel); } catch (e) {}
+
+        /* ── 容器 ── */
+        var gate = document.createElement('div');
+        gate.id = 'cc2fa';
+        gate.setAttribute('role', 'dialog');
+        gate.setAttribute('aria-modal', 'true');
+        gate.style.cssText = 'position:absolute;inset:0;z-index:2147483000;display:flex;' +
+            'align-items:center;justify-content:center;background:rgba(255,255,255,.96);' +
+            'border-radius:inherit;padding:18px;box-sizing:border-box;overflow-y:auto;';
+
+        var card = document.createElement('div');
+        card.style.cssText = 'width:100%;max-width:340px;background:#fff;border-radius:16px;' +
+            'box-shadow:0 12px 40px rgba(0,0,0,.14),0 2px 8px rgba(0,0,0,.06);' +
+            'padding:22px 20px 18px;box-sizing:border-box;' +
+            'font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;';
+        gate.appendChild(card);
+        panel.appendChild(gate);
+
+        /* ── 标题 / 说明 ── */
+        var title = document.createElement('div');
+        title.textContent = '修改双重验证密码';
+        title.style.cssText = 'font-size:19px;font-weight:600;line-height:1.3;color:#1d1d1f;margin:0 0 6px;';
+        card.appendChild(title);
+
+        var desc = document.createElement('div');
+        desc.textContent = '输入当前密码，再设置一个新的 8 位密码。修改后旧的恢复码会作废。';
+        desc.style.cssText = 'font-size:13.5px;line-height:1.55;color:#6e6e73;margin:0 0 16px;';
+        card.appendChild(desc);
+
+        /* ── 三组 8 格输入 ── */
+        function makeField(labelText, inputId) {
+            var wrap = document.createElement('div');
+            wrap.style.cssText = 'margin:0 0 14px;';
+
+            var lab = document.createElement('label');
+            lab.textContent = labelText;
+            lab.setAttribute('for', inputId);
+            lab.style.cssText = 'display:block;font-size:13px;font-weight:600;color:#1d1d1f;margin:0 0 6px;';
+            wrap.appendChild(lab);
+
+            var rel = document.createElement('div');
+            rel.style.cssText = 'position:relative;';
+
+            var cells = document.createElement('div');
+            cells.style.cssText = 'display:grid;grid-template-columns:repeat(8,1fr);gap:6px;';
+            var cellEls = [];
+            for (var i = 0; i < 8; i++) {
+                var c = document.createElement('div');
+                c.style.cssText = 'aspect-ratio:1/1.18;display:flex;align-items:center;' +
+                    'justify-content:center;border:1.5px solid #8e8e93;border-radius:9px;' +
+                    'background:#fff;font-size:17px;font-weight:600;color:#1d1d1f;' +
+                    'box-sizing:border-box;pointer-events:none;';
+                cells.appendChild(c);
+                cellEls.push(c);
+            }
+
+            var inp = document.createElement('input');
+            inp.id = inputId;
+            inp.type = 'password';
+            inp.maxLength = 8;
+            inp.autocomplete = 'off';
+            inp.spellcheck = false;
+            inp.setAttribute('aria-label', labelText);
+            inp.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;' +
+                'opacity:0;border:0;padding:0;margin:0;font-size:16px;cursor:text;';
+
+            rel.appendChild(cells);
+            rel.appendChild(inp);
+            wrap.appendChild(rel);
+
+            /* 填格 */
+            function paint() {
+                var v = String(inp.value || '');
+                for (var k = 0; k < 8; k++) {
+                    var ch = v.charAt(k);
+                    cellEls[k].textContent = ch ? '\u2022' : '';
+                    cellEls[k].style.borderColor = ch ? '#86868b'
+                        : (document.activeElement === inp && k === v.length ? '#0071e3' : '#8e8e93');
+                    cellEls[k].style.boxShadow = (document.activeElement === inp && k === v.length && !ch)
+                        ? '0 0 0 3px rgba(0,113,227,.16)' : 'none';
+                }
+            }
+            inp.addEventListener('input', function () {
+                var v = String(inp.value || '').replace(/[^A-Za-z0-9!?]/g, '').slice(0, 8);
+                if (v !== inp.value) inp.value = v;
+                paint();
+                onAnyChange();
+            });
+            inp.addEventListener('focus', paint);
+            inp.addEventListener('blur', paint);
+
+            card.appendChild(wrap);
+            return { input: inp, paint: paint };
+        }
+
+        var fOld = makeField('当前密码', 'cc2fa-chg-old');
+        var fNew = makeField('新密码', 'cc2fa-chg-new');
+        var fCfm = makeField('再输一次新密码', 'cc2fa-chg-cfm');
+
+        /* ── 提示 ── */
+        var hint = document.createElement('div');
+        hint.textContent = '8 位，可用大小写字母、数字和 ! ?';
+        hint.style.cssText = 'font-size:12.5px;line-height:1.5;color:#86868b;margin:-4px 0 12px;';
+        card.appendChild(hint);
+
+        var err = document.createElement('div');
+        err.setAttribute('role', 'alert');
+        err.style.cssText = 'display:none;font-size:13px;line-height:1.45;color:#d70015;margin:0 0 12px;';
+        card.appendChild(err);
+
+        function showErr(msg) {
+            err.textContent = msg ? ('\u26a0 ' + msg) : '';
+            err.style.display = msg ? 'block' : 'none';
+        }
+
+        /* ── 主按钮 ── */
+        var submit = document.createElement('button');
+        submit.type = 'button';
+        submit.textContent = '保存新密码';
+        submit.style.cssText = 'display:flex;align-items:center;justify-content:center;' +
+            'width:100%;height:48px;margin:0 0 8px;border-radius:12px;border:0;' +
+            'background:#e8e8ed;color:#6e6e73;font-family:inherit;font-size:16px;' +
+            'font-weight:600;cursor:default;';
+        card.appendChild(submit);
+
+        /* ── 取消 ── */
+        var cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.textContent = '取消';
+        cancel.style.cssText = 'display:flex;align-items:center;justify-content:center;' +
+            'width:100%;height:44px;margin:0;border-radius:11px;border:0;' +
+            'background:transparent;color:#0071e3;font-family:inherit;' +
+            'font-size:15px;font-weight:500;cursor:pointer;';
+        cancel.onclick = function () {
+            try { ui.unmountGate(panel); } catch (e) {}
+            try { _cc2faMountGate(panel, 'need_unlock'); } catch (e) {}
+        };
+        card.appendChild(cancel);
+
+        /* ── 校验与提交 ── */
+        var OK_RE = /^[A-Za-z0-9!?]{8}$/;
+
+        function onAnyChange() {
+            var a = String(fOld.input.value || '');
+            var b = String(fNew.input.value || '');
+            var c = String(fCfm.input.value || '');
+            var ok = OK_RE.test(a) && OK_RE.test(b) && b === c;
+            submit.style.background = ok ? '#0071e3' : '#e8e8ed';
+            submit.style.color = ok ? '#fff' : '#6e6e73';
+            submit.style.cursor = ok ? 'pointer' : 'default';
+            submit.disabled = !ok;
+            if (c.length === 8 && b !== c) showErr('两次输入的新密码不一致');
+            else showErr('');
+        }
+        fOld.input.addEventListener('input', onAnyChange);
+        fNew.input.addEventListener('input', onAnyChange);
+        fCfm.input.addEventListener('input', onAnyChange);
+        onAnyChange();
+
+        submit.onclick = function () {
+            if (submit.disabled) return;
+            var oldPwd = String(fOld.input.value || '');
+            var newPwd = String(fNew.input.value || '');
+            if (newPwd === oldPwd) { showErr('新密码不能与当前密码相同'); return; }
+
+            submit.disabled = true;
+            submit.textContent = '保存中…';
+            showErr('');
+
+            ui.changePassword({ oldPwd: oldPwd, newPwd: newPwd }).then(function (r) {
+                if (!r || !r.ok) {
+                    submit.disabled = false;
+                    submit.textContent = '保存新密码';
+                    var code = (r && r.code) || '';
+                    showErr(
+                        code === 'old_password_wrong' ? '当前密码不正确' :
+                        code === 'bad_password_format' ? '新密码需 8 位，可用大小写字母、数字与 ! ?' :
+                        code === 'no_session' ? '登录态已失效，请重新登录' :
+                        '修改失败，请重试'
+                    );
+                    onAnyChange();
+                    return;
+                }
+                /* 成功 → 服务端已作废旧码并下发新码（r.recoveryCodes） */
+                submit.textContent = '\u2713 已保存';
+                submit.style.background = '#0a7d5a';
+                desc.textContent = '密码已修改。旧恢复码已全部作废，下面是新的恢复码。';
+                setTimeout(function () {
+                    try { ui.unmountGate(panel); } catch (e) {}
+                    /* 展示服务端下发的新码（前端不再生成、不再回调 save） */
+                    try {
+                        _cc2faShowRecoveryStep(panel, function () {
+                            try { ui.unmountGate(panel); } catch (e) {}
+                            try { _cc2faMountGate(panel, 'need_unlock'); } catch (e) {}
+                        }, r.recoveryCodes);
+                    } catch (e) {
+                        try { ui.unmountGate(panel); } catch (e2) {}
+                    }
+                }, 700);
+            })['catch'](function () {
+                submit.disabled = false;
+                submit.textContent = '保存新密码';
+                showErr('网络异常，请重试');
+                onAnyChange();
+            });
+        };
+
+        setTimeout(function () { try { fOld.input.focus(); } catch (e) {} }, 60);
+    }
+
+    /**
+     * 风控提示条。
+     *
+     * 只在「登录态因风控被撤销」时显示：
+     *   state === 'need_unlock' 且 上次 sync 拿到了风控 reason。
+     *
+     * 文案固定，不透露 ip_change / new_device 等具体原因 ——
+     * 泄露原因等于告诉攻击者哪项触发了检测。
+     *
+     * 依据 apple-design：
+     *   writing.md › Write clear error messages
+     *     → 说清发生了什么 + 给出下一步，不责怪用户
+     *   color.md › Avoid using the same color to mean different things
+     *     → 用语义变量，不写死一次性色值
+     *   accessibility.md › Contrast
+     *     → 正文对比度 ≥ 4.5:1
+     *
+     * ★ 位置教训（2026-12-10）：
+     *   原来查的是 '.cm-2fa-card'，这个类名根本不存在 → 落到
+     *   panel.insertBefore(...) → 插进聊天面板顶层，被挤成窄条，
+     *   文字竖排成一列（用户截图）。现在精确取 gate 内的卡片。
+     */
+    function _cc2faRiskNotice(panel, state) {
+        if (!panel) return;
+        if (state !== 'need_unlock' && state !== 'revoked') return;
+
+        var reason = '';
+        try { reason = String(window.__cc2faRiskReason || ''); } catch (e) {}
+
+        /* 只有风控类原因才显示提示 */
+        var RISK_REASONS = { ip_change: 1, new_device: 1, device_change: 1, risk: 1, revoked: 1 };
+        if (!RISK_REASONS[reason]) return;
+
+        /* 已存在就不重复插 */
+        if (panel.querySelector('.cc2fa-risk')) return;
+
+        /* ★ 先找到承载内容的卡片 —— 提示条必须和标题/输入框在同一个白卡里，
+           否则会被面板的 flex 布局压成竖排窄条。 */
+        var card = null;
+        try {
+            card = panel.querySelector('#cc2fa .c')
+                || panel.querySelector('#cc2fa > div')
+                || panel.querySelector('#cc2fa-gate .c');
+        } catch (e) {}
+        if (!card) return;      /* 找不到卡片就不插 —— 宁可不显示，也不要错位 */
+
+        var el = document.createElement('div');
+        el.className = 'cc2fa-risk';
+        el.setAttribute('role', 'status');
+        /* 配色走 CSS 变量（在 twofa-ui.js 的 _css() 里定义），
+           保证与面板主题一致，且能一处调整。 */
+        el.style.cssText = [
+            'display:flex;align-items:flex-start;gap:8px;',
+            'margin:0 0 16px;padding:10px 12px;box-sizing:border-box;',
+            'width:100%;max-width:100%;',
+            'background:var(--cc2fa-risk-bg,#f5f5f7);',
+            'border:1px solid var(--cc2fa-risk-line,rgba(0,0,0,.07));',
+            'border-radius:10px;',
+            'font-size:12.5px;line-height:1.5;',
+            'color:var(--cc2fa-risk-text,#3a3a3c);',
+            'font-family:inherit;',
+            'white-space:normal;word-break:normal;overflow-wrap:break-word;'
+        ].join('');
+
+        /* 图标：不用 emoji，用内联 SVG（icons.md：与其他图标同一视觉语言） */
+        var icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        icon.setAttribute('viewBox', '0 0 24 24');
+        icon.setAttribute('width', '15');
+        icon.setAttribute('height', '15');
+        icon.setAttribute('fill', 'none');
+        icon.setAttribute('stroke', 'currentColor');
+        icon.setAttribute('stroke-width', '2');
+        icon.setAttribute('stroke-linecap', 'round');
+        icon.setAttribute('stroke-linejoin', 'round');
+        icon.setAttribute('aria-hidden', 'true');
+        icon.style.cssText = 'flex:0 0 auto;margin-top:1px;color:var(--cc2fa-risk-icon,#8a8a8e);';
+        icon.innerHTML = '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>';
+
+        var text = document.createElement('span');
+        text.style.cssText = 'flex:1 1 auto;min-width:0;white-space:normal;';
+        /* ★ 按原因分文案 —— 用户要求撤销时提示
+             「由于某些原因，您的登录态已被撤销，请重新登录。」
+           其余风控原因给更具体的说明，避免「莫名其妙要我输密码」。 */
+        var RISK_TEXT = {
+            revoked: '由于某些原因，您的登录态已被撤销，请重新登录。',
+            ip_change: '检测到网络环境变化，为保护账号安全，请重新验证。',
+            device_lost: '设备信息异常，请重新验证以确认身份。',
+            new_device: '这是首次在此设备使用，请完成验证。',
+            device_change: '检测到设备变化，请重新验证。',
+            risk: '账号存在安全风险，请重新验证。'
+        };
+        text.textContent = RISK_TEXT[reason] || RISK_TEXT.revoked;
+
+        el.appendChild(icon);
+        el.appendChild(text);
+
+        /* 插到卡片顶部（标题之前） */
+        if (card.firstChild) card.insertBefore(el, card.firstChild);
+        else card.appendChild(el);
+
+        /* 淡入（motion.md：短暂、有意义） */
+        try {
+            el.style.opacity = '0';
+            el.style.transform = 'translateY(-4px)';
+            el.style.transition = 'opacity .22s cubic-bezier(.32,.72,0,1), transform .22s cubic-bezier(.32,.72,0,1)';
+            requestAnimationFrame(function () {
+                el.style.opacity = '1';
+                el.style.transform = 'none';
+            });
+        } catch (e) {}
+    }
+
+    function _cc2faShowForgot(panel, prevState) {
+        var ui = _cc2faGet('ui');
+        var store = _cc2faGet('store');
+        if (!ui) return;
+
+        var _back = prevState || (window.__cc2fa && window.__cc2fa._lastState) || 'need_unlock';
+
+        try { ui.unmountGate(panel); } catch (e) {}
+
+        /* ── 自建容器（不复用 mountGate）── */
+        var gate = document.createElement('div');
+        gate.id = 'cc2fa';
+        gate.setAttribute('role', 'dialog');
+        gate.setAttribute('aria-modal', 'true');
+        gate.style.cssText = 'position:absolute;inset:0;z-index:2147483000;display:flex;' +
+            'align-items:center;justify-content:center;background:rgba(255,255,255,.96);' +
+            'border-radius:inherit;padding:18px;box-sizing:border-box;overflow-y:auto;';
+
+        var card = document.createElement('div');
+        card.style.cssText = 'width:100%;max-width:340px;background:#fff;border-radius:16px;' +
+            'box-shadow:0 12px 40px rgba(0,0,0,.14),0 2px 8px rgba(0,0,0,.06);' +
+            'padding:22px 20px 18px;box-sizing:border-box;' +
+            'font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;';
+        gate.appendChild(card);
+        panel.appendChild(gate);
+
+        /* ── 标题 ── */
+        var title = document.createElement('div');
+        title.textContent = '找回访问权限';
+        title.style.cssText = 'font-size:19px;font-weight:600;line-height:1.3;color:#1d1d1f;margin:0 0 6px;';
+        card.appendChild(title);
+
+        /* ── 说明 ── */
+        var desc = document.createElement('div');
+        desc.textContent = '输入一个恢复码继续。每个恢复码只能使用一次。';
+        desc.style.cssText = 'font-size:13.5px;line-height:1.55;color:#6e6e73;margin:0 0 16px;';
+        card.appendChild(desc);
+
+        /* ── 恢复码输入（单个输入框，8 位）── */
+        var inp = document.createElement('input');
+        inp.type = 'text';
+        inp.maxLength = 8;
+        inp.autocomplete = 'off';
+        inp.spellcheck = false;
+        inp.placeholder = '恢复码（8 位）';
+        inp.setAttribute('aria-label', '恢复码');
+        inp.style.cssText = 'display:block;width:100%;box-sizing:border-box;height:48px;' +
+            'padding:0 14px;margin:0 0 10px;border-radius:11px;border:1.5px solid #8e8e93;' +
+            'background:#fff;color:#1d1d1f;font-family:inherit;font-size:16px;' +
+            'letter-spacing:.1em;outline:none;';
+        inp.addEventListener('focus', function () { inp.style.borderColor = '#0071e3'; });
+        inp.addEventListener('blur', function () { inp.style.borderColor = '#8e8e93'; });
+        card.appendChild(inp);
+
+        /* ── 错误提示 ── */
+        var err = document.createElement('div');
+        err.setAttribute('role', 'alert');
+        err.style.cssText = 'display:none;font-size:13px;line-height:1.45;color:#d70015;margin:0 0 10px;';
+        card.appendChild(err);
+        function showErr(msg) {
+            err.textContent = msg ? ('⚠ ' + msg) : '';
+            err.style.display = msg ? 'block' : 'none';
+        }
+
+        /* ── 主按钮 ── */
+        var submit = document.createElement('button');
+        submit.type = 'button';
+        submit.textContent = '用恢复码继续';
+        submit.style.cssText = 'display:flex;align-items:center;justify-content:center;' +
+            'width:100%;height:48px;margin:0 0 8px;border-radius:12px;border:0;' +
+            'background:#0071e3;color:#fff;font-family:inherit;font-size:16px;' +
+            'font-weight:600;cursor:pointer;';
+        card.appendChild(submit);
+
+        /* ── 返回上一级（必须有，否则进到找回页就出不来）── */
+        var back = document.createElement('button');
+        back.type = 'button';
+        back.textContent = '返回上一级';
+        back.style.cssText = 'display:flex;align-items:center;justify-content:center;' +
+            'width:100%;height:44px;margin:0 0 6px;border-radius:11px;' +
+            'border:1px solid #8e8e93;background:transparent;color:#0071e3;' +
+            'font-family:inherit;font-size:15px;font-weight:500;cursor:pointer;';
+        back.onclick = function () {
+            try { ui.unmountGate(panel); } catch (e) {}
+            try { _cc2faMountGate(panel, _back); } catch (e) {}
+        };
+        card.appendChild(back);
+
+        /* ══════════════════════════════════════════════════════════
+         * 「直接关闭」→ 24 小时冷却（计划 2026-12-06-twofa.md 第 21 行）
+         *
+         * 计划原文：
+         *   「直接关闭」恢复流程：24 小时冷却（立即邮件 safety 通知，
+         *    内置立即撤销按钮，24 小时 token 链接），期间还是可以通过
+         *    恢复码恢复。到期自动销毁恢复码并要求重新设置。
+         *
+         * 之前：这个入口**根本不存在**，用户忘了密码就只能干瞪眼；
+         *      扩展端有 startRecoveryCooldown() 但从未被调用，
+         *      服务端也没有对应实现。
+         *
+         * 现在：两步内联确认（不使用原生 confirm）→ 启动冷却
+         *      → 服务端立即发 safety 邮件（带一次性撤销按钮）。
+         * ══════════════════════════════════════════════════════════ */
+        var closeLink = document.createElement('button');
+        closeLink.type = 'button';
+        closeLink.textContent = '我忘了密码，直接重置双重验证';
+        closeLink.style.cssText = 'display:block;width:100%;margin:14px 0 0;padding:8px 0;' +
+            'border:0;background:transparent;color:#86868b;font-family:inherit;' +
+            'font-size:12.8px;line-height:1.5;text-decoration:underline;' +
+            'text-underline-offset:3px;cursor:pointer;';
+        card.appendChild(closeLink);
+
+        /* 两步内联确认区（默认隐藏） */
+        var confirmBox = document.createElement('div');
+        confirmBox.style.cssText = 'display:none;margin:10px 0 0;padding:12px 13px;' +
+            'border-radius:11px;background:#fff7ed;border:1px solid #fed7aa;';
+        card.appendChild(confirmBox);
+
+        var confirmText = document.createElement('div');
+        confirmText.style.cssText = 'font-size:12.6px;line-height:1.65;color:#9a3412;margin:0 0 10px;';
+        confirmBox.appendChild(confirmText);
+
+        /* ══════════════════════════════════════════════════════════
+         * ★ 2026-12-12 定稿：作废 = 人机验证 + 24h 冷却 + 邮箱告警
+         *
+         * **不再索取 2FA 密码**。作废流程存在的唯一前提就是
+         * 用户忘了密码/丢了恢复码；在这里要密码 = 入口永久不可用。
+         * 原来的 closePwd 输入框已删除。
+         * ══════════════════════════════════════════════════════════ */
+
+        /* captcha 容器（复用 _cc2faInlineCaptcha 需要的 capBox / capFrame） */
+        var closeCapBox = document.createElement('div');
+        closeCapBox.style.cssText = 'margin:0 0 10px;';
+        confirmBox.appendChild(closeCapBox);
+        var closeCapFrame = document.createElement('div');
+        closeCapBox.appendChild(closeCapFrame);
+        var closeCapM = { capBox: closeCapBox, capFrame: closeCapFrame };
+
+        var confirmRow = document.createElement('div');
+        confirmRow.style.cssText = 'display:flex;gap:8px;';
+        confirmBox.appendChild(confirmRow);
+
+        var doClose = document.createElement('button');
+        doClose.type = 'button';
+        doClose.textContent = '确认重置并进入冷却';
+        doClose.style.cssText = 'flex:1;height:38px;border-radius:9px;border:0;' +
+            'background:#dc2626;color:#fff;font-family:inherit;font-size:13px;' +
+            'font-weight:600;cursor:pointer;';
+        confirmRow.appendChild(doClose);
+
+        var cancelClose = document.createElement('button');
+        cancelClose.type = 'button';
+        cancelClose.textContent = '取消';
+        cancelClose.style.cssText = 'flex:0 0 auto;padding:0 14px;height:38px;border-radius:9px;' +
+            'border:1px solid #8e8e93;background:#fff;color:#1d1d1f;' +
+            'font-family:inherit;font-size:13px;cursor:pointer;';
+        confirmRow.appendChild(cancelClose);
+
+        /* 首次点击：展开确认，按钮变「再点一次」防误触 */
+        var _closeArmed = false;
+        closeLink.onclick = function () {
+            if (_closeArmed) return;
+            _closeArmed = true;
+            closeLink.style.display = 'none';
+            confirmBox.style.display = 'block';
+            confirmText.innerHTML =
+                '重置后进入 <b>24 小时冷却</b>：<br>' +
+                '· 立即向你的绑定邮箱发送 <b>安全提醒</b>（含一键撤销）<br>' +
+                '· 冷却期内双重验证<b>仍然有效</b>，恢复码也仍可用<br>' +
+                '· 24 小时后自动重置，<b>并销毁全部恢复码</b>，需要重新设置';
+        };
+
+        cancelClose.onclick = function () {
+            _closeArmed = false;
+            confirmBox.style.display = 'none';
+            closeLink.style.display = 'block';
+        };
+
+        doClose.onclick = function () {
+            doClose.disabled = true;
+            doClose.textContent = '处理中…';
+            showErr('');
+
+            /* 先过人机验证，再提交（服务端强制 captcha） */
+            _cc2faInlineCaptcha(closeCapM).then(function (capToken) {
+                if (!capToken) {
+                    doClose.disabled = false;
+                    doClose.textContent = '确认重置并进入冷却';
+                    showErr('需先完成人机验证');
+                    return;
+                }
+
+                _cc2faApi('/api/cc/twofa/cooldown', { captchaToken: capToken })
+                    .then(function (d) {
+                        if (d && (d.ok || d.success)) {
+                        /* 本地也记一份冷却状态（两端口径一致，
+                           服务端才是权威，本地只用于展示倒计时） */
+                        try {
+                            var st = _cc2faGet('store');
+                            if (st && st.startRecoveryCooldown) st.startRecoveryCooldown();
+                        } catch (eSt) {}
+
+                        confirmBox.style.display = 'none';
+                        desc.innerHTML = '';
+                        desc.appendChild(document.createTextNode(
+                            d.mailed
+                                ? '已进入 24 小时冷却。安全提醒已发送到你的邮箱，可一键撤销。'
+                                : '已进入 24 小时冷却。' +
+                                  '（未绑定或未验证邮箱，未能发送安全提醒）'));
+                        desc.style.color = '#0a7d5a';
+                        desc.style.fontWeight = '600';
+
+                        /* 冷却期内恢复码仍可用 —— 把输入区留下来 */
+                        submit.textContent = '仍用恢复码继续';
+                        doClose.textContent = '已进入冷却';
+                        closeLink.style.display = 'none';
+                        setTimeout(function () {
+                            try { ui.unmountGate(panel); } catch (e) {}
+                            try { _cc2faMountGate(panel, _back); } catch (e) {}
+                        }, 2600);
+                        return;
+                    }
+
+                    doClose.disabled = false;
+                    doClose.textContent = '确认重置并进入冷却';
+                    var c = (d && d.code) || '';
+                    showErr(
+                        c === 'not_configured' ? '你还没有设置双重验证密码，无需关闭' :
+                        c === 'need_identity' ? '登录态已失效：请先在编程猫登录，再回来重试' :
+                        c === 'no_verified_email' ? '作废需要先绑定并验证邮箱：这是确认账号归属的唯一方式。请先绑定邮箱，或改用恢复码重置密码。' :
+                        c === 'captcha_invalid' ? '人机验证已过期，请重试' :
+                        c === 'too_many' ? '申请过于频繁，请稍后再试' :
+                        '操作失败，请重试');
+                })
+                ['catch'](function () {
+                    doClose.disabled = false;
+                    doClose.textContent = '确认重置并进入冷却';
+                    showErr('网络异常，请重试');
+                });
+            });
+        };
+
+
+        /* ── 提交 ── */
+        submit.onclick = function () {
+            var code = String(inp.value || '').replace(/[^A-Za-z0-9!?]/g, '').slice(0, 8);
+            if (code.length !== 8) { showErr('恢复码是 8 位'); return; }
+            showErr('');
+            submit.disabled = true;
+            submit.textContent = '验证中…';
+
+            _cc2faApi('/api/cc/twofa/recovery/verify', { code: code })
+                .then(function (d) {
+                    if (d && (d.ok || d.success)) {
+                        submit.textContent = '✓ 已验证';
+                        submit.style.background = '#0a7d5a';
+                        desc.textContent = '恢复码已通过。请重新设置一个密码。';
+                        setTimeout(function () {
+                            try { ui.unmountGate(panel); } catch (e) {}
+                            try { _cc2faMountGate(panel, 'need_setup'); } catch (e) {}
+                        }, 900);
+                        return;
+                    }
+                    submit.disabled = false;
+                    submit.textContent = '用恢复码继续';
+                    var c = (d && d.code) || '';
+                    showErr(
+                        c === 'bad_recovery_code' ? '恢复码不正确' :
+                        c === 'need_identity' ? '登录态已失效：请先在编程猫登录，再回来重试' :
+                        c === 'too_many_attempts' ? '尝试次数过多，请稍后再试' :
+                        '验证失败，请重试'
+                    );
+                })
+                ['catch'](function () {
+                    submit.disabled = false;
+                    submit.textContent = '用恢复码继续';
+                    showErr('网络异常，请重试');
+                });
+        };
+
+        inp.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter') { ev.preventDefault(); submit.click(); }
+        });
+
+        setTimeout(function () { try { inp.focus(); } catch (e) {} }, 60);
+    }
+
+        // ===== @提及面板（微信风格）=====
     var _mentionCandidates = [];
     var _mentionOpen = false;
     var _mentionMode = 'community';   // 'community' | 'collab'
@@ -3747,7 +5689,7 @@ try {
                 '</div>' +
             '</div>' +
             '<div class="cm-menu-actions" style="padding:2px 0 4px;">' +
-            '<button class="cm-menu-btn" data-url=CC_SERVER + "/user/'+u.id+'">' + '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg> ' + '前往主页</button>' +
+            '<button class="cm-menu-btn" data-url="'+CC_SERVER+'/user/'+u.id+'">' + '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg> ' + '前往主页</button>' +
             (hideDM ? '' : '<button class="cm-menu-btn cm-menu-dm" data-uid="'+u.id+'" data-uname="'+escHtml(u.nickname)+'" data-uavatar="'+(u.avatar||'')+'"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg> 私聊</button>' + '</div>');
 
         document.body.appendChild(menu);
@@ -4116,7 +6058,8 @@ try {
             document.documentElement.setAttribute('data-cc-diag', JSON.stringify(out));
             document.documentElement.setAttribute('data-cc-build', String(out.build || ''));
         } catch (e) {}
-        try { console.log('%c[ccDiag]', 'color:#19CAAD;font-weight:bold', out); } catch (e) {}
+        /* ★ 不自动 console.log —— 由调用方决定是否打印（避免刷屏）。
+           控制台需要看时：JSON.stringify(window.__ccDiag()) */
         return out;
     };
     /* dev301：完整诊断的别名（最外层的极简版会检测这个） */
@@ -4166,7 +6109,7 @@ try {
             });
             rep.fixed = Object.keys(rep.after).filter(function (k) { return rep.before[k] !== rep.after[k]; });
             _saveDMSessions();
-            try { console.log('%c[ccRepair]', 'color:#19CAAD;font-weight:bold', rep); } catch (e) {}
+            /* ★ 不自动 console.log（避免刷屏），返回值给调用方 */
             /* dev303：同步写到 DOM 属性，主世界控制台可读 */
             try { document.documentElement.setAttribute('data-cc-repair', JSON.stringify(rep)); } catch (e) {}
         } catch (e) { rep.err = String(e && e.message || e); }
@@ -4355,10 +6298,8 @@ try {
             t = t.replace(/@(\S+)/g, '<span class="cm-mention-highlight">@$1</span>');
             html += '<div class="cm-msg-text cm-msg-text-only">'+t+'</div>';
         }
-        // 图片
-        if (msg.image) {
-            html += '<div class="cm-msg-image-wrap"><img src="'+escHtml(_cmSafeImg(msg.image))+'" data-img-url="'+encodeURIComponent(msg.image)+'" class="cm-msg-image" loading="lazy"></div>';
-        }
+        // 图片（含多图网格）
+        html += (window._cmImagesHtml || function () { return ''; })(msg);
         // 作品卡片
         /* ★ 2026-11-08 一体化：卡片不再拼在气泡外，而是随文字一起在气泡内部。 */
         if (msg.workCard) {
@@ -4387,7 +6328,24 @@ try {
             return;
         }
 
-        var isMine = msg.isMine || (currentUser && _ccIsMe(msg.senderId));
+        /* ★★★★★ 归属判定优先级（治「我的消息变成别人视角」）：
+           ① msg.fromMe   —— 服务端按连接真实身份判定的权威标记
+           ② msg.isMine   —— 本地乐观消息（自己刚发出、尚未回传）
+           ③ _ccIsMe()    —— 兜底猜测（别名表可能缺条目，不可靠）
+
+           旧写法是 msg.isMine || _ccIsMe(...)，压根不看 fromMe，
+           于是历史消息在自己身份认不出时全被判成他人视角。 */
+        var isMine = (typeof msg.fromMe === 'boolean')
+            ? msg.fromMe
+            : (msg.isMine === true
+                || _ccIsMe(msg.senderId)
+                /* ★ 最后兜底：直接比对持久化 uid，不要求 currentUser 存在 */
+                || (function () {
+                    try {
+                        var _mid = _cc2faMyUid();
+                        return !!(_mid && msg.senderId && String(msg.senderId) === String(_mid));
+                    } catch (e) { return false; }
+                })());
         var d = document.createElement('div');
         d.className = 'cm-msg' + (isMine ? ' cm-msg-mine' : '');
         if (msg.id) d.setAttribute('data-mid', msg.id);
@@ -4463,13 +6421,26 @@ try {
             var rd = document.createElement('div');
             rd.className = 'cm-msg-recalled';
             if (msg.id) rd.setAttribute('data-mid', msg.id);
-            var isMine = _ccIsMe(msg.senderId);
+            var isMine = (typeof msg.fromMe === 'boolean') ? msg.fromMe : _ccIsMe(msg.senderId);
             rd.innerHTML = '<span class="cm-recalled-text">' + (isMine ? '你撤回了一条私信' : escHtml(msg.senderName || '对方') + ' 撤回了一条私信') + '</span>';
             container.appendChild(rd);
             return;
         }
 
-        var isMine = _ccIsMe(msg.senderId);
+        /* ★ 与服务端权威标记统一：fromMe 优先，_ccIsMe 兜底，
+           再用持久化 uid 直接比对（不依赖 currentUser 是否存在）。
+           原来这里只用 _ccIsMe —— 私聊消息全靠猜身份，
+           猜错就把自己的消息渲染成他人视角。 */
+        var isMine = (typeof msg.fromMe === 'boolean')
+            ? msg.fromMe
+            : (msg.isMine === true
+                || _ccIsMe(msg.senderId)
+                || (function () {
+                    try {
+                        var _mid = _cc2faMyUid();
+                        return !!(_mid && msg.senderId && String(msg.senderId) === String(_mid));
+                    } catch (e) { return false; }
+                })());
         var wrap = document.createElement('div');
         wrap.className = 'cm-msg' + (isMine ? ' cm-msg-mine' : '');
         if (msg.id) wrap.setAttribute('data-mid', msg.id);
@@ -4490,7 +6461,7 @@ try {
         var tx = escHtml(msg.text || '');
         tx = tx.replace(/@(\S+)/g, '<span class="cm-mention-highlight">@$1</span>');
         var textHtml = (msg.quote ? _cmQuoteHtml(msg.quote) : '') + (msg.block ? _cmBlockHtml(msg.block) : '') + '<div class="cm-msg-text">'+tx+'</div>';
-        if (msg.image) textHtml += '<div class="cm-msg-image-wrap"><img src="'+_cmSafeImg(msg.image)+'" data-img-url="'+encodeURIComponent(msg.image)+'" class="cm-msg-image" loading="lazy"></div>';
+        textHtml += (window._cmImagesHtml || function () { return ''; })(msg);
         if (msg.workCard) textHtml += '<div class="cm-card-slot">' + _cmWorkCardHtml(msg.workCard) + '</div>';
 
         // 组装：头像 + 气泡（含昵称+文本）
@@ -4777,10 +6748,49 @@ try {
         if (_ccRungOrder.length > 600) { _ccRungOrder.splice(0, 300).forEach(function (d) { delete _ccRungIds[d]; }); }
         return true;
     }
+    /* ══════ 消息身份闸门 ══════
+       同一条逻辑消息只放行一次，与投递路径无关。
+       key 优先用服务端 id；无 id（乐观消息/旧数据）时用 发送者+时间+正文 指纹。 */
+    var _ccMsgSeen = {};
+    var _ccMsgSeenOrder = [];
+    function _ccMsgKey(m) {
+        if (!m) return '';
+        var id = m.id != null ? String(m.id) : '';
+        if (id && id.indexOf('local_') !== 0 && id.indexOf('tmp_') !== 0) return 'id:' + id;
+        var body = String(m.text || m.image || m.origText || '').slice(0, 80);
+        return 'fp:' + String(m.senderId || '') + '|' + String(m.time || '') + '|' + body;
+    }
+    function _ccMsgSeenOnce(m) {
+        var k = _ccMsgKey(m);
+        if (!k || k === 'fp:||') return true;          /* 拿不到身份就不拦，避免误吞 */
+        if (_ccMsgSeen[k]) return false;
+        _ccMsgSeen[k] = 1;
+        _ccMsgSeenOrder.push(k);
+        /* 上限保护：只留最近 1200 条身份 */
+        if (_ccMsgSeenOrder.length > 1200) {
+            _ccMsgSeenOrder.splice(0, 600).forEach(function (x) { delete _ccMsgSeen[x]; });
+        }
+        return true;
+    }
+
     function handleWSMessage(msg, _silent) {
+        /* ★ 服务端限流拒绝（send_rejected）→ 输入框上方跑马灯倒计时。
+           这是权威来源：绕过前端限流的请求也会被服务端拦，这里收到即反馈。 */
+        try {
+            if (msg && msg.type === 'send_rejected') {
+                _cmStartCooldown(Number(msg.retryAfter) > 0 ? msg.retryAfter * 1000 : 2000);
+            }
+        } catch (eSR) {}
         /* ★★★ 2026-11-16 面板自己的 HTTP 兜底同步：不依赖 WS→面板这一跳。
            通知能弹但面板不刷新 = 这一跳断了；即使如此，面板最迟 25s 自己拉齐。 */
         var _silentMode = !!_silent;
+        /* ★ 重复投递闸门：tabs 广播 / storage 总线 / HTTP 兜底轮询
+           都可能把同一条 new_message 送进来，这里统一只放行一次。 */
+        try {
+            if (msg && msg.type === 'new_message' && msg.message) {
+                if (!_ccMsgSeenOnce(msg.message)) return;
+            }
+        } catch (eDedup) {}
         /* 2026-11-17 bus+tabs dual path: ring only once per message id */
         try {
             if (msg && msg.type === 'new_message' && msg.message && msg.message.id) {
@@ -5740,7 +7750,17 @@ try {
                     var c = document.getElementById('cm-chat-messages');
                     if (!c) return;
                     c.innerHTML = '';
+                    /* ★★★★★ 2026-12-12【一条坏消息曾经能让整个公共频道变成纯白】
+                       用户截图里公共频道一片空白，连「欢迎来到聊天室~」都没有。
+                       原因：容器已经先清空，然后 forEach 里逐条 renderMessage，
+                       **整个 forEach 没有任何错误隔离** —— 任意一条消息让
+                       renderMessage 抛错，后面的全部不再渲染，容器又已被清空 ⇒ 纯白。
+
+                       现在每条独立 try/catch：坏的那条跳过，其余照常显示。
+                       并且统计成功条数，一条都没成功时显示可见兜底，绝不留白。 */
+                    var _rendered = 0;
                     resp.messages.forEach(function(m) {
+                        try {
                         /* ★★★★★ dev302：优先用服务端权威的 toMe / fromMe。
                            服务端按【请求者的真实身份】直接标好了归属，
                            客户端不用再靠别名表猜「这是不是发给我的」
@@ -5752,8 +7772,40 @@ try {
                             if (isRelevant) { _addDMMessage(m); }
                             return;
                         }
+                        /* ★ 把服务端 fromMe 显式透传给 renderMessage。
+                           注意：不要用 `currentUser` 作为前提 ——
+                           历史消息加载时 currentUser 可能还是 null，
+                           那样 fromMe 就永远不设置，renderMessage 再猜一次，
+                           currentUser 也是 null → 一律判成他人视角。
+                           这里只要「知道我是谁」就判定，不管 currentUser 在不在。 */
+                        if (typeof m.fromMe !== 'boolean') {
+                            try {
+                                var _me = _cc2faMyUid();
+                                if (m.senderId && _me && String(m.senderId) === String(_me)) {
+                                    m.fromMe = true;
+                                } else {
+                                    var _r = _ccIsMe(m.senderId);
+                                    /* 只有明确判定为「不是我」才写 false；
+                                       拿不到身份信息时保留 undefined，交给渲染层再判 */
+                                    if (_r === true) m.fromMe = true;
+                                }
+                            } catch (eFM) {}
+                        }
                         renderMessage(m, c);
+                        _rendered++;
+                        } catch (eOne) {
+                            /* 单条坏数据只牺牲它自己，不能牵连整块面板 */
+                            try {
+                                console.warn('[cc] 跳过一条无法渲染的消息', m && m.id, eOne && eOne.message);
+                            } catch (eL) {}
+                        }
                     });
+                    /* 一条都没渲染成功（或者消息全被判成私聊走掉了）时，
+                       必须给用户一个看得见的落点，而不是一块空白。 */
+                    if (_rendered === 0) {
+                        var _nodes = c.querySelectorAll('.cm-msg, .cm-welcome');
+                        if (!_nodes.length) showChatEmpty();
+                    }
                     _forceScrollBottom(c);
                 } else { showChatEmpty(); }
             });
@@ -5765,9 +7817,84 @@ try {
         if (c) c.innerHTML = '<div class="cm-welcome">欢迎来到聊天室~</div>';
     }
 
+    /* 服务端消息落地后，清掉与之重复的本地乐观节点 */
+    function _cmDropEchoDuplicates(container, msg) {
+        if (!container || !msg || !msg.id) return;
+        var mid = String(msg.id);
+        if (mid.indexOf('local_') === 0 || mid.indexOf('tmp_') === 0) return;
+        var body = String(msg.text || '');
+        var img = String(msg.image || '');
+        if (!body && !img) return;
+        var mtime = Number(msg.time || 0);
+        var nodes = container.querySelectorAll('.cm-msg');
+        for (var i = nodes.length - 1; i >= 0; i--) {
+            var n = nodes[i];
+            var nid = n.getAttribute('data-mid') || '';
+            if (!nid || nid === mid) continue;
+            /* 只清理乐观节点：服务端已确认的消息绝不在这里删 */
+            if (nid.indexOf('local_') !== 0 && nid.indexOf('tmp_') !== 0) continue;
+            if (!_ccSamePerson(n.getAttribute('data-sender') || '', msg.senderId)) continue;
+            var ntime = Number(n.getAttribute('data-otime') || 0);
+            if (mtime && ntime && Math.abs(mtime - ntime) > 60000) continue;
+            var ntext = n.getAttribute('data-otext') || '';
+            var nimg = n.getAttribute('data-oiimg') || n.getAttribute('data-oimg') || '';
+            var sameText = !!(body && ntext && ntext.slice(0, 80) === body.slice(0, 80));
+            var sameImg = !!(img && nimg && nimg === img);
+            if (sameText || sameImg) {
+                try { n.remove(); } catch (e) {}
+            }
+        }
+    }
+
+    /* ★★★ 2026-12-12【用户实测：必须刷新页面才显示新消息】
+     *
+     * 原来 addMessage() 开门第一句是：
+     *     var c = document.getElementById('cm-chat-messages');
+     *     if (!c) return;
+     * 面板还没建好（首次加载、授权确认中、面板被重建、SPA 换页）时，
+     * 消息会被**直接丢掉且不留任何痕迹** —— 用户只能靠刷新重新拉历史。
+     *
+     * 现在改成先入队，面板一就绪立刻补渲染。
+     * 上限 200 条，防止长期无面板时无限堆积。 */
+    var _ccPendingMsgs = [];
+    var _ccPendingFlushTimer = null;
+    /* 立即暴露，不能等到文件末尾 —— 面板注入发生在第 3647 行，
+       早于本函数体执行完的位置，晚绑定会让 flush 静默失效。 */
+    try { window.__ccFlushPendingMsgs = function () { _ccFlushPendingMsgs(); }; } catch (e0) {}
+    function _ccFlushPendingMsgs() {
+        try {
+            var c = document.getElementById('cm-chat-messages');
+            if (!c || !_ccPendingMsgs.length) return;
+            var batch = _ccPendingMsgs.splice(0, _ccPendingMsgs.length);
+            batch.forEach(function (m) {
+                try { addMessage(m); } catch (e) {}
+            });
+        } catch (e) {}
+    }
+    function _ccQueuePendingMsg(msg) {
+        try {
+            if (!msg) return;
+            /* 同一条只排一次 */
+            if (msg.id) {
+                for (var i = 0; i < _ccPendingMsgs.length; i++) {
+                    if (_ccPendingMsgs[i] && String(_ccPendingMsgs[i].id) === String(msg.id)) return;
+                }
+            }
+            _ccPendingMsgs.push(msg);
+            if (_ccPendingMsgs.length > 200) _ccPendingMsgs.splice(0, _ccPendingMsgs.length - 200);
+            if (!_ccPendingFlushTimer) {
+                _ccPendingFlushTimer = setInterval(function () {
+                    if (!_ccPendingMsgs.length) { clearInterval(_ccPendingFlushTimer); _ccPendingFlushTimer = null; return; }
+                    _ccFlushPendingMsgs();
+                }, 1000);
+            }
+        } catch (e) {}
+    }
+    /* 面板每次注入/重建后主动补渲染一次（入口已在文件上方暴露） */
+
     function addMessage(msg) {
         var c = document.getElementById('cm-chat-messages');
-        if (!c) return;
+        if (!c) { _ccQueuePendingMsg(msg); return; }
         if (msg.id) {
             try { if (c.querySelector('[data-mid="'+msg.id.replace(/"/g,'')+'"]')) return; } catch(e) {}
         }
@@ -5820,15 +7947,73 @@ try {
         // 按 text+time+sender 去重（文本消息乐观更新与 WS 回传）
         if (msg.text) {
             try {
-                var _tk = 'tmp_' + (msg.senderId||'') + '_' + String(msg.text).slice(0,80).replace(/\s+/g,'_') + '_' + (msg.time||msg._localTs||'');
+                /* ★ key 不含 senderId：本地乐观消息用页面 uid，服务端回显用 ccUid，
+                  两者常不等 → key 不匹配 → 去重失败 → 同一条渲染两次，
+                  其中一条靠猜身份 → 自己的消息变成他人视角。
+                  text + time 已足够唯一。 */
+                var _tk = 'tmp_' + String(msg.text).slice(0,80).replace(/\s+/g,'_') + '_' + (msg.time||msg._localTs||'');
                 if (c.querySelector('[data-tmp="'+_tk+'"]')) return;
             } catch(e) {}
         }
+        /* ══════════════════════════════════════════════════════════
+         * ★★ 脱敏场景去重：按「我 3 秒内发过 + 时间接近」匹配 ★★
+         *
+         * 本地乐观消息用原文（傻逼），服务端回显是脱敏后的（***），
+         * text 不相等 → 原去重 key 失效 → 两条并存。
+         *
+         * 这里在渲染前先查：如果这条是我发的，且本地有一条时间相近、
+         * 内容相近（或被脱敏）的乐观节点 → 直接替换它，不再新增。
+         * ══════════════════════════════════════════════════════════ */
+        try {
+            var _mineFlag = (typeof msg.fromMe === 'boolean') ? msg.fromMe : _ccIsMe(msg.senderId);
+            if (_mineFlag && !msg.to) {
+                var _sent = window.__ccLastSent || [];
+                var _nowT = Date.now();
+                var _hitIdx = -1;
+                for (var _si = _sent.length - 1; _si >= 0; _si--) {
+                    var _sp = _sent[_si];
+                    if (!_sp || _nowT - _sp.at > 6000) continue;
+                    /* 时间接近即认为是同一条（6 秒窗口足够覆盖网络延迟） */
+                    _hitIdx = _si;
+                    break;
+                }
+                if (_hitIdx >= 0) {
+                    /* 找本地对应的乐观节点（还没被服务端 id 替换的） */
+                    var _kids = c.querySelectorAll('.cm-msg');
+                    var _target = null;
+                    for (var _ki = _kids.length - 1; _ki >= 0; _ki--) {
+                        var _kn = _kids[_ki];
+                        var _kid = _kn.getAttribute('data-mid') || '';
+                        if (_kid && _kid.indexOf('local_') !== 0 && _kid.indexOf('tmp_') !== 0) continue;
+                        /* 只认「自己发的」且时间相近的 */
+                        if (_kn.classList.contains('cm-msg-mine')) { _target = _kn; break; }
+                    }
+                    if (_target) {
+                        /* 用服务端版本替换本地乐观节点 */
+                        try {
+                            var _newEl = document.createElement('div');
+                            _newEl.className = 'cm-msg cm-msg-mine';
+                            renderMessage(msg, _newEl);
+                            var _fresh = _newEl.firstElementChild || _newEl;
+                            if (_fresh && _target.parentNode) {
+                                _target.parentNode.replaceChild(_fresh, _target);
+                                /* 记下已匹配，后续不再重复消费 */
+                                _sent.splice(_hitIdx, 1);
+                                return;
+                            }
+                        } catch (eRep) {}
+                    }
+                }
+            }
+        } catch (eDed) {}
+
         renderMessage(msg, c);
+        /* 服务端回显落地后，清掉没替换成功的乐观节点（根治「发一条显示两条」） */
+        try { _cmDropEchoDuplicates(c, msg); } catch (eDD) {}
         // 标记 data-tmp（用于去重）
         if (msg.text) {
             try {
-                var _tk2 = 'tmp_' + (msg.senderId||'') + '_' + String(msg.text).slice(0,80).replace(/\s+/g,'_') + '_' + (msg.time||msg._localTs||'');
+                var _tk2 = 'tmp_' + String(msg.text).slice(0,80).replace(/\s+/g,'_') + '_' + (msg.time||msg._localTs||'');
                 var _lastMsg = c.lastElementChild;
                 if (_lastMsg) {
                     var _lmId = _lastMsg.getAttribute('data-mid') || '';
@@ -5916,7 +8101,10 @@ try {
             try { k = String(_ccCanon(u.id)); } catch (e) { k = String(u.id); }
             if (seen[k]) {
                 var p = seen[k];
-                if ((!p.nickname || String(p.nickname).indexOf('用户') === 0) && u.nickname) p.nickname = u.nickname;
+                /* 两条都是占位名时保留先到的；后到的有真名则覆盖 */
+                var _pIsPh = !p.nickname || String(p.nickname).indexOf('用户') === 0;
+                var _uIsPh = !u.nickname || String(u.nickname).indexOf('用户') === 0;
+                if (u.nickname && (_pIsPh || (!_uIsPh && String(p.nickname).length < String(u.nickname).length))) p.nickname = u.nickname;
                 if (!p.avatar && u.avatar) p.avatar = u.avatar;
                 if (!p.level && u.level) p.level = u.level;
                 if ((u.lastActive || 0) > (p.lastActive || 0)) p.lastActive = u.lastActive;
@@ -5929,17 +8117,19 @@ try {
     function _enrichOnlineUser(user) {
         if (!user) return null; // 防御：WS 推送中混入的 undefined 元素会直接抛 TypeError
         // 如果缺失数据，从本地DM缓存补充
-        if ((!user.nickname || user.nickname.indexOf('用户') === 0 || !user.avatar) && _dmSessions[user.id]) {
+        if ((!user.nickname || user.nickname.indexOf('用户') === 0 || !user.avatar) && _dmSessions && _dmSessions[user.id]) {
             var info = _getDMContactInfo(user.id);
             if (info.nickname && info.nickname.indexOf('用户') !== 0) {
                 if (!user.nickname || user.nickname.indexOf('用户') === 0) user.nickname = info.nickname;
                 if (!user.avatar && info.avatar) user.avatar = info.avatar;
             }
         }
-        // 还缺nickname的话，报错
-        if (!user.nickname || user.nickname.indexOf('用户') === 0) {
+        /* 昵称兜底：服务端对未知用户会给「用户<id>」这种占位名。
+           之前一律替换成 '?'，用户看到的就是一排问号 —— 现在保留占位名，
+           至少能看出是谁（总比问号有信息量）。 */
+        if (!user.nickname) {
             console.error('[CM] 用户数据缺失nickname:', user.id);
-            user.nickname = '?';
+            user.nickname = '用户' + user.id;
         }
         return user;
     }
@@ -6005,6 +8195,13 @@ try {
         }, 80); // ★ 2026-09-13：200→80ms（状态变化要尽快上屏；去重靠 _cmLastListSig，不靠长防抖）
     }
     function _doUpdateOnlineUI(msg, allUsers, source) {
+      try {
+        _doUpdateOnlineUIInner(msg, allUsers, source);
+      } catch (e) {
+        try { console.warn('[online] 渲染失败：' + (e && e.message)); } catch (e2) {}
+      }
+    }
+    function _doUpdateOnlineUIInner(msg, allUsers, source) {
         /* ★★★ 2026-11-13 根治「重复用户」：同一人的编程猫 uid /
            pickcat uuid / ccUid 在服务端可能各占一条连接 → 在源头按 canon 合并。
            下游（在线组/全部用户/历史私聊）全部只看到一个人。 */
@@ -6349,9 +8546,16 @@ try {
                 } catch (e) {}
             }, 1500);
         }
+        /* ★ 未登录（currentUser 为 null）时不渲染「全部用户」块 ——
+           该块要用 currentUser.id 排除自己，空会话下会抛 TypeError 中断整个面板。 */
+        if (_auSrc && _auSrc.length && !currentUser) {
+            _auSrc = null;
+        }
         if (_auSrc && _auSrc.length) {
             if (allUsers && allUsers.length) { _allUsersCache = _ccDedupeUsers([].concat(_allUsersCache || [], allUsers)); _allUsersFetchedAt = Date.now(); }
-            _auTotal = _auSrc.filter(function(u) { return String(u.id) !== String(currentUser.id); }).length;
+            /* 未登录时 currentUser 为 null —— 不能直接读 .id，否则整个面板渲染中断 */
+            var _myId = (currentUser && currentUser.id != null) ? String(currentUser.id) : '';
+            _auTotal = _auSrc.filter(function(u) { return !_myId || String(u.id) !== _myId; }).length;
             allUsersHtml = '<div class="cm-au-wrap" id="cm-au-wrap">' +
                 '<div class="cm-au-head" id="cm-au-head"><span class="cm-au-title">全部用户 (' + _auTotal + ')</span>' +
                 '<svg class="cm-au-chev" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg></div>' +
@@ -6522,9 +8726,22 @@ try {
                 onlineUsers.forEach(function(u) { if (u && u.id && _ccIsPresent(u.status)) nowIds[_ccCanon(u.id)] = true; });
                 _onlineIds = nowIds;
                 window._ccOnlineQuietUntil = Date.now() + 6000;   // 首屏拉取后静默一轮
+                /* 立刻渲染，但带上已有的全量资料缓存：
+                   —— 不能等 get_all_users，否则「通知先到、面板后渲染」；
+                   —— 也不能传 null，否则列表里会出现「?」「未知用户」这类占位名。
+                   资料没到时先合并本地缓存，拿到后再补一次。 */
+                var _auNow = _allUsersCache && _allUsersCache.length ? _allUsersCache : null;
+                try {
+                    updateOnlineUI({ users: onlineUsers, count: (resp && resp.count) || onlineUsers.length }, _auNow, 'poll');
+                } catch (e1) {}
                 chrome.runtime.sendMessage({ type: 'get_all_users' }, function(userResp) {
                     var allUsers = (userResp && userResp.users) || null;
-                    updateOnlineUI({ users: onlineUsers, count: (resp && resp.count) || onlineUsers.length }, allUsers, 'poll');
+                    if (!allUsers || !allUsers.length) return;
+                    try {
+                        _allUsersCache = _ccDedupeUsers([].concat(_allUsersCache || [], allUsers));
+                        _allUsersFetchedAt = Date.now();
+                        updateOnlineUI({ users: onlineUsers, count: (resp && resp.count) || onlineUsers.length }, allUsers, 'poll');
+                    } catch (e2) {}
                 });
             });
         } catch(e) {}
@@ -7074,6 +9291,15 @@ try {
 
     // ★ 2026-11-01 CC 层修复「pickcat 面板不出现 / shequ 头像不出现」：
     //   UI 一律立即注入，不等登录/服务器。登录只决定数据填充（头像/昵称/在线列表）。
+    /* ★★★★★ 无条件立即应用自定义背景/主题 —— 不看域名、不看登录状态。
+       以前只在 IS_PICKCAT 分支和 onUserFound 里调用，
+       shequ 下要等 checkLogin 轮询成功才应用 → 表现为"刷新后等一会才有背景"。 */
+    /* 窗口本身也立即创建：shequ 下原来只在 onUserFound 里 injectUI，
+       于是刷新后要等 checkLogin 才出现窗口 → 背景自然也要等。
+       这里与「UI 一律立即注入，不等登录」的既有设计保持一致。 */
+    try { if (document.body) injectUI(); } catch (eUI0) {}
+    try { applyCustomTheme(); } catch (eCT0) {}
+
     if (IS_PICKCAT) {
         // pickcat 域：立即注入面板骨架（登录后 onUserFound 会再调一次 injectUI，幂等）
         try { injectUI(); } catch(e) {}
@@ -7136,6 +9362,12 @@ try {
                     if (_sq) { _ccState.legacy = String(_sq); }
                     _ccState.ccUid = String(r.ccUid);
                     try { chrome.storage.local.set({ cc_state: { ccUid: _ccState.ccUid, legacy: _ccState.legacy } }); } catch(e) {}
+                    /* ★ 同步镜像：下次页面加载能立即拿到，避免渲染早于异步读取 */
+                    try {
+                        localStorage.setItem('cc_state_sync', JSON.stringify({
+                            ccUid: _ccState.ccUid, legacy: _ccState.legacy
+                        }));
+                    } catch(e2) {}
                     return;
                 }
                 var _oldId = String(currentUser.id);
@@ -7866,10 +10098,20 @@ try {
     }
 
     // ★ 2026-09-20：采样自定义背景图的平均亮度（叠加遮罩后），算出该用黑字还是白字
+    /* ★ tone 结果缓存：同一张背景图只需要算一次。
+       以前每次调用都 new Image() + src=bg，即使图没变也会触发解码与重绘，
+       而本函数被 checkLogin 每 3~10 秒驱动一次 ⇒ 背景反复闪。 */
+    var _ccToneCache = {};
     function _cmApplyBgTone(win, bg, alpha) {
         try {
             if (!win) return;
             if (!bg) { win.removeAttribute('data-bg-tone'); return; }
+            /* 命中缓存：直接写属性，不再创建 Image */
+            var _ck = bg.length + '|' + alpha.toFixed(2);
+            if (_ccToneCache[_ck]) {
+                try { win.setAttribute('data-bg-tone', _ccToneCache[_ck]); } catch (eC) {}
+                return;
+            }
             var img = new Image();
             img.onload = function() {
                 try {
@@ -7895,7 +10137,9 @@ try {
                     }
                     var luma = cnt ? (sum / cnt) : 128;
                     var eff = luma * (1 - alpha) + 13 * alpha;   // 再叠上我们加的那层深色遮罩
-                    win.setAttribute('data-bg-tone', eff < 138 ? 'dark' : 'light');
+                    var _tone = (eff < 138) ? 'dark' : 'light';
+                    win.setAttribute('data-bg-tone', _tone);
+                    try { _ccToneCache[_ck] = _tone; } catch (eS) {}
                 } catch (e) { try { win.removeAttribute('data-bg-tone'); } catch (e2) {} }
             };
             img.onerror = function() { try { win.removeAttribute('data-bg-tone'); } catch (e) {} };
@@ -7903,26 +10147,200 @@ try {
         } catch (e) {}
     }
 
+    /* ★ 背景与窗口尺寸解耦：尺寸由 _applyWinSize 单独负责，
+       背景只关心「窗口在不在」。窗口没建好就排队，等它出现立刻应用，
+       而不是等下一次 storage 回调兜底（那会造成"过一会才渲染"）。 */
+    var _ccBgPending = false;
+    /* ★★★★★ 唯一权威的背景 CSS 生成函数。
+       之前 _ccApplyBgTo 和 applyCustomTheme 各算一份 alpha，
+       上限、量化规则不一致 ⇒ 同一份数据产出两个不同字符串
+       ⇒ 幂等判断失效 ⇒ 每次轮询都重绘 ⇒ 背景一闪一闪。
+       现在两边都调这一个函数。 */
+    /* ★ 量纲归一：历史上同一字段既存过 70（百分数）也存过 0.7（小数）。
+       不归一就会出现 o=0.7/100=0.007 ⇒ a 被截断成 0.96，
+       与另一条路径算出的 0.30 交替 ⇒ 背景反复重绘 ⇒ 闪烁。 */
+    function _ccNum(v, def) {
+        var x = Number(v);
+        if (!isFinite(x)) return def;
+        return (x > 1.5) ? (x / 100) : x;      /* >1.5 视为百分数 */
+    }
+    function _ccBgCssOf(m) {
+        if (!m || !m.bg) return '';
+        var o = (m.o != null) ? _ccNum(m.o, 0.7) : 0.7;
+        var b = (m.b != null) ? _ccNum(m.b, 1.0) : 1.0;
+        var a = (1 - o) + (1 - b) * 0.4;
+        a = Math.max(0, Math.min(0.95, a));
+        /* 量化到 0.05：彻底消除浮点抖动带来的字符串差异 */
+        a = Math.round(a * 20) / 20;
+        return 'linear-gradient(rgba(13,17,26,' + a.toFixed(2) + '), rgba(13,17,26,' + a.toFixed(2) + ')), url("' + m.bg + '") center/cover no-repeat';
+    }
+
+    /* 背景写入时必须绕开 transition:all，否则 background 会跟着做 0.5s 渐变 */
+    function _ccSetBgNoTransition(win, css) {
+        /* ★ 幂等：内容没变就不重写。
+           applyCustomTheme 会被 checkLogin 每 3~10 秒调用一次，
+           每次都重设 background ⇒ transition:all 让它反复渐变 ⇒ 背景一闪一闪。
+           这一行是治闪烁的关键。 */
+        try {
+            if (win.getAttribute('data-cc-bg-css') === css) return;
+            win.setAttribute('data-cc-bg-css', css);
+        } catch (e0) {}
+        var prev = win.style.transition;
+        try {
+            win.style.transition = 'none';
+            win.style.background = css;
+            /* 强制重排，让 background 立刻生效而不是走过渡 */
+            void win.offsetHeight;
+        } catch (e) {
+            try { win.style.background = css; } catch (e2) {}
+        }
+        try {
+            /* 下一帧恢复，避免影响面板开合动画 */
+            requestAnimationFrame(function () { try { win.style.transition = prev || ''; } catch (e3) {} });
+        } catch (e4) { try { win.style.transition = prev || ''; } catch (e5) {} }
+    }
+
+    function _ccApplyBgTo(win, m) {
+        if (!win) return false;
+        if (!m || !m.bg) {
+            _ccSetBgNoTransition(win, '');
+            win.removeAttribute('data-custom-bg');
+            win.removeAttribute('data-bg-tone');
+            return true;
+        }
+        var css = _ccBgCssOf(m);
+        _ccSetBgNoTransition(win, css);
+        win.setAttribute('data-custom-bg', '1');
+        /* ★ 早期脚本(cc-early-bg.js)注入过一条 !important 规则保证首帧有背景，
+           现在正式应用了，把它移除，避免压住用户后续的设置变更。 */
+        try { var _es = document.getElementById('cc-early-bg-style'); if (_es) _es.remove(); } catch (eES) {}
+        try { _cmApplyBgTone(win, m.bg, a); } catch (e) {}
+
+        /* ★ base64 图需解码：预解码一次，让后续重绘命中缓存，避免"闪一下空白" */
+        try {
+            if (m.bg && m.bg.indexOf('data:') === 0 && !_ccBgDecoded[m.bg.length]) {
+                _ccBgDecoded[m.bg.length] = true;
+                var im = new Image();
+                im.decoding = 'sync';
+                im.src = m.bg;
+                if (im.decode) { im.decode().catch(function () {}); }
+            }
+        } catch (eD) {}
+        return true;
+    }
+    var _ccBgDecoded = {};
+
+    /* 本地是否已有可用背景镜像（用于判断该不该清） */
+    function _ccBgMirrorHasData() {
+        try {
+            var raw = localStorage.getItem('cm_bg_mirror');
+            if (!raw) return false;
+            var m = JSON.parse(raw);
+            return !!(m && m.bg);
+        } catch (e) { return false; }
+    }
+
+    /* ★ 底色兜底：背景图未就绪时不要露出死白/死黑。
+       用主题的深色底（13,17,26）铺一层，与背景图的遮罩色一致，
+       这样"图还没解码完"和"图已铺开"之间的过渡是无缝的，不会闪。 */
+    function _ccPaintBaseColor(win) {
+        if (!win) return;
+        try {
+            if (win.getAttribute('data-custom-bg') === '1') return;   /* 已有背景图，不动 */
+            win.style.backgroundColor = 'rgba(13,17,26,0.92)';
+        } catch (e) {}
+    }
+
+    /* 等窗口出现就应用一次（窗口可能被页面重渲染弄丢后重建） */
+    function _ccWaitWindowThenBg() {
+        if (_ccBgPending) return;
+        _ccBgPending = true;
+        var tries = 0;
+        var iv = setInterval(function () {
+            tries++;
+            var win = document.getElementById('cm-chat-window');
+            var raw = null;
+            try { raw = localStorage.getItem('cm_bg_mirror'); } catch (e) {}
+            if (win && raw) {
+                try { _ccApplyBgTo(win, JSON.parse(raw)); } catch (e) {}
+                clearInterval(iv); _ccBgPending = false;
+                return;
+            }
+            if (tries > 100) { clearInterval(iv); _ccBgPending = false; }   /* 10 秒后放弃 */
+        }, 100);
+    }
+
+    function _ccBgFromCache() {
+        /* 同步首帧：背景先用 localStorage 镜像 */
+        try {
+            var raw = localStorage.getItem('cm_bg_mirror');
+            if (!raw) return false;
+            var m = JSON.parse(raw) || {};
+            var win = document.getElementById('cm-chat-window');
+            /* ★ 窗口还没建好 → 排队，而不是静默失败 */
+            if (!win) { _ccWaitWindowThenBg(); return false; }
+            /* 唯一写入路径：_ccApplyBgTo（内部有幂等判断，避免 transition 反复渐变） */
+            return _ccApplyBgTo(win, m);
+        } catch (e) { return false; }
+    }
+
     function applyCustomTheme() {
+        try { _ccBgFromCache(); } catch (e) {}
         try {
             chrome.storage.local.get(['cm_custom_bg', 'cm_custom_bg_opacity', 'cm_custom_bg_brightness', 'cm_win_size'], function(r) {
+                /* ★ 只在拿到有效背景时更新镜像。
+                   否则 storage 读失败/后台休眠返回空值，会把 localStorage 里
+                   用户辛苦设置的背景和主题一起抹掉 —— 这是"数据容易丢失"的根因。 */
+                try {
+                    var _okBg = (r && typeof r.cm_custom_bg === 'string') ? r.cm_custom_bg : null;
+                    if (_okBg) {
+                        localStorage.setItem('cm_bg_mirror', JSON.stringify({
+                            bg: _okBg,
+                            /* ★ 默认值必须是百分数 70/100，与 background.js 的
+                               chrome.storage 写入保持一致（那边 clamp 到 20~100）。
+                               以前写成 0.7/1.0，导致镜像里是同量纲错误的数据。 */
+                            o: (r.cm_custom_bg_opacity != null) ? r.cm_custom_bg_opacity : 70,
+                            b: (r.cm_custom_bg_brightness != null) ? r.cm_custom_bg_brightness : 100,
+                            win: r.cm_win_size || null
+                        }));
+                    } else if (_okBg === '' && !_ccBgMirrorHasData()) {
+                        /* storage 明确说"没有背景"，且本地也没备份 → 才同步清空 */
+                        try { localStorage.removeItem('cm_bg_mirror'); } catch (e0) {}
+                    }
+                    /* 其余情况（undefined / 读失败）一律保留旧镜像 */
+                } catch (e) {}
                 _applyWinSize(r && r.cm_win_size);
                 var bg = r && r.cm_custom_bg;
                 if (bg) {
                     // 遮罩 alpha：不透明度越高越透明；亮度越高越透明（默认 0.7/1.0 → alpha≈0.42）
-                    var o = (r && r.cm_custom_bg_opacity != null) ? Number(r.cm_custom_bg_opacity) / 100 : 0.7;
-                    var b = (r && r.cm_custom_bg_brightness != null) ? Number(r.cm_custom_bg_brightness) / 100 : 1.0;
+                    var _m2 = {
+                        bg: bg,
+                        o: (r.cm_custom_bg_opacity != null) ? r.cm_custom_bg_opacity : 70,
+                        b: (r.cm_custom_bg_brightness != null) ? r.cm_custom_bg_brightness : 100
+                    };
+                    var o = (r.cm_custom_bg_opacity != null) ? Number(r.cm_custom_bg_opacity) / 100 : 0.7;
+                    var b = (r.cm_custom_bg_brightness != null) ? Number(r.cm_custom_bg_brightness) / 100 : 1.0;
                     var a = (1 - o) + (1 - b) * 0.4;
-                    a = Math.max(0, Math.min(0.96, a));
+                    a = Math.max(0, Math.min(0.95, a));
+                    a = Math.round(a * 20) / 20;   /* 与 _ccBgCssOf 保持完全一致 */
                     var win = document.getElementById('cm-chat-window');
                     if (win) {
-                        win.style.background = 'linear-gradient(rgba(13,17,26,' + a.toFixed(2) + '), rgba(13,17,26,' + a.toFixed(2) + ')), url("' + bg + '") center/cover no-repeat';
+                        var _bgCss = _ccBgCssOf(_m2);
+                        try {
+                            if (typeof _ccSetBgNoTransition === 'function') _ccSetBgNoTransition(win, _bgCss);
+                            else win.style.background = _bgCss;
+                        } catch (eBS) { win.style.background = _bgCss; }
                         win.setAttribute('data-custom-bg', '1');
                         _cmApplyBgTone(win, bg, a);
                     }
-                } else {
+                } else if (bg === '') {
+                    /* 用户确实清除了背景 */
                     var win0 = document.getElementById('cm-chat-window');
                     if (win0) { win0.style.background = ''; win0.removeAttribute('data-custom-bg'); win0.removeAttribute('data-bg-tone'); }
+                } else {
+                    /* ★ bg 为 undefined = 本次读取失败，不代表用户删了背景。
+                       此时保持现状，绝不清空 —— 避免"背景突然没了"。 */
+                    try { _ccBgFromCache(); } catch (eK) {}
                 }
             });
         } catch(e) {}

@@ -2634,3 +2634,37 @@
     #cm-msg-ctx { animation: cm-fade-fast .01s both; }
     @keyframes cm-fade-fast { from { opacity: 0; } to { opacity: 1; } }
 }
+
+/* ══════ 多图网格（2026-12-06）══════
+   一条消息多张图：2 列网格，最多 9 张。
+   统一圆角与间距，缩略图不拉伸（object-fit:cover）。 */
+.cm-msg-imggrid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4px;
+    margin-top: 6px;
+    max-width: 240px;
+}
+.cm-msg-imggrid[data-n="3"], .cm-msg-imggrid[data-n="5"], .cm-msg-imggrid[data-n="7"], .cm-msg-imggrid[data-n="9"] {
+    grid-template-columns: repeat(3, 1fr);
+}
+.cm-msg-imgcell {
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+    border-radius: 8px;
+    background: rgba(0,0,0,.04);
+}
+.cm-msg-imgcell .cm-msg-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    cursor: zoom-in;
+}
+/* 待发送预览条里的图片可点查看 */
+.cm-pending-cell img { cursor: pointer; }
+
+/* 减少动态：跑马灯退化为静态 */
+@media (prefers-reduced-motion: reduce) {
+    #cm-cooldown-bar span { animation: none !important; }
+}

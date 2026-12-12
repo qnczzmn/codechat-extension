@@ -743,54 +743,6 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
         return '<span class="cm-badge-icon" title="'+escHtml(_badgeNames[l]||'')+'" style="'+_badgeStyle+'background-image:url(\''+_cmSafeImg(_badgeBase+img)+'\');"></span>';
     }
 
-    // ===== 自定义主题应用（背景图 + 窗口大小，来自设置页 storage）=====
-    // ★ 2026-09-12：自定义强调色已删除（统一用预设主题颜色），不再覆盖 --theme-accent。
-    function _applyWinSizeK4(raw) {
-        var win = document.getElementById('cm-chat-window');
-        if (!win) return;
-        var s = raw || {};
-        var w = Number(s.w) || 360, h = Number(s.h) || 480;
-        var maxW = Math.max(280, window.innerWidth - 48);
-        var maxH = Math.max(320, window.innerHeight - 130);
-        w = Math.max(280, Math.min(Math.min(720, maxW), w));
-        h = Math.max(320, Math.min(Math.min(900, maxH), h));
-        try {
-            win.style.setProperty('width', w + 'px', 'important');
-            win.style.setProperty('height', h + 'px', 'important');
-        } catch(e) { win.style.width = w + 'px'; win.style.height = h + 'px'; }
-    }
-    function applyCustomThemeK4() {
-        try {
-            chrome.storage.local.get(['cm_custom_bg', 'cm_custom_bg_opacity', 'cm_custom_bg_brightness', 'cm_win_size'], function(r) {
-                _applyWinSizeK4(r && r.cm_win_size);
-                var bg = r && r.cm_custom_bg;
-                if (bg) {
-                    var o = (r && r.cm_custom_bg_opacity != null) ? Number(r.cm_custom_bg_opacity) / 100 : 0.7;
-                    var b = (r && r.cm_custom_bg_brightness != null) ? Number(r.cm_custom_bg_brightness) / 100 : 1.0;
-                    var a = (1 - o) + (1 - b) * 0.4;
-                    a = Math.max(0, Math.min(0.96, a));
-                    var win = document.getElementById('cm-chat-window');
-                    if (win) {
-                        win.style.background = 'linear-gradient(rgba(13,17,26,' + a.toFixed(2) + '), rgba(13,17,26,' + a.toFixed(2) + ')), url("' + bg + '") center/cover no-repeat';
-                        win.setAttribute('data-custom-bg', '1');
-                    }
-                } else {
-                    var win0 = document.getElementById('cm-chat-window');
-                    if (win0) { win0.style.background = ''; win0.removeAttribute('data-custom-bg'); }
-                }
-            });
-        } catch(e) {}
-    }
-
-    // 设置页改动窗口大小时实时生效
-    try {
-        chrome.storage.onChanged.addListener(function(changes, area) {
-            if (area !== 'local') return;
-            if (changes.cm_win_size) _applyWinSizeK4(changes.cm_win_size.newValue);
-            if (changes.cm_custom_bg || changes.cm_custom_bg_opacity || changes.cm_custom_bg_brightness) applyCustomThemeK4();
-        });
-    } catch(e) {}
-
     // ★ 2026-09-13：面板打开 / 页面可见时每 5 秒主动校准一次在线列表（显示端自校准，最迟 5 秒内一致）
     setInterval(function() {
         try {
@@ -853,7 +805,10 @@ _k4CheckPunishment();
                 } else {
                 }
                 setTimeout(injectUI, 500);
-                applyCustomThemeK4();
+                /* ★ 2026-12-11：原来这里调 applyCustomThemeK4（旧一套），
+                   与 _k4ApplyCustomTheme（新一套）规则不同、却写同一元素
+                   ⇒ K4 端背景不渲染 / 闪烁。旧一套已删除，统一走新一套。 */
+                try { _k4ApplyCustomTheme(); } catch(eBg) {}
                 // ★ 2026-09-12：API 判定不可靠（无 cookie 会 422），稍后用平台面板校正作者身份与按钮可见性
                 setTimeout(function(){ try { _refreshAuthorState(); } catch(e) {} }, 1200);
                 setTimeout(function(){ try { _refreshAuthorState(); } catch(e) {} }, 4000);
@@ -863,6 +818,13 @@ _k4CheckPunishment();
         });
     }
 
+    /**
+     * 把面板摆到按钮旁边，自动避让视口边缘。
+     *
+     * @param {HTMLElement} panel 面板
+     * @param {number} bx 按钮左上角 x
+     * @param {number} by 按钮左上角 y
+     */
     // ===== UI =====
     function injectUI() {
         try {
@@ -870,6 +832,30 @@ _k4CheckPunishment();
         var t = document.createElement('div'); t.id = 'cm-chat-toggle';
         t.innerHTML = '<span id="cm-online-count" style="display:none">0</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>'; t.title = '协作聊天';
         t.onclick = toggleChat; document.body.appendChild(t);
+
+        /* ★ 2026-12-11：改用共享面板实现 window.CCPanel（cc-panel-shared.js）。
+           原来 K4 自己有一套 _ccK4PlacePanel：默认放按钮左侧、底部对齐、
+           gap=10 —— 和 content.js 的「左对齐 / 按钮上方 / gap=16」完全不同，
+           所以同一操作在两端的表现永远对不上。
+           现在定位、拖动、尺寸、背景全部走同一个函数，不再各写一份。 */
+        try {
+            var P = window.CCPanel;
+            if (P) {
+                P.applyPos(t, P.readPos());
+                P.makeDraggable(t, function () {
+                    /* 拖动中：面板开着就实时跟随 */
+                    var _w = document.getElementById('cm-chat-window');
+                    if (_w && P.isOpen(_w)) P.placeNearToggle(_w, t);
+                }, function () {
+                    var _w2 = document.getElementById('cm-chat-window');
+                    if (_w2 && P.isOpen(_w2)) P.placeNearToggle(_w2, t);
+                });
+            } else if (window.__ccK4Layout) {
+                /* 兜底：共享模块没加载时仍可用 */
+                window.__ccK4Layout.applyPos(t);
+                window.__ccK4Layout.makeDraggable(t);
+            }
+        } catch (eDrag) {}
 
         // 协作须知横幅（独立页面顶部）
         var _noticeBar = document.createElement('div');
@@ -889,6 +875,13 @@ _k4CheckPunishment();
 
         try { window._ccK4ProjectId = _projectId; } catch(e) {}
         _chatContainer = document.createElement('div'); _chatContainer.id = 'cm-chat-window'; _chatContainer.className = 'k4-chat';
+        /* 尺寸可调：右下角握把 + 持久化 */
+        try {
+            if (window.__ccK4Layout) {
+                _chatContainer.style.position = 'fixed';
+                window.__ccK4Layout.applySize(_chatContainer);
+            }
+        } catch (eSz) {}
         _chatContainer.innerHTML =
             '<div id="cm-chat-header"><span id="k4-title">CodeChat <span style="font-size:9.6px;opacity:0.4;">'+_projectId+'</span></span>' +
             '<span id="k4-log-entry" title="协作操作日志" style="cursor:pointer;padding:0 6px;margin-left:2px;flex-shrink:0;opacity:0.4;color:#cfd2dc;display:inline-flex;align-items:center;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg></span><div id="cm-chat-header-actions"><span id="k4-notice-entry" title="协作须知" style="cursor:pointer;padding:0 6px;opacity:0.4;display:none;color:#cfd2dc;vertical-align:middle;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg></span><span id="k4-settings" title="发起者设置" style="cursor:pointer;padding:0 6px;opacity:0.4;display:none;color:#cfd2dc;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33h.08A1.65 1.65 0 0 0 9 4.6V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v1.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></span><span id="k4-clear-chat" title="清空聊天" style="cursor:pointer;padding:0 6px;opacity:0.4;display:none;color:#cfd2dc;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></span><span id="k4-reports-btn" title="我的举报" style="cursor:pointer;padding:0 6px;opacity:0.4;display:none;font-size:12px;color:#cfd2dc;vertical-align:middle;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><span id="cm-notif-bell" title="消息中心" style="display:none;position:relative;cursor:pointer;margin-right:10px;vertical-align:middle;line-height:1;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:#cfd2dc;vertical-align:middle;"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg><span id="cm-notif-badge" style="display:none;position:absolute;top:-7px;right:-9px;min-width:15px;height:15px;border-radius:8px;background:#e74c3c;color:#fff;font-size:8.8px;line-height:15px;text-align:center;padding:0 3px;box-sizing:border-box;font-weight:700;">0</span></span><span id="cm-chat-close" title="关闭">✕</span></div></div>' +
@@ -979,6 +972,10 @@ _k4CheckPunishment();
                 '<div id="k4-settings-modal-body" style="flex:1;overflow-y:auto;padding:14px;font-size:13.6px;color:#444;"></div>' +
             '</div>';
         _chatContainer.style.display = 'none'; document.body.appendChild(_chatContainer);
+        /* 面板已进 DOM，此时才能挂握把（需要计算尺寸） */
+        try {
+            if (window.__ccK4Layout) window.__ccK4Layout.makeResizable(_chatContainer);
+        } catch (eRes) {}
         // 消息中心面板（挂在 body，避免被聊天窗口 overflow 裁剪）
         if (!document.getElementById('cm-notif-panel')) {
             var _np = document.createElement('div');
@@ -1407,6 +1404,15 @@ _k4CheckPunishment();
             // 灵动岛展开动画：从按钮中心缩放展开
             var toggle = document.getElementById('cm-chat-toggle');
             if (toggle) {
+                /* ★ 2026-12-11：打开前必须先摆到按钮旁边。
+                   原来这里只算了动画 origin，**从来没有设置 left/top**
+                   ⇒ 面板永远停在 CSS 默认位置，与按钮在哪毫无关系。
+                   这就是「拖动聊天按钮，窗口不会移动」的另一半原因。
+                   定位统一走 cc-panel-shared.js，与 shequ 同一套算法。 */
+                try {
+                    if (window.CCPanel) window.CCPanel.placeNearToggle(_chatContainer, toggle);
+                } catch (ePlace) {}
+
                 var btnRect = toggle.getBoundingClientRect();
                 var panelRect = _chatContainer.getBoundingClientRect();
                 var ox = (btnRect.left + btnRect.width / 2) - panelRect.left;
@@ -2036,8 +2042,43 @@ _k4CheckPunishment();
                 else { var _myIds = _k4MyIds(); for (var _mk in _myIds) { if (_extensionUserIds[_mk] || _extensionUserIds[_k4Canon(_mk)]) { _extKnown = true; break; } } }
             } catch (e) {}
             var noExtTag = (!me && !_extKnown) ? '<span style="position:absolute;bottom:-8px;left:-4px;font-size:8px;background:#e74c3c;color:#fff;padding:1px 3px;border-radius:3px;line-height:1;white-space:nowrap;">无扩展</span>' : '';
-            // 在线状态指示器
+            /* ══════════════════════════════════════════════════════
+             * ★ 在线状态：cid 可能是编程猫 uid，而 _onlineStatus 的键
+             *   可能是 ccUid（服务端 online 列表用 ccUid）。
+             *   这里依次尝试所有可能的键，避免「社区显示在线、K4 不显示」。
+             * ══════════════════════════════════════════════════════ */
             var os = _onlineStatus[cid];
+            if (!os) {
+                /* ① 归一后的 ccUid */
+                try {
+                    var _canonCid = _k4Canon(cid);
+                    if (_canonCid && _canonCid !== cid) os = _onlineStatus[_canonCid];
+                } catch (e1) {}
+            }
+            if (!os) {
+                /* ② 别名表反查：找哪个键的别名等于 cid */
+                try {
+                    var _myIds2 = _k4MyIds();
+                    for (var _ok in _onlineStatus) {
+                        if (!Object.prototype.hasOwnProperty.call(_onlineStatus, _ok)) continue;
+                        if (_ok === cid) { os = _onlineStatus[_ok]; break; }
+                        try {
+                            if (_k4Canon(_ok) === String(cid)) { os = _onlineStatus[_ok]; break; }
+                        } catch (e2) {}
+                    }
+                } catch (e3) {}
+            }
+            if (!os) {
+                /* ③ 遍历别名表：_k4Alias[legacy] = ccUid */
+                try {
+                    for (var _ak in _k4Alias) {
+                        if (!Object.prototype.hasOwnProperty.call(_k4Alias, _ak)) continue;
+                        var _av2 = String(_k4Alias[_ak] || '');
+                        if (_ak === cid && _onlineStatus[_av2]) { os = _onlineStatus[_av2]; break; }
+                        if (_av2 === String(cid) && _onlineStatus[_ak]) { os = _onlineStatus[_ak]; break; }
+                    }
+                } catch (e4) {}
+            }
             var statusHtml = '';
             if (os) {
                 if (os.online) {
@@ -3264,90 +3305,45 @@ _k4CheckPunishment();
         } catch(e) {}
     }
 
-    // ===== ★ 2026-09-19：自定义插件背景（K4 侧也要，之前只有社区/官网侧有）=====
-    // 面板尺寸也要跟社区侧一致（设置里改过窗口大小的话）
+    // ===== 自定义背景 / 窗口尺寸 =====
+    // ★ 2026-12-11：整块搬到 cc-panel-shared.js（window.CCPanel）。
+    //   原来 K4 自己有一份 _k4ApplyWinSize + _k4ApplyCustomTheme + _k4ApplyBgTone，
+    //   和 content.js 各自监听 storage、规则还不同（560 vs 720 的 clamp），
+    //   两边轮流写同一个元素 ⇒ 自定义背景在 K4 上不渲染 / 闪烁。
+    //   现在只保留这一层薄封装，实现只有一处。
+    function _k4GetPanel() { return document.getElementById('cm-chat-window'); }
+
     function _k4ApplyWinSize(sz) {
+        var P = window.CCPanel;
+        if (P) { P.applySize(_k4GetPanel(), sz); return; }
         try {
             if (!sz || !sz.w || !sz.h) return;
-            var win = document.getElementById('cm-chat-window');
+            var win = _k4GetPanel();
             if (!win) return;
             var maxH = (window.innerHeight || 800) - 20;
-            var w = Math.max(300, Math.min(560, Number(sz.w) || 360));
+            var maxW = Math.max(280, (window.innerWidth || 1200) - 48);
+            var w = Math.max(280, Math.min(Math.min(720, maxW), Number(sz.w) || 360));
             var h = Math.max(320, Math.min(Math.min(900, maxH), Number(sz.h) || 480));
             win.style.setProperty('width', w + 'px', 'important');
             win.style.setProperty('height', h + 'px', 'important');
         } catch(e) {}
     }
-    // ★ 2026-09-20：K4 侧同样按背景明暗切黑/白字
-    function _k4ApplyBgTone(win, bg, alpha) {
-        try {
-            if (!win) return;
-            if (!bg) { win.removeAttribute('data-bg-tone'); return; }
-            var img = new Image();
-            img.onload = function() {
-                try {
-                    var n = 24;
-                    var cv = document.createElement('canvas');
-                    cv.width = n; cv.height = n;
-                    var ctx = cv.getContext('2d');
-                    // ★ 2026-09-23：采样改成「中间区域为主」——文字都压在面板中间，
-                    // 用整图平均会被四周的深色边缘拉暗，把浅色背景误判成 dark（然后白字发白看不见）。
-                    var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
-                    if (iw > 2 && ih > 2) {
-                        ctx.drawImage(img, iw * 0.25, ih * 0.25, iw * 0.5, ih * 0.5, 0, 0, n, n);
-                    } else {
-                        ctx.drawImage(img, 0, 0, n, n);
-                    }
-                    var d = ctx.getImageData(0, 0, n, n).data;
-                    var sum = 0, cnt = 0;
-                    for (var i = 0; i < d.length; i += 4) {
-                        var a4 = d[i + 3] / 255;
-                        if (a4 < 0.05) continue;
-                        sum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) * a4;
-                        cnt++;
-                    }
-                    var luma = cnt ? (sum / cnt) : 128;
-                    var eff = luma * (1 - alpha) + 13 * alpha;
-                    win.setAttribute('data-bg-tone', eff < 138 ? 'dark' : 'light');
-                } catch (e) { try { win.removeAttribute('data-bg-tone'); } catch (e2) {} }
-            };
-            img.onerror = function() { try { win.removeAttribute('data-bg-tone'); } catch (e) {} };
-            img.src = bg;
-        } catch (e) {}
-    }
 
     function _k4ApplyCustomTheme() {
-        try {
-            chrome.storage.local.get(['cm_custom_bg', 'cm_custom_bg_opacity', 'cm_custom_bg_brightness', 'cm_win_size'], function(r) {
-                _k4ApplyWinSize(r && r.cm_win_size);
-                var win = document.getElementById('cm-chat-window');
-                if (!win) return;
-                var bg = r && r.cm_custom_bg;
-                if (bg) {
-                    var o = (r && r.cm_custom_bg_opacity != null) ? Number(r.cm_custom_bg_opacity) / 100 : 0.7;
-                    var b = (r && r.cm_custom_bg_brightness != null) ? Number(r.cm_custom_bg_brightness) / 100 : 1.0;
-                    var a = (1 - o) + (1 - b) * 0.4;
-                    a = Math.max(0, Math.min(0.96, a));
-                    win.style.background = 'linear-gradient(rgba(13,17,26,' + a.toFixed(2) + '), rgba(13,17,26,' + a.toFixed(2) + ')), url("' + bg + '") center/cover no-repeat';
-                    win.setAttribute('data-custom-bg', '1');
-                    _k4ApplyBgTone(win, bg, a);
-                } else {
-                    win.style.background = '';
-                    win.removeAttribute('data-custom-bg');
-                    win.removeAttribute('data-bg-tone');
-                }
-            });
-        } catch(e) {}
+        var P = window.CCPanel;
+        if (!P) return;
+        var win = _k4GetPanel();
+        if (!win) return;
+        P.applyThemeFromStorage(win);
     }
+
     function _k4InitCustomBg() {
-        _k4ApplyCustomTheme();
-        try {
-            chrome.storage.onChanged.addListener(function(changes, area) {
-                if (area !== 'local') return;
-                if (changes.cm_custom_bg || changes.cm_custom_bg_opacity || changes.cm_custom_bg_brightness) _k4ApplyCustomTheme();
-                if (changes.cm_win_size) _k4ApplyWinSize(changes.cm_win_size.newValue);
-            });
-        } catch(e) {}
+        var P = window.CCPanel;
+        if (!P) return;
+        /* 面板可能还没建好：watchTheme 的回调每次重新取，建好后立刻生效 */
+        P.watchTheme(_k4GetPanel);
+        var win = _k4GetPanel();
+        if (win) P.applyThemeFromStorage(win);
     }
 
     function _k4OpenSearch() {

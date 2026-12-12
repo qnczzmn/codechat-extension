@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "2.7.2",
+  "version": "2.7.2.1",
+  "version_name": "2.7.2.1-beta",
   "description": "__MSG_extDesc__",
   "default_locale": "zh_CN",
   "permissions": [
@@ -37,6 +38,7 @@
         "https://kn.codemao.cn/*"
       ],
       "js": [
+        "cc-integrity-probe.js",
         "config.js",
         "cc-main-bridge.js",
         "cc-artboard-grid.js"
@@ -50,6 +52,7 @@
         "https://shequ.codemao.cn/*"
       ],
       "js": [
+        "cc-integrity-probe.js",
         "config.js",
         "cc-diag-bridge.js"
       ],
@@ -68,11 +71,16 @@
       ],
       "js": [
         "config.js",
+        "cc-panel-shared.js",
         "collab-shared.js",
         "myblocks-shared.js",
         "bcmp-parse.js",
+        "twofa-bundle.js",
+        "twofa-captcha-bundle.js",
+        "twofa-setup-ui.js",
         "content.js",
-        "cc-tips.js"
+        "cc-tips.js",
+        "conflict-overlay.js"
       ],
       "css": [
         "chat.css",
@@ -87,11 +95,14 @@
       ],
       "js": [
         "config.js",
+        "cc-panel-shared.js",
         "collab-shared.js",
         "myblocks-shared.js",
         "bcmp-render.js",
         "k4-coach.js",
-        "kitten4-collab.js"
+        "k4-layout.js",
+        "kitten4-collab.js",
+        "conflict-overlay.js"
       ],
       "css": [
         "chat.css",
@@ -108,6 +119,16 @@
         "codechat-site.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://codechat.codemao.64mowan.top/*"
+      ],
+      "js": [
+        "cc-integrity-probe.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
     }
   ],
   "options_ui": {
@@ -140,6 +161,18 @@
       "matches": [
         "https://kitten4.codemao.cn/*",
         "https://kn.codemao.cn/*"
+      ]
+    },
+    {
+      "resources": [
+        "welcome/index.html",
+        "welcome/*.css",
+        "welcome/*.js",
+        "welcome/*.png",
+        "welcome/*.ico"
+      ],
+      "matches": [
+        "<all_urls>"
       ]
     }
   ],

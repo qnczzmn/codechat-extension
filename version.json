@@ -1,3 +1,6 @@
 {
-  "version": "2.7.2"
+  "version": "2.7.2.1",
+  "version_name": "2.7.2.1-beta",
+  "channel": "beta",
+  "important": false
 }

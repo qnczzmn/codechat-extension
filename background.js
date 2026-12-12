@@ -32,6 +32,95 @@ const WS_URL = CC_WS + '/codemao-ws';
 const EXT_VERSION = (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '2.7.1';
 const VERSION_URL = CC_SERVER + '/version.json';
 
+/* ══════════════════════════════════════════════════════════════
+ * ★ 设备指纹（2026-12-10）
+ *
+ * 为什么 background.js 需要自己的指纹：
+ *   content.js 里的 fetch 被 twofa-bundle 的注入器包过 → 自动带 X-CC-Fp。
+ *   但 background.js 是 MV3 Service Worker，**不在那个页面上下文里**，
+ *   注入器管不到它的 fetch → 请求不带指纹
+ *   → 服务端 registerDevice(uid, fp) 拿不到 fp
+ *   → 设备永远登记不上 → needTwofa 每次都判 new_device
+ *   → 用户「刷新页面就要 2FA」。
+ *
+ * 指纹来源（与内容脚本的两处指纹保持一致）：
+ *   UA + 语言 + 平台 + CPU 核数 + 屏幕分辨率 + 色深 + 时区
+ *   —— 这些在「同一台机器同一浏览器」下是稳定的。
+ *
+ * 持久化：存 chrome.storage.local 的 cc_device_fp，
+ *   避免每次 SW 冷启动都重算（重算结果其实一样，但缓存更省）。
+ * ══════════════════════════════════════════════════════════════ */
+let _ccDeviceFp = '';
+let _ccDeviceFpReady = false;
+
+function _ccComputeDeviceFingerprint() {
+    try {
+        const parts = [];
+        const nav = (typeof navigator !== 'undefined') ? navigator : null;
+        if (nav) {
+            parts.push(String(nav.userAgent || ''));
+            parts.push(String(nav.language || ''));
+            parts.push(String(nav.languages ? nav.languages.join(',') : ''));
+            parts.push(String(nav.platform || ''));
+            parts.push(String(nav.hardwareConcurrency || ''));
+        }
+        const scr = (typeof screen !== 'undefined') ? screen : null;
+        if (scr) {
+            parts.push(String(scr.width || '') + 'x' + String(scr.height || ''));
+            parts.push(String(scr.colorDepth || ''));
+        }
+        parts.push(String(new Date().getTimezoneOffset()));
+        if (!parts.length) parts = ['sw-env'];
+
+        /* Service Worker 里没有 crypto.subtle 的同步 sha256，
+           ���用简单确定性哈希（FNV-1a 64bit，输出 16 位十六进制）。
+           稳定性要求 > 抗碰撞要求：同一台机必须每次一样。 */
+        const s = parts.join('|');
+        let h1 = 0x811c9dc5, h2 = 0x01000193;
+        for (let i = 0; i < s.length; i++) {
+            const c = s.charCodeAt(i);
+            h1 = (h1 ^ c) >>> 0; h1 = Math.imul(h1, 0x01000193) >>> 0;
+            h2 = (h2 + c * (i + 1)) >>> 0; h2 = Math.imul(h2 ^ h2, 0x85ebca6b) >>> 0;
+        }
+        const hex = (n) => ('00000000' + (n >>> 0).toString(16)).slice(-8);
+        return (hex(h1) + hex(h2)).slice(0, 16);
+    } catch (e) {
+        return '';
+    }
+}
+
+/**
+ * 取设备指纹（同步返回）。
+ * MV3 SW 没有 window.screen 的完整信息，但 navigator 有 UA/平台/语言 ——
+ * 这些已经足够稳定。
+ */
+function _ccGetDeviceFingerprint() {
+    if (_ccDeviceFp) return _ccDeviceFp;
+    /* 同步读缓存（chrome.storage.local.get 是异步的，所以用同步的 fallback） */
+    try {
+        const r = chrome.storage.local.get('cc_device_fp');
+        if (r && r.cc_device_fp) {
+            _ccDeviceFp = String(r.cc_device_fp);
+            _ccDeviceFpReady = true;
+            return _ccDeviceFp;
+        }
+    } catch (e) {}
+    const fp = _ccComputeDeviceFingerprint();
+    if (fp) {
+        _ccDeviceFp = fp;
+        _ccDeviceFpReady = true;
+        try { chrome.storage.local.set({ cc_device_fp: fp }); } catch (e2) {}
+    }
+    return _ccDeviceFp;
+}
+
+/* 预热：异步读一次 storage，命中就直接用 */
+try {
+    chrome.storage.local.get(['cc_device_fp'], function (r) {
+        if (r && r.cc_device_fp) { _ccDeviceFp = String(r.cc_device_fp); _ccDeviceFpReady = true; }
+    });
+} catch (e3) {}
+
 let _sendQueue = [];
 let _k4Projects = []; // 已订阅的 Kitten4 项目列表（用于断开后重连）
 // ★ 2026-09-20：标签页 → 作品 映射。用来实现「关掉某作品的 K4 页面 = 离开协作」。
@@ -788,6 +877,64 @@ function _updateStatusByFocus(trigger) {
 setInterval(function () { try { _updateStatusByFocus('i25'); } catch (e) {} }, 25000);
 
 // ===== WebSocket =====
+
+/* ★★★★★ 2026-12-12【身份登记补发器 —— 治「必须刷新页面才显示新消息」】
+   服务端只给「已登记身份」的连接投递消息（user_online 里带 userId）。
+   而 currentUser 是从 chrome.storage.session 异步恢复的，与建连/onopen 有竞态：
+   onopen 先跑时 currentUser 还是 null，那次身份登记就被永久丢掉了 ——
+   连接活着、心跳也通，但服务端始终不知道这条连接属于谁。
+
+   _ensureOnlineSent() 的契约：
+     · 身份已就绪 → 立刻发一次完整的 user_online（不等 25s 的周期重申）
+     · 身份未就绪 → 置 _onlinePending 挂起，等 restoreUserFromStorage 完成后补发
+   幂等：短时间内重复调用只发一次。 */
+var _onlinePending = false;
+var _onlineSentAt = 0;
+function _ensureOnlineSent(trigger) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) { _onlinePending = true; return false; }
+    if (!currentUser) { _onlinePending = true; _slog('online-pending', 'no currentUser [' + (trigger || '-') + ']'); return false; }
+    _onlinePending = false;
+    /* _lastStatusSent 的去重会让 onopen 的补发被吃掉，
+       这里直接清掉，确保重连后一定重发一次身份登记 */
+    _lastStatusSent = null;
+    try { _updateStatusByFocus(trigger || 'ensure'); } catch (e) {}
+    /* ★ 兜底：_updateStatusByFocus 内部还要过一遍 ws/currentUser 与去重判断，
+       任何一环把它挡掉，身份就还是没登记。这里再用 _send 直发一次 user_online，
+       确保服务端一定拿到 userId（重复登记服务端会去重，代价可忽略）。 */
+    try {
+        var _pl = {
+            type: 'user_online',
+            userId: currentUser.id,
+            nickname: currentUser.nickname || '',
+            avatar: currentUser.avatar || '',
+            status: 'online',
+            projectId: '',
+            dbg: trigger || 'ensure',
+            v: (typeof _CC_BUILD !== 'undefined' ? _CC_BUILD : '')
+        };
+        if (!_ccSqLoggedOut && currentUser.__via !== 'pickcat' && _ccSqFresh()) _pl.sqAlive = true;
+        if (_ccPcKnown === true) _pl.pcAlive = true;
+        else if (_ccPcKnown === false) _pl.pcAlive = false;
+        if (_ccPAssert) _pl.pcAssertion = _ccPAssert;
+        _send(_pl);
+    } catch (eSend) {}
+    _onlineSentAt = Date.now();
+    _slog('online-sent', 'user=' + currentUser.id + ' [' + (trigger || '-') + ']');
+    return true;
+}
+/* restoreUserFromStorage 完成后由调用方调用：把挂起的身份登记补上并建连 */
+function _kickOnlineAfterRestore(trigger) {
+    try {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+            /* 连上以后 onopen 会自己调 _ensureOnlineSent，不用这里抢跑 */
+            connectWS();
+            if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        }
+        _ensureOnlineSent(trigger || 'restore');
+        try { _lastSyncAt = Date.now(); _send({ type: 'sync_online' }); } catch (e) {}
+    } catch (e) {}
+}
+
 function connectWS() {
     // 关键修复：ws 已 OPEN 或 CONNECTING 时直接 return，绝不 close+重建！
     // 之前任何调用者（onConnect/set_status/alarm）在 ws OPEN 时都会触发 close+重连，
@@ -808,7 +955,23 @@ function connectWS() {
         _lastServerMsgTime = Date.now();
         _broadcastWsStatus('connected');
         _slog('wsopen', 'user=' + (currentUser ? currentUser.id : '-'));
-        if (currentUser) { _lastStatusSent = null; _updateStatusByFocus('wsOpen'); }
+        /* ★★★★★ 2026-12-12【根治「必须刷新页面才显示新消息」】
+           服务端日志的铁证：
+             [CM_WS] ping 超时 terminate: 127.0.0.1 (code=1006)   ← 反复重连
+             [CM_WS] heartbeat 到达但 currentUserId 为空（客户端未完成 user_online）
+
+           连接是活的、心跳也到了，但**从未登记身份**，
+           服务端不知道怎么把消息投给它 ⇒ 一条新消息都推不过来。
+
+           根因：currentUser 由 restoreUserFromStorage 从 chrome.storage.session
+           异步恢复，与建连存在竞态。onopen 先跑时 currentUser 还是 null，
+           而这里原来只有 `if (currentUser) {...}` —— 为 null 就什么都不做，
+           之后再没有人补发 user_online。这条连接就永久停在「未认证」。
+
+           修法：无论 currentUser 在不在，都走 _ensureOnlineSent()。
+           它会在身份就绪后立刻补发；未就绪则挂起，等 restoreUserFromStorage
+           完成后由 _kickOnlineAfterRestore() 触发。 */
+        _ensureOnlineSent('wsOpen');
         _flushQueue();
         // ★ 2026-09-12：重连后立即要一份最新在线列表，各端面板马上校准（治“两边显示不一致/延迟”）
         if (currentUser) { try { _lastSyncAt = Date.now(); _send({ type: 'sync_online' }); _slog('send', 'sync_online (wsOpen)'); } catch(e) {} }
@@ -940,6 +1103,11 @@ function connectWS() {
                     _lastLogOnlineSig = _oluSig;
                     _slog('recv', 'online_users n=' + ((msg.users || []).length) + ' [' + _oluSig.slice(0, 160) + ']');
                 }
+                /* ★ 缓存最新在线名单：新开/刷新的页面 get_online 能秒回，
+                   不必再等一次服务器往返（原先首屏要 2 个 HTTP 才见到人）。 */
+                try {
+                    _ccOnlineCache = { users: msg.users || [], count: msg.count || (msg.users || []).length, at: Date.now() };
+                } catch (eOC) {}
                 notifyK4({ type: 'online_users', users: msg.users, count: msg.count });
             }
         } catch(err) {}
@@ -1448,8 +1616,28 @@ function sendOffline() {
 // 统一的系统通知入口（带去重）：title::message 10 秒内相同则跳过
 // ★ 2026-09-12 用户要求的分级自动消失：普通通知 2 秒；重要通知（私聊/审批通过/上架/处罚等）5 秒；
 //   可用第 5 个参数 durationMs 单独指定。调用 chrome.notifications.clear 强制收起，不留在通知中心。
+/* ══════ 通知按「消息身份」去重 ══════
+   与标题、调用路径无关：同一条消息只弹一次。 */
+var _notifMidSeen = {};
+/* 最新在线名单缓存（WS 推送时写入） */
+var _ccOnlineCache = null;
+function _notifMidOnce(idParam) {
+    var m = String(idParam || '').match(/^cm-(?:k4dm|k4msg|dm|notif|notify)-(.+)$/);
+    if (!m) return true;
+    var mid = m[1];
+    /* 纯 13 位时间戳 = 调用方没拿到消息 id，无法跨路径归并，放行 */
+    if (/^\d{13}$/.test(mid)) return true;
+    if (_notifMidSeen[mid]) return false;
+    _notifMidSeen[mid] = 1;
+    var ks = Object.keys(_notifMidSeen);
+    if (ks.length > 400) ks.slice(0, 200).forEach(function (k) { delete _notifMidSeen[k]; });
+    return true;
+}
+
 function _fireNotify(id, title, message, requireInteraction, durationMs, opts) {
     try { _badgeKick(); } catch (e) {}
+    /* 同一条消息从不同路径弹两次 → 这里拦下第二次 */
+    if (!_notifMidOnce(id)) return;
     var dedupKey = (title || '') + '::' + (message || '');
     var now = Date.now();
     if (_lastNotifyKey === dedupKey && now - _lastNotifyTime < 10000) return;
@@ -1562,8 +1750,34 @@ function _maybeNotifyK4Chat(msg) {
 // （常驻在线模式下，没开编程猫页也能收到「你收到了 xx 的消息」）
 function _maybeNotifyDM(mm) {
     if (!mm || !mm.to || !currentUser) return;
-    if (String(mm.to) !== String(currentUser.id)) return;
-    if (String(mm.senderId) === String(currentUser.id)) return;
+
+    /* ★★★★★ 2026-12-12【自己发私聊却收到通知】
+       用户投诉：「私聊别人自己还收到通知！？？！？！」
+       截图里通知正文正是他刚发出去的那句话。
+
+       根因：这里原来只有两条字面比对 ——
+         String(mm.to)         !== String(currentUser.id) → return
+         String(mm.senderId)   === String(currentUser.id) → return
+       但 to 存的是归一后的 ccUid，senderId 在广播时可能被改写成该连接认识的
+       legacy uid（服务端 15944-15946 就干这事）。两边形态对不上时，
+       发信人自己会被判成收信人 ⇒ 自己发的消息给自己弹通知。
+
+       服务端其实早就给了**权威归属**（15936-15937、15948-15949）：
+         view.toMe   = 收件人是不是这条连接的身份
+         view.fromMe = 发件人是不是这条连接的身份
+       注释写得明明白白「客户端不该再靠 ID 比对去猜身份」。
+       现在优先用这两个布尔值；只有老服务端不下发时才回退到 ID 比对。 */
+    var _hasFlags = (typeof mm.toMe === 'boolean') && (typeof mm.fromMe === 'boolean');
+    if (_hasFlags) {
+        if (mm.fromMe) return;          // 自己发的，永远不通知自己
+        if (!mm.toMe) return;           // 不是发给我的（公共频道 / 别人的私聊）
+    } else {
+        /* 旧版服务端兼容：只能靠 ID 比对，但要比得宽一点 */
+        if (String(mm.to) !== String(currentUser.id)) return;
+        if (String(mm.senderId) === String(currentUser.id)) return;
+        if (mm.fromId != null && String(mm.fromId) === String(currentUser.id)) return;
+    }
+
     var nid = 'cm-dm-' + (mm.id || Date.now());
     var senderName = mm.senderName || mm.nickname || '有人';
     var preview = (mm.text || '').toString().slice(0, 40);
@@ -1913,6 +2127,28 @@ function notifyContent(msg) {
     // ★ 2026-09-12：原来只发给 shequ，官网页（codechat.codemao.64mowan.top）也有 content.js，
     //   漏发 → 官网侧面板永远收不到 WS 广播（状态/消息一直停在旧值）。
     // ★ 2026-11-01：加 pickcat.dao3.fun（cc 身份层）。
+    // ★★★ 2026-12-12【用户实测：必须刷新页面才显示新消息】
+    //   chrome.tabs.query 的 url 是**精确前缀白名单**：页面一旦跳到别的子域/路径、
+    //   或处于 iframe、或标签页刚导航还没匹配上，tabs.sendMessage 一条都发不出去，
+    //   而面板侧对此毫无感知 —— 用户看到的就是「刷新一下才出来」。
+    //
+    //   这里补一条**不依赖 URL 匹配**的落地：写进 storage.local 的 cc_msg_bus。
+    //   content.js 的 storage.onChanged 是浏览器级广播，页面活着就能收到，
+    //   与页面在哪个域名无关。
+    //
+    //   ★ 2026-12-12 修正：原来这里判断的是 msg.data.type，但所有调用方
+    //   传进来的是**信封本身**（notifyContent({ type:'new_message', message })），
+    //   信封上没有 .data，条件恒假 ⇒ 一次都没写进去过。
+    //   改成判断 msg.type（即信封的 type），这才是真实形状。
+    try {
+        var _busEnv = (msg && msg.type) ? msg : (msg && msg.data && msg.data.type ? msg.data : null);
+        if (_busEnv && _busEnv.type) {
+            var _busAt = Date.now();
+            chrome.storage.local.set({
+                cc_msg_bus: { seq: _busAt, at: _busAt, msg: _busEnv }
+            });
+        }
+    } catch (eBus) {}
     chrome.tabs.query({ url: ['https://shequ.codemao.cn/*', CC_SERVER + '/*', 'https://pickcat.dao3.fun/*'] }, function(tabs) {
         if (!tabs || !tabs.length) return;
         if (msg && msg.type === 'online_users') { try { _slog('relay', 'online_users -> ' + tabs.length + ' content tab(s)'); } catch(e) {} }
@@ -1922,6 +2158,18 @@ function notifyContent(msg) {
         });
     });
 }
+
+/* ★★★★★ 2026-12-12【把 storage 总线做成主通路，不再依赖 URL 白名单】
+   上面 tabs.query 的白名单是「精确前缀匹配」，这些情况一律漏发：
+     · 页面在 iframe（她社区/官网都有内嵌）—— content script 在 iframe 里
+       有独立实例，但 tabs.query 只按顶层 URL 匹配，拿不到 iframe
+     · 标签页刚导航、URL 还没落定
+     · 用户在用别的子域（比如 pickcat 换域名）
+   这些正是「必须刷新页面才显示新消息」的成因。
+
+   storage.local 的 onChanged 是浏览器级广播：只要 content script 活着
+   就一定收得到，与页面 URL、顶层/iframe 无关。
+   所以 bus 不是兜底，而是**主通路**；tabs.sendMessage 保留作为快速路径。 */
 
 function notifyK4(msg) {
     chrome.tabs.query({ url: 'https://kitten4.codemao.cn/*' }, function(tabs) {
@@ -1965,16 +2213,74 @@ function _authProbe(stage, extra) {
      · PICKCAT 已在册 → bindSecret + pAssert
      · 编程猫 → 已有票据时不带 cookie；无票据（首次登录）时带 cookie 供服务端核验
    cookie 仅在这一次请求的内存中使用，服务端不落盘、不入库。 */
+/* ══ 2FA 等待队列 ══
+ * 签发接口返回 twofa_required 时暂存请求，通知页面弹验证框；
+ * 用户填完密码后用暂存的 payload 重发。
+ */
+var _ccPending2fa = null;
+
+function _ccAskTwofaPassword(kind) {
+    try {
+        chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+            var t = tabs && tabs[0];
+            if (!t || !t.id) return;
+            try {
+                chrome.tabs.sendMessage(t.id, { type: 'cc_need_twofa_pwd', kind: kind || 'session' },
+                    function () { void chrome.runtime.lastError; });
+            } catch (e) {}
+        });
+    } catch (e) {}
+}
+
+/** 页面回传密码 → 带 twofaPwd 重发 */
+function _ccSubmitTwofaPassword(pwd) {
+    var pend = _ccPending2fa;
+    if (!pend) return;
+    _ccPending2fa = null;
+    var payload = Object.assign({}, pend.payload || {}, { twofaPwd: String(pwd || '') });
+    if (pend.kind === 'auto') {
+        try { _ccPostAutoAssert(payload); } catch (e) {}
+    } else if (pend.retry && typeof pend.retry === 'function') {
+        try { pend.retry(payload); } catch (e) {}
+    }
+}
+
 function _ccPostAutoAssert(payload) {
+    /* 账号冲突期间禁止任何断言请求 */
+    if (_ccConflictHalt) { return Promise.resolve({ success: false, code: 'account_conflict', halted: true }); }
     return new Promise(function (resolve) {
         function _send() {
             try {
+                /* ★ 带设备指纹（2026-12-10）
+                 * 服务端靠它 registerDevice → 之后刷新不再要 2FA。
+                 *
+                 * ⚠️ 绝对不要在这里加 X-CC-2FA / X-CC-Channel！
+                 *   那两个头会让服务端的「签发 token 门禁」认为
+                 *   本客户端支持 2FA → 强制要求 2FA 密码或票据。
+                 *   但票据只在页面上下文（content.js）里，
+                 *   background 拿不到 → 403 → token 签不出来
+                 *   → 全部接口 401。（2026-12-10 事故）
+                 */
+                var _fp = '';
+                try { _fp = _ccGetDeviceFingerprint(); } catch (eFp) {}
+                var _body = Object.assign({}, payload || {});
+                if (_fp && !_body.deviceFp) _body.deviceFp = _fp;
                 fetch(CC_SERVER + '/api/cc/assert/auto', {
                     method: 'POST', credentials: 'include',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CC-Fp': _fp || ''
+                    },
+                    body: JSON.stringify(_body)
                 }).then(function (r) { return r.json().catch(function () { return null; }); })
-                  .then(function (d) { resolve(d); })
+                  .then(function (d) {
+                      /* ★ 服务端要求 2FA 密码 → 暂存请求并通知页面弹框 */
+                      if (d && d.need2fa) {
+                          _ccPending2fa = { kind: 'auto', payload: payload, at: Date.now() };
+                          _ccAskTwofaPassword('auto');
+                      }
+                      resolve(d);
+                  })
                   .catch(function () { resolve(null); });
             } catch (e) { resolve(null); }
         }
@@ -2013,7 +2319,7 @@ function _ccSessionFail() {
 function _ccSessionOk() { _serverSessionFailN = 0; _serverSessionFailAt = 0; }
 
 /* ★★★ 2026-11-29【PR 质疑第 2 条：上传前征得同意】
-   首次安装会打开 consent.html，用户必须显式勾选三项才写入 cc_consent 标记。
+   首次安装会打开官网 /welcome/，用户必须显式勾选三项才写入 cc_consent 标记。
    没有标记 → 【一次都不上传】编程猫 cookie（连首次登录也不上传）。 */
 var CC_CONSENT_KEY = 'cc_consent';
 function _ccHasConsent(cb) {
@@ -2032,6 +2338,19 @@ function _ccHasConsent(cb) {
 var _ccConsentCache = null;
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     if (!msg) return;
+    /* 冲突遮罩被渲染 → 确认进入停止态 */
+    if (msg.type === 'cc_conflict_halt') {
+        _ccEnterConflictMode(msg.detail || {});
+        try { sendResponse({ ok: true }); } catch (e) {}
+        return true;
+    }
+    /* ★ 页面回传 2FA 密码 → 重发暂存请求 */
+    if (msg.type === 'cc_twofa_pwd') {
+        try { _ccSubmitTwofaPassword(msg.pwd); } catch (e) {}
+        try { sendResponse({ ok: true }); } catch (e2) {}
+        return true;
+    }
+
     if (msg.type === 'cc_consent_state') {
         try {
             chrome.storage.local.get([CC_CONSENT_KEY], function (r) {
@@ -2077,6 +2396,35 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     }
 });
 
+/* ★★★ 2026-12-02【账号冲突全站停止】
+   服务端 assert/auto 返回 409 + blockAll 时：
+     1. 立即关闭 WS
+     2. 清掉本地 token
+     3. 广播给所有 tab，让 conflict-overlay.js 显示玻璃遮罩
+     4. 设置 _ccConflictHalt，之后所有 API 调用直接拒绝
+   这个状态不会自动恢复 —— 必须用户退出冲突账号后刷新页面。 */
+var _ccConflictHalt = false;
+function _ccEnterConflictMode(detail) {
+    if (_ccConflictHalt) return;
+    _ccConflictHalt = true;
+    console.warn('[BG][CONFLICT] 账号冲突，全站停止', detail);
+    try { if (ws && ws.readyState === WebSocket.OPEN) ws.close(4003, 'account_conflict'); } catch (e) {}
+    try { ws = null; } catch (e) {}
+    _ccClearAuthCookies(function () {});
+    try {
+        chrome.tabs.query({}, function (tabs) {
+            (tabs || []).forEach(function (t) {
+                if (!t || !t.id) return;
+                try {
+                    chrome.tabs.sendMessage(t.id, { type: 'cc_account_conflict', detail: detail || {} }, function () {
+                        void chrome.runtime.lastError;
+                    });
+                } catch (e) {}
+            });
+        });
+    } catch (e) {}
+}
+
 function ensureServerSession(force) {
     _authProbe('enter', 'busy=' + _serverSessionBusy + ' at=' + _serverSessionAt);
     if (_serverSessionBusy) return;
@@ -2099,16 +2447,41 @@ function ensureServerSession(force) {
         if (!cookieStr) { _serverSessionBusy = false; return; }
         try { _authProbe('fetching', 'len=' + cookieStr.length); } catch(e) {}
         try {
+            /* ★ 带设备指纹（2026-12-10）
+             * 服务端 registerDevice(ccUid, deviceFp) → 之后刷新不再要 2FA。 */
+            var _fp2 = '';
+            try { _fp2 = _ccGetDeviceFingerprint(); } catch (eFp2) {}
+            var _sessBody = { cookie: cookieStr, force: !!force };
+            if (_fp2) _sessBody.deviceFp = _fp2;
             fetch(CC_SERVER + '/api/codemao/auth/session', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CC-Build': _CC_BUILD },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CC-Build': _CC_BUILD,
+                    /* ⚠️ 不要加 X-CC-2FA / X-CC-Channel（2026-12-10 事故）：
+                     *   会触发签发门禁的强制 2FA 分支，
+                     *   而 background 拿不到页面里的解锁票据
+                     *   → 403 → token 签不出来 → 全部接口 401。 */
+                    'X-CC-Fp': _fp2 || ''
+                },
                 credentials: 'include',
-                body: JSON.stringify({ cookie: cookieStr, force: !!force })
+                body: JSON.stringify(_sessBody)
             })
             .then(function(r) { return r.json().catch(function() { return null; }); })
             .then(function(d) {
                 _serverSessionBusy = false;
                 /* ★ 2026-11-29：服务端发现票据与当前登录态不符 → 清本地身份，提示重新登录 */
+                /* 账号冲突：整站停止 */
+                if (d && d.code === 'account_conflict') {
+                    _ccEnterConflictMode({
+                        conflict: d.conflict || '',
+                        detail: d.detail || d.msg || '',
+                        sqUid: d.sqUid || '',
+                        pcUuid: d.pcUuid || ''
+                    });
+                    try { sendResponse && sendResponse({ ok: true, conflict: true }); } catch (e) {}
+                    return;
+                }
                 if (d && d.code === 'identity_changed') {
                     console.warn('[BG][AUTH] 账号已变更，清理本地身份并要求重新登录');
                     _ccClearAuthCookies(function () {
@@ -3014,6 +3387,30 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
                     return;
                 }
                 _ccPostAutoAssert(payload).then(function (d) {
+        if (d && d.code === 'account_conflict') {
+            _ccEnterConflictMode({ conflict: d.conflict || '', detail: d.detail || d.msg || '' });
+            return;
+        }
+        if (d && d.code === 'account_conflict') {
+            _ccEnterConflictMode({ conflict: d.conflict || '', detail: d.detail || d.msg || '' });
+            return;
+        }
+        if (d && d.code === 'account_conflict') {
+            _ccEnterConflictMode({ conflict: d.conflict || '', detail: d.detail || d.msg || '' });
+            return;
+        }
+        if (d && d.code === 'account_conflict') {
+            _ccEnterConflictMode({ conflict: d.conflict || '', detail: d.detail || d.msg || '' });
+            return;
+        }
+        if (d && d.code === 'account_conflict') {
+            _ccEnterConflictMode({ conflict: d.conflict || '', detail: d.detail || d.msg || '' });
+            return;
+        }
+        if (d && d.code === 'account_conflict') {
+            _ccEnterConflictMode({ conflict: d.conflict || '', detail: d.detail || d.msg || '' });
+            return;
+        }
                     if (!d || !d.success || !d.ccUid) {
                         try { sendResponse({ ok: true, loggedIn: false, reason: 'assert-failed', msg: (d && d.msg) || '服务器没有接受这次登录凭证' }); } catch (e) {}
                         return;
@@ -3193,6 +3590,8 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
             catch (eBJ) { try { sendResponse({ success: false, msg: '积木数据解析失败' }); } catch (eR) {} return true; }
         }
         var payload = { type: 'chat_message', text: msg.text || '', image: msg.image || '', quote: msg.quote || null, block: _blk };
+        /* ★ 多图透传（服务端会清洗：≤9 张、仅 http(s)） */
+        if (Array.isArray(msg.images) && msg.images.length) payload.images = msg.images.slice(0, 9);
         // ★ 2026-11-01 CC 层：从 pickcat 页面发起的发送 → 打 pickcat 脸（服务端验签后生效）
         //   令牌丢失（SW 冷启动竞态）时先即时从 storage 补一次，再发送——绝不让 pickcat 消息错挂 shequ 脸
         /* ★★ 2026-11-07 根治「没登编程猫却以编程猫身份发出」：
@@ -3234,6 +3633,7 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
             catch (eBJD) { try { sendResponse({ success: false, msg: '积木数据解析失败' }); } catch (eR2) {} return true; }
         }
         var dmPayload = { type: 'chat_message', text: msg.text || '', image: msg.image || '', to: msg.to, quote: msg.quote || null, block: _blkDm };
+        if (Array.isArray(msg.images) && msg.images.length) dmPayload.images = msg.images.slice(0, 9);
         // ★ CC 层 v2：同 send_chat——令牌丢失时即时从 storage 补（SW 冷启动竞态兜底）
         /* ★★ 2026-11-07 同 send_chat：pickcat 页私聊也绝不静默降级成 shequ */
         function _pcTagDm(cb) {
@@ -3545,6 +3945,19 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
         return;
     }
     if (msg.type === 'get_online') {
+        /* ★ 缓存 15 秒内直接回，页面刷新时立刻看到在线名单；
+           同时后台静默刷新缓存，下一次调用就是新数据。 */
+        try {
+            if (_ccOnlineCache && (Date.now() - _ccOnlineCache.at) < 15000) {
+                sendResponse({ users: _ccOnlineCache.users, count: _ccOnlineCache.count, cached: true });
+                fetch(CC_SERVER + '/api/codemao/online')
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (d && d.online) _ccOnlineCache = { users: d.online, count: d.count || d.online.length, at: Date.now() };
+                    }).catch(function () {});
+                return true;
+            }
+        } catch (eOC2) {}
         fetch(CC_SERVER + '/api/codemao/online')
             .then(function(r) { return r.json(); })
             .then(function(data) { try { sendResponse({ users: data.online, count: data.count }); } catch(e) {} })
@@ -5049,17 +5462,7 @@ chrome.runtime.onStartup.addListener(function() {
 chrome.runtime.onInstalled.addListener(function(details) {
     setupKeepalive();
     checkLogin();
-    /* ★ 2026-11-29：首次安装打开须知页。不勾选就不上传任何编程猫 cookie。 */
-    try {
-        chrome.storage.local.get(['cc_consent', 'cc_consent_prompted'], function (r) {
-            var has = !!(r && r.cc_consent && r.cc_consent.cookies);
-            var prompted = !!(r && r.cc_consent_prompted);
-            if (!has && !prompted) {
-                try { chrome.storage.local.set({ cc_consent_prompted: Date.now() }); } catch (e) {}
-                try { chrome.tabs.create({ url: chrome.runtime.getURL('consent.html') }); } catch (e) {}
-            }
-        });
-    } catch (e) {}
+    /* 引导页由 _ccMaybeOpenOnboarding 统一处理（见下方），此处不再重复打开 */
     updateBadge(_wsStatus);
     /* ★ 2026-11-03：扩展更新/重载时也做一次双站登录态检查（否则用户得重启浏览器才生效） */
     try { autoCheckDualIdentity(); } catch (e) {}
@@ -5110,19 +5513,49 @@ chrome.runtime.onInstalled.addListener(function(details) {
    ★ 2026-11-05 引导页触发逻辑
    ══════════════════════════════════════════════════════════════════ */
 var CC_ONBOARD_VER = 1;                 /* 引导页内容大改时 +1，老用户会再看一次 */
-var CC_ONBOARD_URL = CC_SERVER + '/welcome/';
+/* ★ 2026-12-06：引导页已迁移到扩展本地（云端 /welcome/ 已下线为 404）。
+   本地页面不依赖网络，且能直接调 chrome.* API。 */
+var CC_ONBOARD_URL = chrome.runtime.getURL('welcome/index.html');
 
 function _ccMaybeOpenOnboarding(details) {
     var reason = (details && details.reason) || '';
     if (reason !== 'install' && reason !== 'update') return;
-    chrome.storage.local.get(['cc_onboard_ver', 'cc_onboard_seen'], function (r) {
+    /* ★ 2026-12-04：改成查三个键，未授权时无视版本号强制弹一次 */
+    chrome.storage.local.get(['cc_onboard_ver', 'cc_onboard_seen', 'cc_consent'], function (r) {
         r = r || {};
         var seen = r.cc_onboard_ver;
-        /* install → 一定要看；update → 只有引导页版本变了才看 */
+        var consented = !!(r.cc_consent && r.cc_consent.cookies);
+
+        /* ══════════════════════════════════════════════════════════
+         * ★ 不再自动打开 /welcome/ 标签页（2026-12-06）
+         *
+         * 原因：content.js 现在会在页面内注入授权面板，
+         * 如果这里再自动开一个引导页标签，用户会同时看到两个入口
+         * —— 「一次性跳出来两个引导页」。
+         *
+         * 现在分工：
+         *   · 授权 → 面板内完成（不跳页、不抢焦点，符合 onboarding.md
+         *     「Postpone nonessential setup flows」）
+         *   · 完整引导（双身份/主题/主页）→ 用户主动从帮助菜单打开
+         * ══════════════════════════════════════════════════════════ */
+        /* ★ 授权/安全设置都在**本地引导页**里完成（不是云端）。
+           仅首次安装打开；后续更新不弹，
+           缺什么在面板内补什么（onboarding.md：延后非必要设置）。 */
+        if (!consented) {
+            console.log('[BG][onboard] 未授权');
+            /* 只有全新安装才自动弹本地引导页 */
+            if (reason === 'install') {
+                try { chrome.tabs.create({ url: CC_ONBOARD_URL, active: true }); } catch (eT) {}
+            }
+            try {
+                chrome.storage.local.set({ cc_onboard_ver: CC_ONBOARD_VER, cc_onboard_at: Date.now() });
+            } catch (e0) {}
+            return;
+        }
+
         if (reason === 'install') {
-            if (seen === CC_ONBOARD_VER) return;         /* 同版本重装，不再打扰 */
+            if (seen === CC_ONBOARD_VER) return;
         } else {
-            /* 老用户升级：他们装过 2.6.7，没有 cc_onboard_ver ⇒ 不弹 */
             if (seen === undefined && r.cc_onboard_seen === undefined) return;
             if (seen === CC_ONBOARD_VER) return;
         }
@@ -5140,10 +5573,16 @@ function _ccOpenOnboardingManual() {
 }
 
 function checkLogin() {
-    if (currentUser) return;
+    /* ★ 2026-12-12：身份可能已经从别处恢复过（currentUser 非空）。
+       这时也要保证「已登记身份」——早返回会让 onopen 那次被跳过的登记永远补不上。 */
+    if (currentUser) { _kickOnlineAfterRestore('checkLogin:cached'); return; }
     Promise.all([restoreUserFromStorage(), restoreK4Projects(), _restoreSendQueue()]).then(function(results) {
         if (results[0] && currentUser) {
             connectWS();
+            /* ★ 2026-12-12：身份恢复完成 —— 若 onopen 已经先跑过（当时 currentUser 还是 null，
+               那次身份登记被跳过了），这里必须把 user_online 补上。
+               不然这条连接会一直停在「未认证」，服务端不投递任何新消息。 */
+            _kickOnlineAfterRestore('restore');
         }
     });
 }

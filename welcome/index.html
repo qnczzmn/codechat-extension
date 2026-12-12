@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>把两个你，装进同一个 CodeChat</title>
+<meta name="description" content="CodeChat 首次使用引导：匹配编程猫社区与 PICKCAT 双身份，设置主题配色与背景图，打开个人主页编辑。">
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="welcome.css?v=20261212d">
+</head>
+<body class="ob-body">
+
+<a class="ob-skip" href="#ob-stage">跳到主内容</a>
+
+<div class="ob-field" aria-hidden="true"><canvas id="ob-canvas"></canvas></div>
+
+<header class="ob-top">
+  <div class="ob-brand">
+    <img class="ob-logo" src="icon128.png" width="26" height="26" alt="CodeChat">
+    <span>CODECHAT</span>
+  </div>
+  <div class="ob-top-right">
+    <span class="ob-chip" id="ob-ext-chip" role="status">正在确认扩展</span>
+    <button class="ob-skip-btn" id="ob-skip-all" type="button">跳过</button>
+  </div>
+</header>
+
+<main class="ob-main" id="ob-main">
+
+  <nav class="ob-rail" aria-label="引导任务">
+    <p class="ob-rail-note">五项设置，完成后即可开始使用</p>
+
+    <button class="ob-task is-active" type="button" data-task="consent" aria-current="step">
+      <span class="ob-task-mark" aria-hidden="true"></span>
+      <span class="ob-task-tx"><b>授权确认</b><i id="ob-task-state-consent">待确认</i></span>
+    </button>
+    <!-- ★ 2026-12-12：安全设置排在身份匹配之前。
+         理由：① consent-gate.js 的 unlockToSecurity() 在授权通过后直接进「安全设置」，
+               注释写明「设完密码才真正解锁」；
+               ② 面板 DOM 顺序本来就是 consent → security → identity；
+               ③ 底部文案「前两项完成后即可使用」只有 consent+security 才成立。
+         之前侧栏把 identity 写在 security 前面，和上面三处全都对不上，
+         用户点完授权会看到侧栏没有任何一项高亮，以为流程断了。 -->
+    <button class="ob-task" type="button" data-task="security" aria-disabled="true">
+      <span class="ob-task-mark" aria-hidden="true"></span>
+      <span class="ob-task-tx"><b>安全设置</b><i id="ob-task-state-security">未配置</i></span>
+    </button>
+    <button class="ob-task" type="button" data-task="identity" aria-disabled="true">
+      <span class="ob-task-mark" aria-hidden="true"></span>
+      <span class="ob-task-tx"><b>身份匹配</b><i id="ob-task-state-identity">未开始</i></span>
+    </button>
+    <button class="ob-task" type="button" data-task="appearance" aria-disabled="true">
+      <span class="ob-task-mark" aria-hidden="true"></span>
+      <span class="ob-task-tx"><b>界面偏好</b><i id="ob-task-state-appearance">默认</i></span>
+    </button>
+    <button class="ob-task" type="button" data-task="profile" aria-disabled="true">
+      <span class="ob-task-mark" aria-hidden="true"></span>
+      <span class="ob-task-tx"><b>个人主页</b><i id="ob-task-state-profile">未打开</i></span>
+    </button>
+
+    <p class="ob-rail-foot">前两项（授权、安全）完成后即可使用，其余可随时调整。</p>
+  </nav>
+
+  <section class="ob-stage" id="ob-stage" aria-labelledby="ob-stage-title">
+    <div class="ob-stage-head">
+      <h1 id="ob-stage-title">两个身份，一个你</h1>
+      <p class="ob-stage-sub" id="ob-stage-sub">把编程猫社区和 PICKCAT 装进同一个 CodeChat，两边的好友和作品就都在一处了。</p>
+    </div>
+
+    <!-- 2026-11-29：授权确认（第一道闸）。未通过前不进入任何其他步骤。 -->
+    <div class="ob-panel" id="ob-panel-consent" data-panel="consent">
+
+      <div class="ob-consent">
+        <div class="ob-consent-item">
+          <b>登录时，编程猫的会话 cookie 会发送到 CodeChat 服务器</b>
+          <span>这一步是必要的：服务器需要确认「你是你」，唯一可行的办法是拿你的浏览器登录态向编程猫官方接口核对一次。不传就没有可信的身份来源。</span>
+        </div>
+        <div class="ob-consent-item">
+          <b>服务器不保存这些 cookie</b>
+          <span>只作为临时变量在单次请求内存中使用，用完即弃；不写盘、不入库、不写日志。日志只记录长度和名称，从不记录值。</span>
+        </div>
+        <div class="ob-consent-item is-warn">
+          <b>关于「不保存」的说明</b>
+          <span>基于 cookie 的登录方式依赖这一前提。若你需要完全本地化的验证方式，可关注后续的挑战码方案。</span>
+        </div>
+      </div>
+
+      <div class="ob-consent-checks">
+        <label class="ob-check">
+          <input type="checkbox" id="ob-cc-c1">
+          <span>我已阅读并同意 <a class="ob-textlink" href="/privacy.html" target="_blank" rel="noopener">隐私政策</a></span>
+        </label>
+        <label class="ob-check">
+          <input type="checkbox" id="ob-cc-c2">
+          <span>我理解并同意：登录时编程猫会话 cookie 会上送到服务器用于身份核验</span>
+        </label>
+        <label class="ob-check">
+          <input type="checkbox" id="ob-cc-c3">
+          <span>我理解第三方扩展存在账号受限风险，并自行承担</span>
+        </label>
+      </div>
+
+      <p class="ob-result" id="ob-cc-result" role="status" aria-live="polite">勾选全部三项后才能继续</p>
+
+      <div class="ob-actions">
+        <button class="ob-primary" id="ob-cc-accept" type="button" disabled>同意并继续</button>
+        <button class="ob-ghost" id="ob-cc-decline" type="button">不同意，保持锁定</button>
+      </div>
+    </div>
+    <!-- 安全设置（第二期启用：2FA / 挑战码） -->
+    <div class="ob-panel" id="ob-panel-security" data-panel="security" hidden>
+      <div class="ob-2fa" id="ob-2fa-box">
+        <p class="ob-2fa-lead" id="ob-2fa-lead">设置一个 8 位密码。以后改密码、删作品这类操作会先验证，别人拿到你的登录状态也动不了。</p>
+
+        <div class="ob-2fa-row" id="ob-2fa-row1">
+          <label class="ob-2fa-label" for="ob-2fa-pwd">密码</label>
+          <div class="ob-2fa-cells" id="ob-2fa-cells1" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+          <input class="ob-2fa-input" id="ob-2fa-pwd" type="password" maxlength="8"
+                 inputmode="text" autocomplete="off" spellcheck="false"
+                 aria-describedby="ob-2fa-hint">
+        </div>
+
+        <div class="ob-2fa-row" id="ob-2fa-row2">
+          <label class="ob-2fa-label" for="ob-2fa-pwd2">再输一次</label>
+          <div class="ob-2fa-cells" id="ob-2fa-cells2" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+          <input class="ob-2fa-input" id="ob-2fa-pwd2" type="password" maxlength="8"
+                 inputmode="text" autocomplete="off" spellcheck="false">
+        </div>
+
+        <!-- 强度条：颜色 + 长度双载体 -->
+        <div class="ob-2fa-bar" id="ob-2fa-bar" aria-hidden="true"><i></i></div>
+
+        <!-- 人机验证：服务端 setup 强制要求 captchaToken，没有它必 403 -->
+        <div class="ob-2fa-cap" id="ob-2fa-cap" hidden
+             role="dialog" aria-modal="true" aria-label="人机验证">
+          <div class="ob-2fa-cap-frame" id="ob-2fa-cap-frame">
+            <button class="ob-2fa-cap-x" id="ob-2fa-cap-x" type="button"
+                    aria-label="关闭人机验证">✕</button>
+            <!-- 验证通过后的短暂停留：打勾 + 文案，让用户确知「已经过了」 -->
+            <div class="ob-2fa-cap-ok" id="ob-2fa-cap-ok" hidden>
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="2.4"
+                   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 6 9 17l-5-5"></path>
+              </svg>
+              <span>验证通过</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 一句话说明（合并原来两处重复的提示） -->
+        <div class="ob-2fa-hint" id="ob-2fa-hint">您可以设置好记、复杂的密码；8 位，可用大小写字母、数字和 ! ?</div>
+
+        <p class="ob-2fa-err" id="ob-2fa-err" role="alert"></p>
+
+        <button class="ob-primary ob-2fa-save" id="ob-2fa-save" type="button" disabled>设置密码</button>
+
+        <div class="ob-2fa-done" id="ob-2fa-done" hidden>
+          <!-- 完成态标题：打勾 + 一句话，给这一屏一个明确的开始 -->
+          <div class="ob-2fa-done-head">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="2.4"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 6 9 17l-5-5"></path>
+            </svg>
+            <span>密码已设置</span>
+          </div>
+          <p class="ob-2fa-lead">下面是 8 个恢复码 —— 忘记密码时用它们，每个只能用一次。</p>
+          <div class="ob-2fa-codes" id="ob-2fa-codes"></div>
+          <button class="ob-btn-plain" id="ob-2fa-dl" type="button">下载恢复码 (.txt)</button>
+          <p class="ob-2fa-hint">只显示这一次，关掉就看不到了。下载也只能下载一次。</p>
+          <button class="ob-primary" id="ob-2fa-next" type="button">我已保存，继续</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="ob-panel" id="ob-panel-identity" data-panel="identity">
+
+      <div class="ob-assembly" id="ob-assembly">
+        <svg class="ob-wires" viewBox="0 0 600 180" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <path class="ob-wire" id="ob-wire-sq" d="M0 90 C 150 90 170 26 300 90" fill="none"/>
+          <path class="ob-wire" id="ob-wire-pc" d="M600 90 C 450 90 430 154 300 90" fill="none"/>
+        </svg>
+
+        <div class="ob-block" id="ob-block-sq" data-state="idle">
+          <span class="ob-block-top">
+            <img class="ob-site-ic" src="favicon-shequ.ico" alt="" width="26" height="26">
+            <span class="ob-block-cap">编程猫社区</span>
+          </span>
+          <strong class="ob-block-name" id="ob-name-sq">还没检查</strong>
+          <span class="ob-block-state" id="ob-state-sq">等待扩展回话</span>
+        </div>
+
+        <div class="ob-slot" id="ob-slot" data-state="idle">
+          <span class="ob-slot-cap" id="ob-slot-cap">空卡槽</span>
+          <span class="ob-slot-uid" id="ob-slot-uid"></span>
+        </div>
+
+        <div class="ob-block" id="ob-block-pc" data-state="idle">
+          <span class="ob-block-top">
+            <img class="ob-site-ic" src="favicon-pickcat.png" alt="" width="26" height="26">
+            <span class="ob-block-cap">PICKCAT</span>
+          </span>
+          <strong class="ob-block-name" id="ob-name-pc">还没检查</strong>
+          <span class="ob-block-state" id="ob-state-pc">等待扩展回话</span>
+        </div>
+      </div>
+
+      <p class="ob-result" id="ob-result" role="status" aria-live="polite">先确认扩展在位，然后点开始匹配。</p>
+      <p class="ob-phase" id="ob-phase" aria-live="polite"></p>
+
+      <div class="ob-actions">
+        <button class="ob-primary" id="ob-scan" type="button">开始匹配</button>
+        <button class="ob-ghost" id="ob-rescan" type="button" hidden>重新检测</button>
+        <a class="ob-textlink" id="ob-login-sq" href="https://shequ.codemao.cn/" target="_blank" rel="noopener noreferrer" hidden>去登录编程猫</a>
+        <a class="ob-textlink" id="ob-login-pc" href="https://pickcat.dao3.fun/" target="_blank" rel="noopener noreferrer" hidden>去登录 PICKCAT</a>
+      </div>
+    </div>
+
+    <div class="ob-panel" id="ob-panel-appearance" data-panel="appearance" hidden>
+      <div class="ob-group">
+        <h2 class="ob-group-h">面板配色</h2>
+        <p class="ob-group-p">点一下，已经打开的社区页面板会立刻换色。</p>
+        <div class="ob-swatches" id="ob-swatches" role="radiogroup" aria-label="面板配色">
+          <button class="ob-swatch" type="button" role="radio" aria-checked="false" data-theme="dark-green" data-color="#0d5a36"><i style="background:#0d5a36"></i><span>黑绿</span></button>
+          <button class="ob-swatch" type="button" role="radio" aria-checked="false" data-theme="deep-blue" data-color="#1a3a6b"><i style="background:#1a3a6b"></i><span>深蓝</span></button>
+          <button class="ob-swatch" type="button" role="radio" aria-checked="false" data-theme="light-blue" data-color="#42a5f5"><i style="background:#42a5f5"></i><span>浅蓝</span></button>
+          <button class="ob-swatch" type="button" role="radio" aria-checked="false" data-theme="vibrant-orange" data-color="#ff7a59"><i style="background:#ff7a59"></i><span>活力橙</span></button>
+          <button class="ob-swatch" type="button" role="radio" aria-checked="false" data-theme="girly-pink" data-color="#e84393"><i style="background:#e84393"></i><span>少女粉</span></button>
+        </div>
+      </div>
+
+      <div class="ob-mini" id="ob-mini" aria-label="面板预览">
+        <div class="ob-mini-head"><span class="ob-chat-dot" aria-hidden="true"></span>聊天面板预览</div>
+        <div class="ob-mini-body">
+          <div class="ob-bubble">一起做个作品吗</div>
+          <div class="ob-bubble is-me">好啊，我刚装好</div>
+        </div>
+      </div>
+
+      <div class="ob-group">
+        <h2 class="ob-group-h">背景图片</h2>
+        <p class="ob-group-p">图片只存在这台电脑的扩展里，不会上传。选完立刻生效。</p>
+        <div class="ob-bg-row">
+          <label class="ob-file" for="ob-bg-file">选择图片</label>
+          <input type="file" id="ob-bg-file" accept="image/png,image/jpeg,image/webp">
+          <button class="ob-ghost" id="ob-bg-clear" type="button">清除图片</button>
+          <div class="ob-bg-preview is-empty" id="ob-bg-preview" aria-hidden="true"></div>
+        </div>
+        <div class="ob-sliders">
+          <label for="ob-bg-opacity">不透明度 <span id="ob-opacity-val">70</span></label>
+          <input type="range" id="ob-bg-opacity" min="20" max="100" value="70">
+          <label for="ob-bg-brightness">亮度 <span id="ob-brightness-val">100</span></label>
+          <input type="range" id="ob-bg-brightness" min="40" max="140" value="100">
+        </div>
+        <p class="ob-hint" id="ob-bg-msg" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+
+    <div class="ob-panel" id="ob-panel-profile" data-panel="profile" hidden>
+      <p class="ob-group-p">个人主页在真实编辑页里改：昵称、签名、背景图、公告和联系方式都在那一处，改完保存立刻生效。</p>
+      <div class="ob-actions">
+        <button class="ob-primary" id="ob-profile-open" type="button">打开个人主页编辑</button>
+        <a class="ob-textlink" id="ob-profile-home" href="/profile/edit" target="_blank" rel="noopener noreferrer">查看我的主页</a>
+      </div>
+      <p class="ob-hint" id="ob-profile-msg" role="status" aria-live="polite"></p>
+    </div>
+  </section>
+</main>
+
+<footer class="ob-foot" id="ob-foot">
+  <div class="ob-clasps" id="ob-clasps" aria-label="任务完成情况">
+    <span class="ob-clasp" data-clasp="identity" title="双身份匹配"></span>
+    <span class="ob-clasp" data-clasp="appearance" title="主题颜色和图片"></span>
+    <span class="ob-clasp" data-clasp="profile" title="个人主页"></span>
+    <span class="ob-clasps-tx" id="ob-clasps-tx">还没扣上任何一枚</span>
+  </div>
+  <div class="ob-foot-actions">
+    <button class="ob-ghost" id="ob-later" type="button">稍后再看</button>
+    <button class="ob-primary" id="ob-finish" type="button">进入 CodeChat</button>
+  </div>
+</footer>
+
+<div class="ob-fallback" id="ob-fallback" hidden>
+  <div class="ob-fallback-in">
+    <h2>先让扩展就位</h2>
+    <p>这一页要靠 CodeChat 扩展才能打开两个社区、读取登录态和改面板外观。装好或者重载扩展后，再回来一次就行。</p>
+    <div class="ob-actions">
+      <button class="ob-primary" id="ob-fallback-retry" type="button">重新确认扩展</button>
+      <a class="ob-textlink" href="/download/" target="_blank" rel="noopener noreferrer">前往下载页</a>
+    </div>
+  </div>
+</div>
+
+<noscript><div class="ob-noscript">这一页需要 JavaScript 才能完成身份匹配和外观设置。打开 JavaScript 后刷新本页，或者直接使用 CodeChat 扩展。</div></noscript>
+
+<!-- ★ 2026-11-29：Cookie 授权闸门。未授权时整屏锁定，禁止一切 CodeChat 功能。
+     必须放在 welcome.js 之前加载，且不能 defer（要在页面渲染前就上锁，避免出现无锁空窗）。 -->
+<script src="consent-gate.js?v=20261129g"></script>
+<script src="../twofa-captcha-bundle.js"></script>
+<script src="security-setup.js?v=20261212d" defer></script>
+<script src="welcome.js?v=20261212d" defer></script>
+
+<style id="ob-sec-style">
+.ob-sec{display:flex;flex-direction:column;gap:18px;margin-bottom:18px}
+.ob-sec-row{display:flex;flex-direction:column;gap:6px}
+.ob-sec-label{font-size:14px;font-weight:600;color:var(--cc-tx-1)}
+.ob-sec-desc{font-size:12.5px;line-height:1.65;color:var(--cc-tx-3)}
+.ob-sec-note{background:var(--cc-sf-2);border-left:2px solid var(--cc-accent-2);border-radius:0 8px 8px 0;padding:11px 13px}
+.ob-sec-note b{display:block;font-size:12.5px;font-weight:600;margin-bottom:3px;color:var(--cc-tx-2)}
+.ob-sec-note span{display:block;font-size:12px;line-height:1.65;color:var(--cc-tx-3)}
+</style>
+</body>
+</html>

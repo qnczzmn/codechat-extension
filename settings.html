@@ -5,19 +5,66 @@
 <title>CodeChat 设置</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-:root{--bg:#0b1220;--side:#0e1626;--card:#141d31;--card2:#0f1728;--border:#22304d;--text:#e8eefc;--muted:#8b98b3;--accent:#5eead4;--accent2:#0ea5e9;--danger:#f87171}
+/* ══════ 配色令牌（中性深色 + 单一强调）══════
+   对比度（对 --bg #0a0a0b）：
+     --text   #f2f2f7  18.3:1
+     --muted  #98989f   6.4:1
+     --accent #30d5b9   9.1:1
+   依据 color.md：一个颜色一个含义，强调色只给主操作与状态。 */
+:root{
+  --bg:#0a0a0b;
+  --side:#0d0d0f;
+  --card:rgba(255,255,255,.035);
+  --card2:rgba(255,255,255,.055);
+  --border:rgba(255,255,255,.09);
+  --border-strong:rgba(255,255,255,.15);
+  --text:#f2f2f7;
+  --muted:#98989f;
+  --accent:#30d5b9;
+  --accent-soft:rgba(48,213,185,.14);
+  --danger:#ff6961;
+  --e:cubic-bezier(.32,.72,0,1);
+  --e-out:cubic-bezier(.16,1,.3,1);
+}
 body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);display:flex;min-height:100vh}
 /* sidebar */
-.side{width:236px;flex-shrink:0;background:linear-gradient(180deg,#0c1526 0%,#0a111e 100%);border-right:1px solid rgba(34,48,77,.6);padding:22px 14px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.side{width:236px;flex-shrink:0;background:var(--side);border-right:1px solid var(--border);padding:22px 14px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
 .side-logo{display:flex;align-items:center;gap:10px;padding:4px 10px 20px;border-bottom:1px solid rgba(34,48,77,.5);margin-bottom:16px}
 .side-logo img{width:34px;height:34px;border-radius:8px}
 .side-logo .ln{font-size:1.02rem;font-weight:700;letter-spacing:.02em}
 .side-logo .ls{font-size:.62rem;color:var(--muted);letter-spacing:.14em;margin-top:2px}
 .side nav{flex:1}
-.side-item{display:flex;align-items:center;gap:11px;width:100%;padding:11px 12px;border-radius:10px;border:none;background:transparent;color:var(--muted);font-size:.86rem;cursor:pointer;text-align:left;transition:all .15s;margin-bottom:2px}
-.side-item:hover{background:rgba(94,234,212,.06);color:var(--text)}
-.side-item.active{background:linear-gradient(90deg,rgba(94,234,212,.14),rgba(94,234,212,.03));color:var(--accent);font-weight:600}
-.side-item svg{flex-shrink:0}
+.side-item{
+  display:flex;align-items:center;gap:11px;width:100%;padding:11px 12px;
+  border-radius:10px;border:none;background:transparent;color:var(--muted);
+  font-size:.86rem;cursor:pointer;text-align:left;margin-bottom:2px;
+  transition:background .18s var(--e), color .18s var(--e), transform .18s var(--e);
+  /* 入场：从左侧轻微滑入 */
+  opacity:0;transform:translateX(-6px);
+  animation:navIn .42s var(--e-out) forwards;
+}
+@keyframes navIn{to{opacity:1;transform:none}}
+/* 逐个延迟，形成阅读顺序 */
+.side-item:nth-child(1){animation-delay:.04s}
+.side-item:nth-child(2){animation-delay:.08s}
+.side-item:nth-child(3){animation-delay:.12s}
+.side-item:nth-child(4){animation-delay:.16s}
+.side-item:nth-child(5){animation-delay:.20s}
+.side-item:nth-child(6){animation-delay:.24s}
+.side-item:nth-child(7){animation-delay:.28s}
+.side-item:hover{background:rgba(255,255,255,.05);color:var(--text)}
+.side-item:active{transform:scale(.985)}
+.side-item.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+/* 选中态左侧指示条 */
+.side-item.active::before{
+  content:'';position:absolute;left:0;top:50%;transform:translateY(-50%);
+  width:2.5px;height:18px;border-radius:2px;background:var(--accent);
+  animation:barIn .3s var(--e-out) both;
+}
+@keyframes barIn{from{height:0;opacity:0}to{height:18px;opacity:1}}
+.side-item{position:relative}
+.side-item svg{flex-shrink:0;transition:transform .18s var(--e)}
+.side-item.active svg{transform:scale(1.06)}
 .side-foot{padding:10px 12px;font-size:.68rem;color:var(--muted);border-top:1px solid rgba(34,48,77,.5)}
 .side-foot b{color:var(--accent)}
 /* main */
@@ -36,21 +83,21 @@ body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;backgr
 .tgl input{opacity:0;width:0;height:0}
 .tgl .tr{position:absolute;inset:0;border-radius:24px;background:#2a3854;transition:.2s}
 .tgl .tr::after{content:'';position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s}
-.tgl input:checked+.tr{background:linear-gradient(135deg,var(--accent),var(--accent2))}
+.tgl input:checked+.tr{background:linear-gradient(135deg,var(--accent),var(--accent))}
 .tgl input:checked+.tr::after{left:23px}
 /* theme */
 .themes{display:flex;gap:12px;flex-wrap:wrap}
 .theme-item{width:104px;border-radius:10px;overflow:hidden;border:2px solid transparent;cursor:pointer;transition:.15s;background:var(--card2)}
-.theme-item.active{border-color:var(--accent);box-shadow:0 0 0 3px rgba(94,234,212,.15)}
+.theme-item.active{border-color:var(--accent);box-shadow:0 0 0 3px rgba(48,213,185,.15)}
 .theme-item .sw{height:44px}
 .theme-item .tn{padding:7px 8px;font-size:.72rem;text-align:center;color:var(--muted)}
 .theme-item.active .tn{color:var(--accent);font-weight:600}
 /* q button */
-.q{display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:50%;border:1px solid rgba(94,234,212,.5);color:var(--accent);font-size:.68rem;font-weight:700;text-decoration:none;flex-shrink:0;transition:.15s}
-.q:hover{background:rgba(94,234,212,.15)}
+.q{display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:50%;border:1px solid rgba(48,213,185,.5);color:var(--accent);font-size:.68rem;font-weight:700;text-decoration:none;flex-shrink:0;transition:.15s}
+.q:hover{background:rgba(48,213,185,.15)}
 /* btns */
 .btn{padding:9px 20px;border-radius:9px;border:none;font-size:.82rem;font-weight:600;cursor:pointer;transition:.15s}
-.btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#06281f}
+.btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent));color:#06281f}
 .btn-ghost{background:rgba(255,255,255,.05);border:1px solid var(--border);color:var(--text)}
 .btn-primary:hover,.btn-ghost:hover{filter:brightness(1.08)}
 .btn-danger{background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.35);color:var(--danger)}
@@ -62,8 +109,409 @@ body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;backgr
 .size-input input:focus{outline:none;border-color:var(--accent)}
 .size-input span{color:var(--muted);font-size:.8rem}
 .link:hover{text-decoration:underline}
-.badge{font-size:.62rem;background:rgba(94,234,212,.12);color:var(--accent);border-radius:999px;padding:2px 9px;font-weight:600}
+.badge{font-size:.62rem;background:rgba(48,213,185,.12);color:var(--accent);border-radius:999px;padding:2px 9px;font-weight:600}
 @media(max-width:760px){.side{display:none}.main{padding:24px 18px 60px}}
+
+/* ══════ 安全分区（重做）══════
+   深色沿用现有 token。内容宽度受控，不用巨型格子。
+   依据 text-fields.md：输入框尺寸与内容量匹配；
+   feedback.md：反馈在内嵌区域，不用 alert/prompt。 */
+/* 面板切换：内容横向位移 + 淡入（motion.md：切换方向与导航方向一致） */
+[data-nav-panel]{animation:panelIn .32s var(--e-out) both}
+@keyframes panelIn{
+  from{opacity:0;transform:translateY(8px)}
+  to{opacity:1;transform:none}
+}
+/* 分区内容依次进入 */
+.sec-head, .sec-status, .sec-group{
+  opacity:0;transform:translateY(6px);
+  animation:secIn .38s var(--e-out) forwards;
+}
+.sec-head{animation-delay:.03s}
+.sec-status{animation-delay:.08s}
+.sec-group:nth-of-type(1){animation-delay:.13s}
+.sec-group:nth-of-type(2){animation-delay:.18s}
+.sec-group:nth-of-type(3){animation-delay:.23s}
+@keyframes secIn{to{opacity:1;transform:none}}
+
+.sec-wrap { max-width: 560px; }
+
+.sec-head { margin: 0 0 20px; }
+.sec-h1 {
+  margin: 0 0 4px; font-size: 1.32rem; font-weight: 700;
+  letter-spacing: -.01em; color: var(--text);
+}
+.sec-sub { margin: 0; font-size: .82rem; line-height: 1.5; color: var(--muted); }
+
+/* 状态行 —— 一行解决，不做大卡片 */
+.sec-status {
+  display: flex; align-items: center; gap: 9px;
+  padding: 11px 14px; margin: 0 0 22px;
+  background: var(--card2); border: 1px solid var(--border);
+  border-radius: 10px; font-size: .82rem;
+}
+.sec-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: rgba(255,255,255,.28); flex-shrink: 0;
+  transition: background .2s ease, box-shadow .2s ease;
+}
+.sec-dot.on {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(48,213,185,.16);
+}
+.sec-status-tx { color: var(--text); flex: 1 1 auto; }
+.sec-status-badge {
+  font-size: .72rem; color: var(--muted);
+  padding: 2px 8px; border-radius: 999px;
+  background: rgba(255,255,255,.05);
+}
+.sec-status-badge.on { color: var(--accent); background: rgba(48,213,185,.1); }
+
+/* 分组：用标题 + 间距分组，不用套娃卡片 */
+.sec-group {
+  margin: 0 0 28px; padding: 0 0 26px;
+  border-bottom: 1px solid var(--border);
+}
+.sec-group[hidden] { display: none; }
+.sec-group:last-child { border-bottom: 0; padding-bottom: 0; }
+.sec-h2 {
+  margin: 0 0 5px; font-size: .92rem; font-weight: 600;
+  letter-spacing: -.005em; color: var(--text);
+}
+.sec-p {
+  margin: 0 0 14px; font-size: .78rem; line-height: 1.6;
+  color: var(--muted); max-width: 46ch;
+}
+.sec-p-sm { margin: 10px 0 0; font-size: .72rem; opacity: .75; max-width: 52ch; }
+
+/* 危险操作提示块（作废确认 / 冷却进行中）
+   ★ 只用一个类，颜色全部走 token，不写内联样式、不硬编码色值。
+   设计依据 apple-design/color.md：危险色只作强调，正文仍用可读的前景文字。 */
+.sec-note {
+  margin-top: 12px; padding: 13px 14px;
+  border-radius: 11px;
+  background: rgba(255,255,255,.03);
+  border: 1px solid var(--border);
+}
+.sec-note.danger {
+  background: rgba(255,105,97,.08);
+  border-color: rgba(255,105,97,.28);
+}
+.sec-note-text {
+  margin: 0; font-size: .79rem; line-height: 1.65;
+  color: var(--text);
+  max-width: 46ch;
+}
+.sec-note-text b { color: var(--danger); font-weight: 600; }
+.sec-note .sec-actions { margin-top: 11px; }
+.sec-note + .sec-actions { margin-top: 11px; }
+
+/* 表单：纵向堆叠，字段间留白（text-fields.md：evenly space） */
+.sec-form { display: flex; flex-direction: column; gap: 14px; margin: 0 0 14px; }
+.sec-field { display: flex; flex-direction: column; gap: 5px; }
+.sec-label {
+  font-size: .76rem; font-weight: 500; color: var(--muted);
+  letter-spacing: .01em;
+}
+
+/* ══════ 8 格密码输入 ══════
+   紧凑尺寸：每格 42×50，总宽约 380px，不再是 89×105 的巨块。
+   真实输入绝对定位铺满整排，透明，承接键盘/粘贴。 */
+.pin { position: relative; display: inline-block; }
+.pin-cells {
+  display: grid; grid-template-columns: repeat(8, 42px); gap: 7px;
+  cursor: text;
+}
+.pin-cells > i {
+  display: flex; align-items: center; justify-content: center;
+  width: 42px; height: 50px; box-sizing: border-box;
+  background: var(--card2);
+  border: 1.5px solid var(--border); border-radius: 10px;
+  color: var(--text); font-size: 15px; font-style: normal;
+  transition: border-color .16s var(--e), background .16s var(--e),
+              box-shadow .16s var(--e), transform .16s var(--e);
+  pointer-events: none;
+}
+.pin-cells > i.on { border-color: rgba(48,213,185,.45); }
+.pin-cells > i.cur {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  transform: scale(1.03);
+}
+/* 错误态：整排抖动 + 红边 */
+.pin.bad .pin-cells > i { border-color: rgba(255,105,97,.6); }
+.pin.bad { animation:pinShake .38s var(--e-out); }
+@keyframes pinShake{
+  0%,100%{transform:translateX(0)}
+  22%{transform:translateX(-5px)}
+  55%{transform:translateX(4px)}
+  80%{transform:translateX(-2px)}
+}
+/* 真实输入：铺满格子区域，完全透明 */
+.pin-real {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  opacity: 0; border: 0; padding: 0; margin: 0;
+  font-size: 16px; cursor: text; z-index: 2;
+}
+
+/* 保留 sec-inp 给非密码输入用 */
+.sec-inp {
+  width: 100%; box-sizing: border-box;
+  height: 44px; padding: 0 15px;
+  font-family: inherit; font-size: .92rem; letter-spacing: .14em;
+  line-height: 44px;
+  color: var(--text); background: var(--card2);
+  border: 1px solid var(--border); border-radius: 10px;
+  outline: none;
+  transition: border-color .13s ease, box-shadow .13s ease, background .13s ease;
+  -webkit-appearance: none; appearance: none;
+}
+.sec-inp::placeholder { color: rgba(255,255,255,.24); letter-spacing: .04em; }
+.sec-inp:hover { border-color: rgba(255,255,255,.18); }
+.sec-inp:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(48,213,185,.14);
+  background: rgba(255,255,255,.03);
+}
+
+/* 内嵌提示（替代 alert） */
+.sec-msg {
+  display: none; font-size: .76rem; line-height: 1.5;
+  color: #f87171; margin: 0 0 12px;
+}
+.sec-msg.on { display: block; animation: secMsgIn .18s cubic-bezier(.32,.72,0,1) both; }
+.sec-msg.on::before { content: '⚠ '; }
+.sec-msg.ok { color: var(--accent); }
+.sec-msg.ok::before { content: '✓ '; }
+@keyframes secMsgIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+
+/* 按钮 */
+.sec-actions { display: flex; gap: 9px; }
+.sec-actions.row { margin-top: 10px; }
+.sec-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 40px; padding: 0 18px;
+  border-radius: 9px; border: 1px solid var(--border);
+  background: var(--card2); color: var(--text);
+  font-family: inherit; font-size: .82rem; font-weight: 500;
+  cursor: pointer;
+  transition: background .13s ease, border-color .13s ease, color .13s ease, transform .1s ease;
+}
+.sec-btn:hover { border-color: rgba(255,255,255,.2); background: rgba(255,255,255,.06); }
+.sec-btn:active { transform: scale(.985); }
+.sec-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.sec-btn.primary {
+  background: var(--accent); border-color: var(--accent); color: #06231f; font-weight: 600;
+}
+.sec-btn.primary:hover { filter: brightness(1.07); }
+/* 禁用：中性底 + 可读文字，不用 opacity */
+/* 禁用：低饱和强调色 + 可读文字，暗示「填完就能点」而不是坏掉 */
+.sec-btn.primary[disabled] {
+  background: rgba(48,213,185,.1); border-color: rgba(48,213,185,.2);
+  color: rgba(48,213,185,.5); cursor: default; filter: none; transform: none;
+}
+.sec-btn.danger-solid[disabled] {
+  background: rgba(215,0,21,.12); border-color: rgba(248,113,113,.2);
+  color: rgba(248,113,113,.55); cursor: default; filter: none; transform: none;
+}
+.sec-btn.danger { color: #f87171; border-color: rgba(248,113,113,.3); }
+.sec-btn.danger:hover { background: rgba(248,113,113,.1); }
+.sec-btn.danger-solid {
+  background: #d70015; border-color: #d70015; color: #fff; font-weight: 600;
+}
+.sec-btn.danger-solid:hover { filter: brightness(1.08); }
+
+/* ══════ 弹窗（sheet）══════
+   依据 sheets.md / modality.md：一次一个模态任务，
+   背景变暗模糊，点击外部或 Esc 关闭，入场缩放淡入。 */
+.sheet-mask {
+  position: fixed; inset: 0; z-index: 9999;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px; box-sizing: border-box;
+  background: rgba(0,0,0,.72);
+  -webkit-backdrop-filter: blur(10px) saturate(.8);
+  backdrop-filter: blur(10px) saturate(.8);
+  animation:maskIn .2s var(--e) both;
+}
+.sheet-mask[hidden] { display: none; }
+@keyframes maskIn { from { opacity: 0 } to { opacity: 1 } }
+
+.sheet {
+  width: 100%; max-width: 440px; max-height: calc(100vh - 48px);
+  overflow-y: auto; box-sizing: border-box;
+  /* 深色模式浮层：比背景明显更亮，靠感知对比建立层级 */
+  background: #1c1c1f;
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 16px;
+  padding: 20px 22px 18px;
+  box-shadow: 0 32px 80px rgba(0,0,0,.7), 0 8px 24px rgba(0,0,0,.5),
+              inset 0 1px 0 rgba(255,255,255,.06);
+  animation:sheetIn .34s var(--e-out) both;
+}
+@keyframes sheetIn {
+  from { opacity: 0; transform: scale(.96) translateY(8px) }
+  to   { opacity: 1; transform: none }
+}
+
+.sheet-head { display: flex; align-items: flex-start; gap: 12px; }
+.sheet-title {
+  flex: 1 1 auto; margin: 0;
+  font-size: 1.05rem; font-weight: 600; letter-spacing: -.01em; color: var(--text);
+}
+.sheet-x {
+  flex: 0 0 auto; width: 28px; height: 28px;
+  display: flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 7px; background: transparent;
+  color: var(--muted); cursor: pointer;
+  transition: background .14s var(--e), color .14s var(--e);
+}
+.sheet-x:hover { background: rgba(255,255,255,.07); color: var(--text); }
+.sheet-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.sheet-sub {
+  margin: 6px 0 18px; font-size: .78rem; line-height: 1.6;
+  color: #b0b0b8;   /* 浮层内文字比页面次要文字更亮，保证可读 */
+}
+
+.sheet-actions {
+  display: flex; justify-content: flex-end; gap: 9px;
+  margin-top: 18px; padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+/* 弹窗内的 8 格再紧凑一点（440 宽容器） */
+.sheet .pin-cells { grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.sheet .pin-cells > i {
+  width: 100%; height: 46px; border-radius: 9px;
+  background: rgba(255,255,255,.07);
+  border-color: rgba(255,255,255,.13);
+}
+
+/* ══════ 文档行列表（隐私页）══════
+   编号 + 标题 + 说明 + 箭头，行与行之间有分隔线。
+   依据 lists-and-tables.md：条目列表优于按钮墙。 */
+.doc-list { display: flex; flex-direction: column; margin: 0 0 4px; }
+.doc-row {
+  display: flex; align-items: center; gap: 13px;
+  padding: 13px 2px;
+  border-bottom: 1px solid var(--border);
+  text-decoration: none; color: inherit;
+  transition: background .16s var(--e), padding-left .16s var(--e);
+}
+.doc-row:last-child { border-bottom: 0; }
+.doc-row:hover { padding-left: 6px; }
+.doc-row:hover .doc-t { color: var(--accent); }
+.doc-row:hover .doc-arrow { transform: translateX(3px); opacity: 1; }
+.doc-num {
+  flex: 0 0 auto; width: 22px; height: 22px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 6px; background: rgba(255,255,255,.055);
+  font-size: .7rem; font-weight: 600; color: var(--muted);
+  transition: background .16s var(--e), color .16s var(--e);
+}
+.doc-row:hover .doc-num { background: var(--accent-soft); color: var(--accent); }
+.doc-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.doc-t {
+  font-size: .84rem; font-weight: 500; color: var(--text);
+  transition: color .16s var(--e);
+}
+.doc-d { font-size: .74rem; line-height: 1.5; color: var(--muted); }
+.doc-arrow { flex: 0 0 auto; color: var(--muted); opacity: .5; transition: transform .16s var(--e), opacity .16s var(--e); }
+
+/* 设置行（开关等） */
+.set-row { display: flex; align-items: center; gap: 16px; padding: 4px 0 14px; }
+.set-info { flex: 1 1 auto; min-width: 0; }
+.set-name { font-size: .84rem; font-weight: 500; color: var(--text); margin: 0 0 3px; }
+.set-hint { font-size: .74rem; line-height: 1.5; color: var(--muted); }
+
+/* 内嵌确认区（取代 confirm()） */
+.sec-confirm {
+  margin-top: 12px; padding: 14px;
+  background: rgba(215,0,21,.06);
+  border: 1px solid rgba(248,113,113,.22);
+  border-radius: 10px;
+  animation: secConfirmIn .2s cubic-bezier(.32,.72,0,1) both;
+}
+.sec-confirm[hidden] { display: none; }
+
+/* ══════════════════════════════════════════════════════════════
+ * ★ 人机验证弹层：hidden 必须真的隐藏
+ *
+ * 故障（用户 2026-12-12 反馈「完全就是一个长条，一进去就有，
+ * 完全无法操作！」）：元素写了 hidden，但**内联** style 里也有
+ * display:flex —— 内联样式优先级高于 [hidden] 的 UA 规则，
+ * 于是 hidden 完全失效，弹层从页面加载起就一直盖在内容上面。
+ *
+ * 修法：用 !important 的 id 选择器把内联 display 压下去。
+ * ══════════════════════════════════════════════════════════════ */
+#sec-cap-mask[hidden] { display: none !important; }
+#sec-cap-mask {
+  position: fixed; inset: 0; z-index: 9999;
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+  /* ★ 2026-12-12：暗色遮罩。设置页底色是 #0a0a0b，这里必须同族，
+     不能再用 rgba(0,0,0,.55) 那种「盖在白底上」的中性黑。 */
+  background: rgba(6, 8, 11, .72);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  /* 遮罩本身淡入 */
+  animation: secCapMaskIn .18s cubic-bezier(.16, 1, .3, 1) both;
+}
+@keyframes secCapMaskIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+#sec-cap-box {
+  /* ★ 深色卡片，与验证组件（shadow DOM 内的 --surface #12151a）同色，
+     这样组件挂进来时看不到第二层边界。 */
+  background: #12151a;
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 16px; padding: 16px;
+  max-width: 392px; width: 100%;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, .55);
+  /* ★ 用户：「浮层没有出场动画！」—— 非线性上浮入场，
+     用和组件内部一致的 --ease-out 手感，不叠加第二套缓动。 */
+  animation: secCapBoxIn .26s cubic-bezier(.32, .72, 0, 1) both;
+}
+@keyframes secCapBoxIn {
+  from { opacity: 0; transform: translateY(10px) scale(.985); }
+  to   { opacity: 1; transform: none; }
+}
+/* 退场：先收再隐，避免「啪」地消失 */
+#sec-cap-box.leaving {
+  animation: secCapBoxOut .17s cubic-bezier(.4, 0, 1, 1) both;
+}
+@keyframes secCapBoxOut {
+  from { opacity: 1; transform: none; }
+  to   { opacity: 0; transform: translateY(6px) scale(.99); }
+}
+
+/* ★ 2026-12-12 用户：「哪来的取消按钮！」—— #sec-cap-close 已删除。
+   出口改成「点遮罩空白处 / Esc」，不再放一个和验证流程无关的按钮。 */
+
+@keyframes secConfirmIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+.sec-confirm-p {
+  margin: 0 0 10px; font-size: .77rem; line-height: 1.55; color: #fca5a5;
+  /* 展开区域也必须有非线性过渡 */
+  animation: secConfirmIn .22s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+/* 尊重系统「减少动态」：全部动效关闭，直接到终态 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+  .side-item, .sec-head, .sec-status, .sec-group {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
 </style>
 </head>
 <body>
@@ -89,6 +537,10 @@ body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;backgr
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
       隐私与权限
     </button>
+    <button class="side-item" data-nav="security">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      安全
+    </button>
     <button class="side-item" data-nav="update">
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>
       更新
@@ -103,6 +555,169 @@ body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;backgr
 
 <main class="main">
   <!-- 常规 -->
+  <!-- 安全 -->
+  <section data-nav-panel="security" style="display:none">
+    <div class="sec-wrap">
+
+      <header class="sec-head">
+        <h1 class="sec-h1">安全</h1>
+        <p class="sec-sub">双重验证保护你的账号设置</p>
+      </header>
+
+      <!-- 状态行：一行说清，不用大卡片 -->
+      <div class="sec-status" id="sec-status">
+        <span class="sec-dot" id="sec-dot"></span>
+        <span class="sec-status-tx" id="sec-state">正在检测…</span>
+        <span class="sec-status-badge" id="sec-badge"></span>
+      </div>
+
+      <!-- 修改密码（入口，弹窗在页面末尾） -->
+      <section class="sec-group" id="sec-change-card" hidden>
+        <h2 class="sec-h2">修改密码</h2>
+        <div class="set-row">
+          <div class="set-info">
+            <div class="set-name">双重验证密码</div>
+            <div class="set-hint">修改后旧的恢复码会作废，系统会给你新的</div>
+          </div>
+          <button class="sec-btn" id="sec-change-open" type="button">修改…</button>
+        </div>
+      </section>
+
+      <!-- 用恢复码重置密码
+           ★ 2026-12-11 用户要求：「恢复码」那一栏根本不需要 —— 已删除上半部分
+             （标题「恢复码」+ 重新生成按钮 + WebP 展示 + 一次性下载）。
+             保留下半部分的重置表单，供忘记密码时自救。 -->
+      <section class="sec-group" id="sec-recovery-card" hidden>
+        <div>
+          <h2 class="sec-h2">用恢复码重置密码</h2>
+          <p class="sec-p" style="margin-bottom:12px;">忘记当前密码时，输入一个未用过的恢复码设置新密码。</p>
+          <div class="sec-form">
+            <div class="sec-field">
+              <label class="sec-label" for="sec-recover-code">恢复码（8 位）</label>
+              <input class="sec-inp" id="sec-recover-code" type="text" maxlength="8"
+                     autocomplete="off" spellcheck="false" placeholder="输入恢复码">
+            </div>
+            <div class="sec-field">
+              <label class="sec-label" for="sec-recover-pwd">新密码</label>
+              <input class="sec-inp" id="sec-recover-pwd" type="password" maxlength="8"
+                     autocomplete="off" spellcheck="false" placeholder="8 位新密码">
+            </div>
+            <div class="sec-field">
+              <label class="sec-label" for="sec-recover-pwd2">再输一次</label>
+              <input class="sec-inp" id="sec-recover-pwd2" type="password" maxlength="8"
+                     autocomplete="off" spellcheck="false" placeholder="再输一次新密码">
+            </div>
+          </div>
+          <div class="sec-msg" id="sec-recover-msg" role="alert"></div>
+          <div class="sec-actions">
+            <button class="sec-btn primary" id="sec-recover-btn" type="button">重置密码</button>
+          </div>
+          <!-- ★ 2026-12-12：重置成功后，旧码全部作废并生成全新的 8 个恢复码。
+               新码明文只在这次响应里返回一次，服务端不留可再取出的副本，
+               所以必须在这里立刻展示出来让用户保存，否则恢复码就永久丢了。 -->
+          <div id="sec-recover-new" hidden style="margin-top:16px;">
+            <div class="sec-label" style="margin-bottom:6px;">新的恢复码（只显示这一次）</div>
+            <div id="sec-recover-new-list"
+                 style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;
+                        padding:12px;border-radius:10px;background:var(--surface-2,#f5f5f7);
+                        font:600 13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;
+                        color:var(--text,#1d1d1f);letter-spacing:.06em;"></div>
+            <p class="sec-p" style="margin:8px 0 0;font-size:12px;opacity:.72;">
+              旧的恢复码已全部作废。请立即抄写保存，离开本页后无法再次查看。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 作废双重验证
+           ★ 2026-12-11 用户报障：「我根本没有看到作废2FA密码在哪里！」
+
+           「作废」≠「停用」：
+             · 停用 = 立刻彻底关掉 2FA（这类入口保持永久移除）
+             · 作废 = 发起关闭申请 → 进入 24 小时冷却 → 期间随时可撤销
+                      → 冷却到期才真正销毁
+
+           用户明确要求的语义：
+             ① 作废后进入 24h 冷却，立即发邮件通知
+             ② 冷却期间如果输入正确密码 → 冷却撤销（并再发一封邮件）
+             ③ 不管密码对不对，都可以直接从客户端取消作废 -->
+      <section class="sec-group" id="sec-revoke-card" hidden>
+        <h2 class="sec-h2">作废双重验证</h2>
+        <p class="sec-p">作废后会进入 24 小时冷却，期间双重验证仍然有效、恢复码也仍可用。冷却结束后才会真正关闭。</p>
+
+        <div class="sec-msg" id="sec-revoke-msg" role="status"></div>
+
+        <!-- 状态一：未发起 -->
+        <div id="sec-revoke-idle">
+          <div class="sec-actions">
+            <button class="sec-btn danger" id="sec-revoke-start" type="button">作废双重验证</button>
+          </div>
+        </div>
+
+        <!-- 状态二：两步内联确认（不使用原生 confirm） -->
+        <div id="sec-revoke-confirm" class="sec-note danger" hidden>
+          <p class="sec-note-text">
+            确定要作废双重验证吗？<br>
+            这会进入 <b>24 小时冷却</b>。期间你可以随时回来撤销。
+          </p>
+          <div class="sec-actions">
+            <button class="sec-btn" id="sec-revoke-cancel2" type="button">再想想</button>
+            <button class="sec-btn danger" id="sec-revoke-confirm-btn" type="button">确认作废</button>
+          </div>
+        </div>
+
+        <!-- 状态三：冷却进行中 -->
+        <div id="sec-revoke-cooling" hidden>
+          <div class="sec-note danger">
+            <p class="sec-note-text">
+              <b>作废申请已提交</b>，正在冷却中。<br>
+              剩余 <b id="sec-revoke-left">24 小时</b>。冷却结束后双重验证才会关闭。<br>
+              这期间双重验证仍然有效。
+            </p>
+          </div>
+
+          <!-- ★ 2026-12-12 定稿：作废**不要求** 2FA 密码。
+               理由：作废流程存在的唯一前提就是用户忘了密码/丢了恢复码。
+               在忘记密码的入口要求输入密码 = 让这个入口永远不可用。
+               安全性来自「24h 冷却 + 绑定邮箱告警 + 一次性撤销链接」：
+               攻击者最多发起一次申请，账号主人立刻收到邮件并在 24h 内撤销，
+               期间 2FA 与恢复码全部照旧有效 —— 攻击者零收益。 -->
+          <div class="sec-msg" id="sec-revoke-pwd-msg" role="alert"></div>
+          <div class="sec-actions">
+            <button class="sec-btn" id="sec-revoke-undo" type="button">撤销作废</button>
+          </div>
+          <p class="sec-p sec-p-sm">
+            忘记密码也没关系 —— 上面这个「撤销作废」按钮不校验密码，直接点就能取消。
+          </p>
+        </div>
+      </section>
+
+      <!-- 人机验证弹层（作废 / 重置密码共用）
+           复用 twofa-captcha-bundle.js 的滑动拼图组件，不整页跳转。
+           ★ 2026-12-12：样式移到上面的 CSS，这里**不再写内联 display**，
+             否则会覆盖 hidden 导致弹层常驻（用户反馈「一进去就有，无法操作」）。
+           ★ 2026-12-12 用户：「哪来的取消按钮！」—— 取消按钮已删除。
+             出口保留「点遮罩空白 / Esc」，用户随时能退出，但不放一个
+             和验证本身无关的按钮在卡片里。 -->
+      <div id="sec-cap-mask" hidden>
+        <div id="sec-cap-box">
+          <div id="sec-cap-frame"></div>
+        </div>
+      </div>
+
+      <!--
+        ★ 停用保护的入口已永久移除（2026-12-10）。
+        用户要求「删除所有停用 2FA 的入口」——
+        启用后只能由管理员离线清理数据来撤销，任何客户端都不能停用。
+        注意：上面新增的是「作废」（24h 冷却 + 可撤销），不是「停用」。
+      -->
+
+    </div>
+
+
+
+  </section>
+
   <section data-nav-panel="general">
     <div class="sec-title">常规</div>
     <div class="sec-desc">基础展示与身份同步设置</div>
@@ -129,11 +744,11 @@ body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;backgr
         </div>
         <div class="row">
           <div class="info"><div class="name">背景不透明度</div><div class="hint">越高图片越清晰（文字可读性会降低）</div></div>
-          <input type="range" id="s-bg-opacity" min="10" max="100" step="5" value="70" style="width:150px;accent-color:#5eead4;flex-shrink:0;">
+          <input type="range" id="s-bg-opacity" min="10" max="100" step="5" value="70" style="width:150px;accent-color:#30d5b9;flex-shrink:0;">
         </div>
         <div class="row">
           <div class="info"><div class="name">背景亮度</div><div class="hint">亮度越低画面越暗、文字越易读</div></div>
-          <input type="range" id="s-bg-brightness" min="40" max="160" step="5" value="100" style="width:150px;accent-color:#5eead4;flex-shrink:0;">
+          <input type="range" id="s-bg-brightness" min="40" max="160" step="5" value="100" style="width:150px;accent-color:#30d5b9;flex-shrink:0;">
         </div>
         <div id="s-bg-preview" style="display:none;margin-top:10px;width:100%;height:80px;border-radius:10px;background-size:cover;background-position:center;border:1px solid var(--border);"></div>
       </div>
@@ -240,6 +855,13 @@ body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;backgr
       </div>
       <div class="row">
         <div class="info">
+          <div class="name">新消息提示音</div>
+          <div class="hint">收到他人消息时播放一声轻提示</div>
+        </div>
+        <label class="tgl"><input type="checkbox" id="s-notify-sound"><span class="tr"></span></label>
+      </div>
+      <div class="row">
+        <div class="info">
           <div class="name">常驻在线</div>
           <div class="hint">不打开编程猫/官网页面也保持连接，能收到私聊、举报、协作通知；关闭后仅在页面打开时连接（更省资源）</div>
         </div>
@@ -284,7 +906,7 @@ body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;backgr
         </div>
         <label class="tgl"><input type="checkbox" id="s-auto-invite" checked><span class="tr"></span></label>
       </div>
-      <div style="margin-top:14px;padding:12px 14px;background:rgba(94,234,212,.05);border:1px solid rgba(94,234,212,.18);border-radius:10px;font-size:.78rem;color:var(--muted);line-height:1.8;">
+      <div style="margin-top:14px;padding:12px 14px;background:rgba(48,213,185,.05);border:1px solid rgba(48,213,185,.18);border-radius:10px;font-size:.78rem;color:var(--muted);line-height:1.8;">
         想了解分享链接 / 邮件邀请是怎么安全实现的？
         <a class="link" data-cc-link="/security/" target="_blank" rel="noopener">查看《权限与原理说明》全章节 →</a>
       </div>
@@ -293,38 +915,78 @@ body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;backgr
 
   <!-- 隐私与权限 -->
   <section data-nav-panel="privacy" style="display:none">
-    <div class="sec-title">隐私与权限</div>
-    <div class="sec-desc">数据披露与控制
-      <a class="link" data-cc-link="/security/" target="_blank" rel="noopener">《权限与原理说明》 →</a>
-    </div>
+    <div class="sec-wrap">
 
-    <div class="card">
-      <div class="card-title">权限与原理 <span class="badge">章节直达</span></div>
-      <div style="display:flex;flex-wrap:wrap;gap:10px;">
-        <a class="btn btn-ghost" data-cc-link="/security/#ch-cookie" target="_blank" rel="noopener">1. Cookie 授权</a>
-        <a class="btn btn-ghost" data-cc-link="/security/#ch-notify" target="_blank" rel="noopener">2. 通知权限</a>
-        <a class="btn btn-ghost" data-cc-link="/security/#ch-hosts" target="_blank" rel="noopener">3. 站点访问权限</a>
-        <a class="btn btn-ghost" data-cc-link="/security/#ch-sharecode" target="_blank" rel="noopener">4. Share-Code</a>
-        <a class="btn btn-ghost" data-cc-link="/security/#ch-emailjoin" target="_blank" rel="noopener">5. 邮件进入协作</a>
-        <a class="btn btn-ghost" data-cc-link="/security/#ch-transition" target="_blank" rel="noopener">6. 过渡页与预加载</a>
-        <a class="btn btn-ghost" data-cc-link="/security/#ch-data" target="_blank" rel="noopener">7. 数据收集与隐私</a>
-      </div>
-    </div>
+      <header class="sec-head">
+        <h1 class="sec-h1">隐私与权限</h1>
+        <p class="sec-sub">我们读了什么、为什么要读、你能否关掉</p>
+      </header>
 
-    <div class="card">
-      <div class="row">
-        <div class="info">
-          <div class="name">允许他人查看详细状态
-            <a class="q" data-cc-link="/security/#ch-hosts" target="_blank" rel="noopener" title="说明">?</a>
-          </div>
-          <div class="hint">关闭后他人只能看到「在线 / 离线 / 创作中」；详细状态包含「在官网」「创作中(不在此页面)」等</div>
+      <!-- 章节列表：有序、可点，不用按钮墙 -->
+      <section class="sec-group">
+        <h2 class="sec-h2">权限与原理</h2>
+        <p class="sec-p">七节，每节说明一项权限。点开看细节。</p>
+
+        <div class="doc-list">
+          <a class="doc-row" data-cc-link="/security/#ch-cookie" target="_blank" rel="noopener">
+            <span class="doc-num">1</span>
+            <span class="doc-main"><span class="doc-t">Cookie 授权</span><span class="doc-d">读取编程猫与 Pickcat 登录态，用于确认两个平台是否同一账号</span></span>
+            <svg class="doc-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </a>
+          <a class="doc-row" data-cc-link="/security/#ch-notify" target="_blank" rel="noopener">
+            <span class="doc-num">2</span>
+            <span class="doc-main"><span class="doc-t">通知权限</span><span class="doc-d">有新消息时弹系统通知，可随时在浏览器设置里关闭</span></span>
+            <svg class="doc-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </a>
+          <a class="doc-row" data-cc-link="/security/#ch-hosts" target="_blank" rel="noopener">
+            <span class="doc-num">3</span>
+            <span class="doc-main"><span class="doc-t">站点访问权限</span><span class="doc-d">扩展在哪些网站生效，以及为什么需要这些站点</span></span>
+            <svg class="doc-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </a>
+          <a class="doc-row" data-cc-link="/security/#ch-sharecode" target="_blank" rel="noopener">
+            <span class="doc-num">4</span>
+            <span class="doc-main"><span class="doc-t">Share-Code</span><span class="doc-d">作品分享码的生成与使用方式</span></span>
+            <svg class="doc-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </a>
+          <a class="doc-row" data-cc-link="/security/#ch-emailjoin" target="_blank" rel="noopener">
+            <span class="doc-num">5</span>
+            <span class="doc-main"><span class="doc-t">邮件进入协作</span><span class="doc-d">通过邮件邀请加入协作项目的流程</span></span>
+            <svg class="doc-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </a>
+          <a class="doc-row" data-cc-link="/security/#ch-transition" target="_blank" rel="noopener">
+            <span class="doc-num">6</span>
+            <span class="doc-main"><span class="doc-t">过渡页与预加载</span><span class="doc-d">页面跳转时的过渡动画与资源预取</span></span>
+            <svg class="doc-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </a>
+          <a class="doc-row" data-cc-link="/security/#ch-data" target="_blank" rel="noopener">
+            <span class="doc-num">7</span>
+            <span class="doc-main"><span class="doc-t">数据收集与隐私</span><span class="doc-d">我们存了什么、不存什么、存在哪里</span></span>
+            <svg class="doc-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </a>
         </div>
-        <label class="tgl"><input type="checkbox" id="s-detailed" checked><span class="tr"></span></label>
-      </div>
-      <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
-        <a class="btn btn-ghost" href="privacy.html" target="_blank" rel="noopener">隐私政策</a>
-        <button class="btn btn-danger" id="s-reset">恢复默认设置</button>
-      </div>
+      </section>
+
+      <!-- 可见性开关 -->
+      <section class="sec-group">
+        <h2 class="sec-h2">状态可见性</h2>
+        <div class="set-row">
+          <div class="set-info">
+            <div class="set-name">允许他人查看详细状态</div>
+            <div class="set-hint">关闭后他人只能看到「在线 / 离线 / 创作中」</div>
+          </div>
+          <label class="tgl"><input type="checkbox" id="s-detailed" checked><span class="tr"></span></label>
+        </div>
+      </section>
+
+      <!-- 危险操作 -->
+      <section class="sec-group">
+        <h2 class="sec-h2">其他</h2>
+        <div class="sec-actions">
+          <a class="sec-btn" href="privacy.html" target="_blank" rel="noopener">隐私政策</a>
+          <button class="sec-btn danger" id="s-reset">恢复默认设置</button>
+        </div>
+      </section>
+
     </div>
   </section>
 
@@ -337,7 +999,7 @@ body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;backgr
       <div class="about-row">
         <img src="icon48.png" alt="">
         <div>
-          <div style="font-weight:700;">CodeChat <span id="up-cur-ver" class="badge"></span> <span id="up-channel" class="badge" style="background:rgba(94,234,212,.06)"></span></div>
+          <div style="font-weight:700;">CodeChat <span id="up-cur-ver" class="badge"></span> <span id="up-channel" class="badge" style="background:rgba(48,213,185,.06)"></span></div>
           <div id="up-status" style="font-size:.8rem;color:var(--muted);margin-top:6px;">尚未检查</div>
         </div>
       </div>
@@ -393,5 +1055,70 @@ body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;backgr
 </main>
 <script src="config.js"></script>
 <script src="settings.js"></script>
+<!-- 人机验证组件（滑动拼图）—— 重置密码 / 作废双重验证都要先过验证 -->
+<!-- ★★★★★ 2026-12-12【修正：设置页是深色，不是白底】
+     这里原来写着「设置页是白底，组件必须走浅色」并硬设
+     window.__cc2faLight = true —— 但设置页的真实底色是 --bg:#0a0a0b。
+
+     结果：验证弹窗被刷成白色，嵌在 #0a0a0b 的深色界面里，
+     就是用户说的「设置页还是浅色！」（他指的是弹窗）。
+     而且浅色层当时还给 :host 铺了不透明白底，把卡片圆角盖掉 →
+     「还是没有圆角！」两个投诉是同一个错误决定造成的。
+
+     bundle 默认就是深色（CAP_CSS 本身为深色界面而写），
+     所以这里**什么都不用设**，保持默认即可。 -->
+<script src="twofa-captcha-bundle.js"></script>
+<script src="settings-security.js"></script>
+
+<!-- 修改密码弹窗必须挂在 body 顶层：
+     祖先若有 transform（面板入场动画），position:fixed 会相对祖先而非视口，
+     弹窗会被裁切、遮罩盖不满全屏。 -->
+<div class="sheet-mask" id="sec-sheet-mask" hidden>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sec-sheet-title">
+        <div class="sheet-head">
+          <h2 class="sheet-title" id="sec-sheet-title">修改密码</h2>
+          <button class="sheet-x" id="sec-sheet-x" type="button" aria-label="关闭">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <p class="sheet-sub">修改后旧的恢复码会作废，系统会给你新的。</p>
+
+        <div class="sec-form">
+          <div class="sec-field">
+            <label class="sec-label">当前密码</label>
+            <div class="pin">
+              <div class="pin-cells" id="sec-old-cells"></div>
+              <input class="pin-real" id="sec-old" type="password" maxlength="8"
+                     autocomplete="off" spellcheck="false" aria-label="当前密码">
+            </div>
+          </div>
+
+          <div class="sec-field">
+            <label class="sec-label">新密码</label>
+            <div class="pin">
+              <div class="pin-cells" id="sec-new-cells"></div>
+              <input class="pin-real" id="sec-new" type="password" maxlength="8"
+                     autocomplete="off" spellcheck="false" aria-label="新密码">
+            </div>
+          </div>
+
+          <div class="sec-field">
+            <label class="sec-label">再输一次新密码</label>
+            <div class="pin">
+              <div class="pin-cells" id="sec-new2-cells"></div>
+              <input class="pin-real" id="sec-new2" type="password" maxlength="8"
+                     autocomplete="off" spellcheck="false" aria-label="再输一次新密码">
+            </div>
+          </div>
+        </div>
+
+        <div class="sec-msg" id="sec-err" role="alert"></div>
+
+        <div class="sheet-actions">
+          <button class="sec-btn" id="sec-cancel" type="button">取消</button>
+          <button class="sec-btn primary" id="sec-save" type="button" disabled>保存新密码</button>
+        </div>
+      </div>
+    </div>
 </body>
 </html>

@@ -1,0 +1,830 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   CodeChat 首次安装引导页 · welcome.css
+   ★ 2026-11-06 重写：装配台 / 卡扣（22:27 按用户实拍再改）
+
+   视觉契约：
+     - 继承官网深色语义 token（值与 site.css :root 同步，不另造一套世界）
+     - 单屏工作台：任务轨道 + 装配台两栏，**没有右侧预览整栏**
+     - 图标用真实资源：两站 favicon + 扩展 icon128.png，不画占位字母
+     - 唯一编排重点是「卡扣咬合」，网格只作为装配台刻度
+     - 不写死 rgba(255,255,255,.08)，不出现 emoji，不出现管理路径
+   ══════════════════════════════════════════════════════════════════════════ */
+
+:root {
+    /* 深色主题（恢复）：与官网语义 token 同步 */
+    --cc-sf-0: #0b1215;
+    --cc-sf-1: #101a1e;
+    --cc-sf-2: rgba(255,255,255,.045);
+    --cc-sf-3: rgba(255,255,255,.075);
+    --cc-sf-4: rgba(255,255,255,.10);
+    --cc-bd-1: rgba(255,255,255,.07);
+    --cc-bd-2: rgba(255,255,255,.12);
+    --cc-bd-3: rgba(45,212,191,.34);
+    --cc-tx-1: rgba(255,255,255,.92);
+    --cc-tx-2: rgba(255,255,255,.66);
+    --cc-tx-3: rgba(255,255,255,.42);
+    --cc-tx-4: rgba(255,255,255,.26);
+    --cc-accent: #5eead4;
+    --cc-accent-2: #2dd4bf;
+    --cc-on-accent: #06231f;
+    --cc-r-xs: 4px;
+    --cc-r-sm: 8px;
+    --cc-r-md: 12px;
+    --cc-r-lg: 16px;
+    --cc-glow: 0 0 0 3px rgba(45,212,191,.20);
+    --cc-sh-1: 0 2px 10px rgba(0,0,0,.30);
+    --cc-sh-2: 0 10px 34px rgba(0,0,0,.42);
+
+    --ob-e: cubic-bezier(.16, 1, .3, 1);
+    --ob-e-io: cubic-bezier(.65, 0, .35, 1);
+    --ob-accent-dyn: #0d5a36;
+    --ob-on-dyn: #ffffff;
+    --ob-splash: #0d5a36;
+    --ob-sx: 50%;
+    --ob-sy: 50%;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+::selection { background: var(--cc-accent-2); color: var(--cc-on-accent); }
+
+html { background: var(--cc-sf-0); }
+
+body.ob-body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--cc-sf-0);
+    color: var(--cc-tx-1);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    caret-color: var(--cc-accent);
+}
+
+input, textarea, button { font: inherit; caret-color: var(--cc-accent); }
+a { color: var(--cc-accent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+a:hover { color: var(--cc-accent-2); }
+button { cursor: pointer; }
+
+:focus-visible { outline: none; box-shadow: var(--cc-glow); border-radius: var(--cc-r-xs); }
+.ob-task:focus-visible, .ob-swatch:focus-visible { box-shadow: var(--cc-glow); }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--cc-sf-1); }
+::-webkit-scrollbar-thumb { background: var(--cc-sf-4); border: 2px solid var(--cc-sf-1); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--cc-bd-3); }
+
+.ob-sr {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+}
+.ob-skip {
+    position: absolute; left: 12px; top: -60px; z-index: 50;
+    padding: 8px 14px; border-radius: var(--cc-r-sm);
+    background: var(--cc-accent); color: var(--cc-on-accent);
+    font-size: 13px; font-weight: 600; text-decoration: none;
+    transition: top .18s var(--ob-e);
+}
+.ob-skip:focus { top: 12px; }
+
+/* ── 画布：粒子只画在装配台区域，页面其余部分保持安静 ── */
+.ob-field { position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: .7; }
+.ob-field canvas { width: 100%; height: 100%; display: block; }
+
+/* ── 顶栏 ── */
+.ob-top {
+    position: relative; z-index: 2;
+    flex: 0 0 64px; height: 64px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 32px;
+    border-bottom: 1px solid var(--cc-bd-1);
+    background: var(--cc-sf-0);
+}
+.ob-brand { display: flex; align-items: center; gap: 10px; color: var(--cc-accent); }
+.ob-logo { width: 26px; height: 26px; border-radius: 7px; display: block; }
+.ob-brand span { color: var(--cc-tx-1); font-size: 13px; font-weight: 600; letter-spacing: .14em; }
+.ob-top-right { display: flex; align-items: center; gap: 18px; }
+.ob-chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12px; color: var(--cc-tx-2);
+    padding: 5px 12px; border: 1px solid var(--cc-bd-1); border-radius: 999px;
+}
+.ob-chip::before {
+    content: ''; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--cc-tx-3);
+}
+.ob-chip.is-ok::before { background: var(--cc-accent-2); }
+.ob-chip.is-bad::before { background: #e8a13b; }
+.ob-skip-btn {
+    background: none; border: 0; color: var(--cc-tx-2);
+    font-size: 13px; padding: 6px 4px; border-radius: var(--cc-r-xs);
+}
+.ob-skip-btn:hover { color: var(--cc-tx-1); }
+
+/* ── 两栏工作台：任务轨道 + 装配台 ── */
+.ob-main {
+    position: relative; z-index: 1;
+    flex: 1 1 auto; min-height: 0;
+    display: grid;
+    grid-template-columns: 248px minmax(0, 1fr);
+}
+
+.ob-rail {
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 34px 18px 24px 26px;
+    border-right: 1px solid var(--cc-bd-1);
+}
+.ob-rail-note { margin: 0 0 14px; font-size: 12px; color: var(--cc-tx-3); line-height: 1.7; }
+.ob-rail-foot { margin: auto 0 0; font-size: 12px; color: var(--cc-tx-3); line-height: 1.75; }
+
+.ob-task {
+    display: flex; align-items: center; gap: 12px;
+    width: 100%; padding: 14px 12px;
+    background: transparent; color: var(--cc-tx-1);
+    border: 1px solid transparent; border-radius: var(--cc-r-md);
+    text-align: left;
+    transition: background .22s var(--ob-e), border-color .22s var(--ob-e), transform .22s var(--ob-e);
+}
+.ob-task:hover { background: var(--cc-sf-2); }
+.ob-task.is-active { background: var(--cc-sf-3); border-color: var(--cc-bd-2); }
+.ob-task-mark {
+    flex: 0 0 14px; width: 14px; height: 14px; border-radius: 5px;
+    border: 1px solid var(--cc-bd-2); background: var(--cc-sf-1);
+    position: relative; transition: background .25s var(--ob-e), border-color .25s var(--ob-e);
+}
+.ob-task.is-active .ob-task-mark { border-color: var(--cc-accent-2); }
+.ob-task.is-done .ob-task-mark { background: var(--cc-accent-2); border-color: var(--cc-accent-2); }
+.ob-task.is-done .ob-task-mark::after {
+    content: ''; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px;
+    border: solid var(--cc-on-accent); border-width: 0 2px 2px 0; transform: rotate(42deg);
+}
+.ob-task-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ob-task-tx b { font-size: 14px; font-weight: 600; }
+.ob-task-tx i { font-size: 12px; font-style: normal; color: var(--cc-tx-3); }
+
+/* ── 中央装配台 ── */
+.ob-stage {
+    position: relative; overflow: hidden;
+    padding: 34px 44px 30px;
+    min-width: 0;
+}
+.ob-stage::before {
+    content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 62%;
+    background-image: repeating-linear-gradient(90deg, var(--cc-bd-1) 0 1px, transparent 1px 48px);
+    opacity: .5; pointer-events: none;
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 45%, #000 75%, transparent);
+    mask-image: linear-gradient(to bottom, transparent, #000 45%, #000 75%, transparent);
+}
+.ob-stage::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none;
+    background: var(--ob-splash); opacity: 0;
+}
+.ob-stage.is-splash::after { animation: ob-splash 620ms var(--ob-e) forwards; }
+@keyframes ob-splash {
+    0%   { opacity: .20; clip-path: circle(0% at var(--ob-sx) var(--ob-sy)); }
+    70%  { opacity: .10; }
+    100% { opacity: 0;   clip-path: circle(145% at var(--ob-sx) var(--ob-sy)); }
+}
+.ob-stage-head { position: relative; z-index: 1; max-width: 640px; }
+.ob-stage-head h1 {
+    margin: 0 0 10px; font-size: clamp(26px, 2.6vw, 38px);
+    line-height: 1.22; letter-spacing: -.025em; font-weight: 650;
+    text-wrap: balance;
+}
+.ob-stage-sub { margin: 0; font-size: 14px; color: var(--cc-tx-2); max-width: 62ch; }
+
+.ob-panel { position: relative; z-index: 1; }
+.ob-panel[hidden] { display: none; }
+.ob-panel.is-entering { animation: ob-panel-in 420ms var(--ob-e) both; }
+@keyframes ob-panel-in {
+    from { opacity: 0; clip-path: inset(0 0 100% 0); transform: translateY(8px); }
+    to   { opacity: 1; clip-path: inset(0 0 0 0);   transform: translateY(0); }
+}
+
+/* ── 身份积木与卡槽 ── */
+.ob-assembly {
+    position: relative;
+    display: grid; grid-template-columns: minmax(0,1fr) 128px minmax(0,1fr);
+    gap: 20px; align-items: center;
+    margin: 32px 0 22px; min-height: 194px;
+}
+.ob-wires { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+.ob-wire {
+    stroke: var(--cc-accent-2); stroke-width: 1.25; opacity: 0;
+    stroke-dasharray: 420; stroke-dashoffset: 420;
+}
+.ob-assembly.is-scanning .ob-wire { animation: ob-wire 1.5s var(--ob-e-io) infinite; }
+.ob-assembly.is-scanning #ob-wire-pc { animation-duration: 1.9s; animation-delay: .12s; }
+@keyframes ob-wire {
+    0%   { opacity: 0;   stroke-dashoffset: 420; }
+    35%  { opacity: .55; }
+    100% { opacity: 0;   stroke-dashoffset: 0; }
+}
+
+.ob-block {
+    position: relative; z-index: 2;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding: 20px 14px 18px;
+    background: var(--cc-sf-1);
+    border: 1px solid var(--cc-bd-2);
+    border-radius: var(--cc-r-lg);
+    box-shadow: var(--cc-sh-1);
+    min-width: 0;
+    transition: border-color .3s var(--ob-e), box-shadow .3s var(--ob-e), transform .3s var(--ob-e);
+}
+#ob-block-sq::after, #ob-block-pc::before {
+    content: ''; position: absolute; top: 50%; width: 11px; height: 26px;
+    margin-top: -13px; background: var(--cc-sf-1);
+    border: 1px solid var(--cc-bd-2); border-radius: 0 5px 5px 0;
+}
+#ob-block-sq::after { right: -12px; border-left: 0; }
+#ob-block-pc::before { left: -12px; transform: scaleX(-1); }
+.ob-block[data-state="live"] { border-color: var(--cc-bd-3); box-shadow: var(--cc-sh-1), 0 0 0 1px var(--cc-bd-3); }
+.ob-block[data-state="missing"] { border-style: dashed; border-color: var(--cc-bd-2); }
+.ob-block[data-state="error"] { border-color: #a9752b; }
+.ob-block-top { display: flex; align-items: center; gap: 9px; }
+.ob-site-ic {
+    width: 26px; height: 26px; border-radius: 7px; display: block;
+    background: var(--cc-sf-2); object-fit: contain;
+}
+.ob-block-cap { font-size: 12px; letter-spacing: .06em; color: var(--cc-tx-2); }
+.ob-block-name {
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 15px; font-weight: 600;
+}
+.ob-block-state { font-size: 12px; color: var(--cc-tx-3); }
+.ob-block[data-state="live"] .ob-block-state { color: var(--cc-accent); }
+.ob-block[data-state="error"] .ob-block-state { color: #e8b168; }
+
+.ob-slot {
+    position: relative; z-index: 3;
+    width: 118px; height: 118px; justify-self: center;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+    border: 1px dashed var(--cc-bd-3); border-radius: 26px;
+    background: var(--cc-sf-0);
+    transition: border-color .3s var(--ob-e), background .3s var(--ob-e), transform .3s var(--ob-e);
+}
+.ob-slot-cap { font-size: 12px; color: var(--cc-tx-3); letter-spacing: .04em; }
+.ob-slot-uid {
+    font-size: 15px; font-weight: 600; letter-spacing: .06em;
+    font-variant-numeric: tabular-nums; color: var(--cc-accent);
+}
+.ob-slot[data-state="matched"] {
+    border-style: solid; border-color: var(--cc-accent-2);
+    background: var(--cc-sf-2);
+}
+.ob-slot[data-state="partial"] { border-color: #a9752b; }
+.ob-slot[data-state="error"] { border-color: #a9752b; }
+.ob-slot[data-state="open"] { animation: ob-breath 2.2s var(--ob-e-io) infinite; }
+@keyframes ob-breath { 0%,100% { transform: scale(1); } 50% { transform: scale(1.035); } }
+
+/* focal moment：唯一被编排的一次咬合 */
+.ob-assembly.is-match #ob-block-sq { animation: ob-snap-l 760ms var(--ob-e) both; }
+.ob-assembly.is-match #ob-block-pc { animation: ob-snap-r 760ms var(--ob-e) both; }
+.ob-assembly.is-match .ob-slot { animation: ob-lock 720ms var(--ob-e) both; }
+.ob-assembly.is-match::after {
+    content: ''; position: absolute; inset: -2px; z-index: 4; pointer-events: none;
+    border: 1px solid var(--cc-accent); border-radius: var(--cc-r-lg);
+    animation: ob-ring 900ms var(--ob-e) both;
+}
+@keyframes ob-snap-l { 0% { transform: translateX(0); } 62% { transform: translateX(16px); } 80% { transform: translateX(9px); } 100% { transform: translateX(0); } }
+@keyframes ob-snap-r { 0% { transform: translateX(0); } 62% { transform: translateX(-16px); } 80% { transform: translateX(-9px); } 100% { transform: translateX(0); } }
+@keyframes ob-lock { 0% { transform: scale(1); } 55% { transform: scale(.9); } 78% { transform: scale(1.06); } 100% { transform: scale(1); } }
+@keyframes ob-ring { 0% { opacity: .8; clip-path: inset(48% 48% 48% 48%); } 100% { opacity: 0; clip-path: inset(0 0 0 0); } }
+.ob-assembly.is-recoil #ob-block-sq { animation: ob-recoil 340ms var(--ob-e) both; }
+.ob-assembly.is-recoil #ob-block-pc { animation: ob-recoil 340ms var(--ob-e) both; }
+@keyframes ob-recoil { 0%,100% { transform: translateX(0); } 45% { transform: translateY(-6px); } }
+
+.ob-result {
+    margin: 0 0 4px; min-height: 24px;
+    font-size: 14px; color: var(--cc-tx-1);
+}
+.ob-result.is-ok { color: var(--cc-accent); }
+.ob-result.is-warn { color: #e8b168; }
+.ob-phase { margin: 0 0 18px; min-height: 20px; font-size: 12px; color: var(--cc-tx-3); }
+.ob-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+.ob-primary, .ob-ghost, .ob-file {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 38px; padding: 8px 18px;
+    border-radius: var(--cc-r-sm); font-size: 13px; font-weight: 600;
+    text-decoration: none; white-space: nowrap;
+    transition: transform .18s var(--ob-e), background .18s var(--ob-e), border-color .18s var(--ob-e), opacity .18s var(--ob-e);
+}
+.ob-primary { background: var(--cc-accent); color: var(--cc-on-accent); border: 1px solid var(--cc-accent); }
+.ob-primary:hover { background: var(--cc-accent-2); border-color: var(--cc-accent-2); transform: translateY(-1px); }
+/* ★ 禁用态：换中性底色而不是降透明度 ——
+   opacity:.45 会让按钮文字对比度掉到 2:1 以下，读不清。
+   禁用 ≠ 不可读（accessibility.md）。 */
+.ob-primary:disabled {
+    background: var(--cc-sf-3); color: var(--cc-tx-3); border-color: var(--cc-bd-1);
+    opacity: 1; cursor: not-allowed; transform: none;
+}
+.ob-ghost { background: var(--cc-sf-2); color: var(--cc-tx-1); border: 1px solid var(--cc-bd-2); }
+.ob-ghost:hover { background: var(--cc-sf-3); border-color: var(--cc-bd-3); }
+.ob-ghost:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ══════ 账号安全（2FA）步骤 ══════ */
+.ob-2fa { display: block; }
+.ob-2fa-lead {
+    margin: 0 0 18px;
+    font-size: 14px; line-height: 1.6; color: var(--cc-tx-2);
+}
+.ob-2fa-row { margin: 0 0 16px; }
+.ob-2fa-row[hidden] { display: none; }
+.ob-2fa-label {
+    display: block; margin: 0 0 6px;
+    font-size: 13px; font-weight: 600; color: var(--cc-tx-1);
+}
+/* ══ 8 位密码：八个正方形格子 ══
+   用户明确要求：8 位就给 8 个方格，不要一条长框。
+   真实 input 绝对定位压在格子上面（透明），承接键盘/粘贴/自动填充；
+   格子只是展示层，pointer-events:none 让点击穿透到 input。 */
+.ob-2fa-cells {
+    display: grid;
+    /* 显式 44px 列宽：不依赖 1fr 的分配行为，格子尺寸就是 44px，
+       整体宽度 = 8×44 + 7×8 = 408px，任何容器宽度下都一致。 */
+    grid-template-columns: repeat(8, 44px);
+    gap: 8px;
+    /* ★ 2026-12-12：之前是 width:100%，配合 1fr + aspect-ratio 1/1.18，
+       在 1200px 的引导页里每格被撑到 137×162px —— 输入 8 位密码占掉半屏，
+       又蠢又难扫。8 个格子必须服从「控件尺寸由内容决定」：
+       每格 44×52（可点区域达标，视觉克制），整体 8×44+7×8 = 408px，
+       在宽屏下左对齐，不再拉满。 */
+    width: auto;
+    max-width: 100%;
+    justify-content: start;
+    grid-auto-rows: 52px;
+    margin: 0 0 2px;
+}
+.ob-2fa-cells > i {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 52px;
+    box-sizing: border-box;
+    border: 1.5px solid var(--cc-bd-2);
+    border-radius: 10px;
+    background: var(--cc-sf-1);
+    font-family: inherit;
+    font-size: 20px;
+    font-weight: 600;
+    font-style: normal;
+    line-height: 1;
+    color: var(--cc-tx-1);
+    transition: border-color .13s ease, background .13s ease;
+    pointer-events: none;
+}
+.ob-2fa-cells > i.is-on {
+    border-color: var(--cc-tx-3);
+}
+.ob-2fa-cells > i.is-cur {
+    border-color: var(--cc-accent);
+    box-shadow: var(--cc-glow);
+}
+
+/* 真实输入框：铺满格子区域但完全透明 */
+.ob-2fa-row { position: relative; }
+.ob-2fa-input {
+    position: absolute;
+    left: 0;
+    /* ★ 2026-12-12：宽度改回与 8 格实际总宽一致（8×44 + 7×8 = 408px），
+       否则透明 input 会溢出格子区域，点击格子右侧空白也能聚焦，光标位置失真。 */
+    width: 408px;
+    max-width: 100%;
+    /* 覆盖到格子那一段（label 13px×1.4 + 6px 间距 ≈ 24px） */
+    top: 24px;
+    height: 52px;
+    box-sizing: border-box;
+    margin: 0; padding: 0;
+    font-family: inherit; font-size: 16px;
+    color: transparent;
+    background: transparent;
+    border: 0; border-radius: 10px;
+    caret-color: transparent;
+    opacity: 0;
+    cursor: text;
+    -webkit-appearance: none; appearance: none;
+}
+.ob-2fa-input:focus { outline: none; }
+.ob-2fa-hint {
+    display: block; margin: 6px 0 0;
+    font-size: 12.5px; line-height: 1.5; color: var(--cc-tx-3);
+}
+/* 强度条：颜色 + 长度双载体，不只靠颜色 */
+.ob-2fa-bar {
+    position: relative; display: block;
+    height: 4px; margin: 0 0 14px;
+    background: var(--cc-sf-3); border-radius: 2px; overflow: hidden;
+}
+.ob-2fa-bar[hidden] { display: none; }
+.ob-2fa-bar > i {
+    display: block; height: 100%; width: 0;
+    background: #aeaeb2; border-radius: 2px;
+    transition: width .22s var(--ob-e), background .22s ease;
+}
+.ob-2fa-bar.is-1 > i { width: 33%; background: #c2542f; }
+.ob-2fa-bar.is-2 > i { width: 66%; background: #b8860b; }
+.ob-2fa-bar.is-3 > i { width: 100%; background: var(--cc-accent); }
+
+.ob-2fa-err {
+    display: none; margin: 0 0 12px;
+    font-size: 13px; line-height: 1.45; color: #d70015;
+}
+.ob-2fa-err.is-on { display: block; }
+.ob-2fa-err.is-on::before { content: '⚠ '; }
+
+.ob-2fa-save { width: 100%; min-height: 48px; }
+
+/* ★★ 2026-12-12：hidden 失效的统一修复 ★★
+   这几个元素在 CSS 里显式写了 display:block / inline-flex，
+   作者样式永远压过 UA 的 [hidden]{display:none} ——
+   于是 JS 里 el.hidden = true 完全没作用。
+   用户看到的就是：「正在设置…」那条巨大青色条一直挂在页面上。
+   凡是可能被 JS 隐藏的，都必须补一条显式的 [hidden] 规则。 */
+.ob-2fa-save[hidden],
+.ob-2fa-hint[hidden],
+.ob-2fa-lead[hidden],
+.ob-primary[hidden] { display: none !important; }
+
+/* ══════════════════════════════════════════════════════════
+   2FA 完成态（2026-12-12 重做）
+   ──────────────────────────────────────────────────────────
+   之前的三个视觉硬伤：
+     ①「正在设置…」那条青色大横条没消失（save.hidden 被 inline-flex 覆盖）
+     ② 下载按钮 width:100% 拉成空洞长框，文字漂在中间
+     ③ 8 个恢复码裸平铺，和表单没有分隔，像一张没做完的表格
+   现在的结构：成功标题 → 说明 → 恢复码卡片 → 下载（一次性）→ 主操作
+   ══════════════════════════════════════════════════════════ */
+.ob-2fa-done { animation: obDoneIn .26s cubic-bezier(.16, 1, .3, 1) both; }
+.ob-2fa-done[hidden] { display: none; }
+@keyframes obDoneIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: none; }
+}
+
+/* 成功标题：打勾 + 一句话，给完成态一个明确的开始 */
+.ob-2fa-done-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0 0 8px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--cc-tx-1);
+}
+.ob-2fa-done-head > svg { flex: 0 0 auto; color: var(--cc-ok, #2dd4bf); }
+
+.ob-2fa-done > .ob-2fa-lead { margin: 0 0 14px; }
+
+/* 恢复码卡片：等宽 + 两列 + 独立底surface，一眼能抄 */
+.ob-2fa-codes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 0 0 14px;
+    padding: 12px;
+    background: var(--cc-sf-2, rgba(255, 255, 255, .04));
+    border: 1px solid var(--cc-bd-1, rgba(255, 255, 255, .08));
+    border-radius: 12px;
+}
+.ob-2fa-codes:empty { display: none; }
+
+/* 下载按钮：贴合内容宽度，不再拉满整行（!important 压过 .ob-btn-plain 的 width:100%） */
+.ob-2fa-done > .ob-btn-plain {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    width: auto !important;
+    min-height: 40px;
+    margin: 0 0 12px;
+    padding: 0 16px;
+}
+.ob-2fa-done > .ob-btn-plain:disabled {
+    color: var(--cc-tx-3);
+    border-color: var(--cc-bd-1);
+    cursor: default;
+}
+
+.ob-2fa-done > .ob-2fa-hint { margin: 0 0 18px; }
+
+/* 「我已保存，继续」是完成态的唯一主操作，给它应有的分量 */
+.ob-2fa-done > .ob-primary {
+    width: 100%;
+    min-height: 46px;
+    margin: 0;
+}
+.ob-2fa-codes > span {
+    display: block; padding: 9px 10px; text-align: center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 15px; font-weight: 600; letter-spacing: .06em;
+    color: var(--cc-tx-1); background: var(--cc-sf-1);
+    border-radius: 9px; user-select: all; -webkit-user-select: all;
+}
+.ob-btn-plain {
+    display: block; width: 100%; min-height: 44px; margin: 0 0 8px;
+    font-family: inherit; font-size: 14px; font-weight: 500;
+    color: var(--cc-accent); background: transparent;
+    border: 1px solid var(--cc-bd-2); border-radius: 11px; cursor: pointer;
+}
+.ob-btn-plain:hover { background: var(--cc-sf-2); }
+@media (max-width: 420px) {
+    .ob-2fa-codes { grid-template-columns: 1fr; }
+}
+.ob-file { background: var(--cc-sf-2); border: 1px dashed var(--cc-bd-2); color: var(--cc-tx-1); cursor: pointer; }
+.ob-file:hover { border-color: var(--cc-bd-3); }
+.ob-textlink { font-size: 13px; color: var(--cc-accent); }
+
+/* ── 外观：色带 + 舞台内小面板预览 + 背景图 ── */
+.ob-group { margin-bottom: 28px; }
+.ob-group-h { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.ob-group-p { margin: 0 0 16px; font-size: 13px; color: var(--cc-tx-2); max-width: 62ch; }
+.ob-swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+.ob-swatch {
+    display: flex; flex-direction: column; align-items: center; gap: 7px;
+    width: 92px; padding: 10px 8px;
+    background: var(--cc-sf-1); border: 1px solid var(--cc-bd-1);
+    border-radius: var(--cc-r-md); color: var(--cc-tx-2); font-size: 12px;
+    transition: border-color .2s var(--ob-e), transform .2s var(--ob-e), color .2s var(--ob-e);
+}
+.ob-swatch i { width: 100%; height: 30px; border-radius: var(--cc-r-xs); display: block; }
+.ob-swatch:hover { transform: translateY(-2px); border-color: var(--cc-bd-2); }
+.ob-swatch[aria-checked="true"] { border-color: var(--cc-accent-2); color: var(--cc-tx-1); }
+
+.ob-mini {
+    margin: 0 0 28px; max-width: 320px;
+    border: 1px solid var(--cc-bd-2); border-radius: var(--cc-r-lg);
+    overflow: hidden; background: var(--cc-sf-1);
+    background-size: cover; background-position: center;
+    box-shadow: var(--cc-sh-1);
+}
+.ob-mini-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 14px; border-bottom: 1px solid var(--cc-bd-1);
+    font-size: 12px; color: var(--cc-tx-2);
+}
+.ob-chat-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ob-accent-dyn); }
+.ob-mini-body { padding: 16px 13px 20px; display: flex; flex-direction: column; gap: 10px; }
+.ob-bubble {
+    align-self: flex-start; max-width: 84%;
+    padding: 8px 12px; border-radius: 12px 12px 12px 3px;
+    background: var(--cc-sf-3); color: var(--cc-tx-1); font-size: 12px;
+}
+.ob-bubble.is-me {
+    align-self: flex-end; border-radius: 12px 12px 3px 12px;
+    background: var(--ob-accent-dyn); color: var(--ob-on-dyn);
+}
+
+.ob-bg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.ob-bg-row input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.ob-bg-preview {
+    width: 104px; height: 62px; border-radius: var(--cc-r-sm);
+    border: 1px solid var(--cc-bd-1); background: var(--cc-sf-2);
+    background-size: cover; background-position: center;
+}
+.ob-bg-preview.is-empty { display: none; }
+.ob-sliders { margin-top: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 26px; max-width: 520px; }
+.ob-sliders label { font-size: 12px; color: var(--cc-tx-2); display: flex; justify-content: space-between; }
+.ob-sliders label span { font-variant-numeric: tabular-nums; color: var(--cc-tx-1); }
+.ob-sliders input[type="range"] { width: 100%; accent-color: var(--cc-accent-2); }
+.ob-hint { margin: 12px 0 0; min-height: 20px; font-size: 12px; color: var(--cc-tx-3); }
+.ob-hint.is-ok { color: var(--cc-accent); }
+.ob-hint.is-warn { color: #e8b168; }
+
+/* ── 底部 ── */
+.ob-foot {
+    position: relative; z-index: 2;
+    flex: 0 0 72px; height: 72px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 32px; border-top: 1px solid var(--cc-bd-1);
+    background: var(--cc-sf-0);
+}
+.ob-clasps { display: flex; align-items: center; gap: 9px; }
+.ob-clasp {
+    width: 11px; height: 11px; border-radius: 4px;
+    border: 1px solid var(--cc-bd-2); background: var(--cc-sf-1);
+    transition: background .3s var(--ob-e), border-color .3s var(--ob-e), transform .3s var(--ob-e);
+}
+.ob-clasp.is-on { background: var(--cc-accent-2); border-color: var(--cc-accent-2); transform: rotate(45deg); }
+.ob-clasps-tx { margin-left: 8px; font-size: 12px; color: var(--cc-tx-3); }
+.ob-foot-actions { display: flex; align-items: center; gap: 12px; }
+
+/* ── 降级与 noscript ── */
+.ob-fallback { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: var(--cc-sf-0); padding: 24px; }
+.ob-fallback[hidden] { display: none; }
+.ob-fallback-in { max-width: 460px; }
+.ob-fallback h2 { margin: 0 0 12px; font-size: 26px; }
+.ob-fallback p { margin: 0 0 22px; color: var(--cc-tx-2); line-height: 1.8; }
+.ob-noscript { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 32px; background: var(--cc-sf-0); text-align: center; }
+
+/* ── 响应式 ── */
+@media (max-width: 1240px) {
+    .ob-main { grid-template-columns: 214px minmax(0,1fr); }
+    .ob-stage { padding: 28px 30px 24px; }
+    .ob-assembly { gap: 12px; grid-template-columns: minmax(0,1fr) 108px minmax(0,1fr); }
+    .ob-slot { width: 104px; height: 104px; }
+    .ob-swatch { width: 80px; }
+}
+@media (max-width: 980px) {
+    body.ob-body { min-height: 100vh; }
+    .ob-main { grid-template-columns: 1fr; }
+    .ob-rail {
+        flex-direction: row; flex-wrap: wrap; align-items: center;
+        padding: 16px 22px; border-right: 0; border-bottom: 1px solid var(--cc-bd-1); gap: 8px;
+    }
+    .ob-rail-note, .ob-rail-foot { display: none; }
+    .ob-task { width: auto; flex: 1 1 180px; padding: 10px; }
+    .ob-stage { padding: 26px 22px; }
+    .ob-foot { padding: 0 22px; }
+}
+@media (max-width: 620px) {
+    .ob-top { padding: 0 16px; }
+    .ob-chip { display: none; }
+    .ob-stage-head h1 { font-size: 26px; }
+    .ob-assembly { grid-template-columns: 1fr; gap: 14px; min-height: 0; }
+    .ob-slot { width: 92px; height: 92px; }
+    .ob-wires { display: none; }
+    #ob-block-sq::after, #ob-block-pc::before { display: none; }
+    .ob-sliders { grid-template-columns: 1fr; }
+    .ob-foot { padding: 0 16px; height: auto; min-height: 72px; flex-wrap: wrap; gap: 10px; padding-top: 12px; padding-bottom: 12px; }
+    .ob-clasps-tx { display: none; }
+}
+
+/* ── 减少动态效果：保留状态、颜色与结果，去掉位移 ── */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: .001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .001ms !important;
+        scroll-behavior: auto !important;
+    }
+    .ob-field { display: none; }
+    .ob-panel.is-entering { opacity: 1; clip-path: none; transform: none; }
+    .ob-stage::after { display: none; }
+}
+
+/* ═══════════════════════════════════════════════════════
+   2026-11-29：授权确认面板（与引导页视觉统一）
+   ═══════════════════════════════════════════════════════ */
+.ob-consent { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
+.ob-consent-item {
+  background: var(--cc-sf-2);
+  border-left: 3px solid var(--cc-accent-2);
+  border-radius: 0 10px 10px 0;
+  padding: 12px 14px;
+}
+.ob-consent-item b { display: block; font-size: 13.5px; font-weight: 600; margin-bottom: 4px; color: var(--cc-tx-1); }
+.ob-consent-item span { display: block; font-size: 12.5px; line-height: 1.65; color: var(--cc-tx-3); }
+.ob-consent-item.is-warn { border-left-color: #d97706; background: rgba(217, 119, 6, .08); }
+.ob-consent-item.is-warn b { color: #f59e0b; }
+
+.ob-consent-checks { display: flex; flex-direction: column; gap: 9px; margin-bottom: 16px; }
+.ob-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 11px 13px;
+  background: var(--cc-sf-2);
+  border: 1px solid var(--cc-bd-1);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color .18s var(--ob-e), background .18s var(--ob-e);
+}
+.ob-check:hover { border-color: var(--cc-bd-2); background: var(--cc-sf-3); }
+.ob-check input[type="checkbox"] {
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: var(--cc-accent-2);
+  cursor: pointer;
+}
+.ob-check span { font-size: 13px; line-height: 1.6; color: var(--cc-tx-2); }
+.ob-check .ob-textlink { display: inline; }
+
+/* 锁定态：未授权时整个引导台不可用 */
+body.ob-locked .ob-rail,
+body.ob-locked .ob-stage-head,
+body.ob-locked .ob-panel:not(#ob-panel-consent) { pointer-events: none; }
+body.ob-locked .ob-task:not(.is-active) { opacity: .38; cursor: not-allowed; }
+body.ob-locked .ob-stage-head h1,
+body.ob-locked .ob-stage-head p { opacity: .5; }
+
+/* ══ 人机验证容器 ══ */
+/* ══ 人机验证浮层（2026-12-12 重做） ══
+   原来它是内联在表单里的一块 DOM（margin:14px 0 0），点「设置密码」后
+   验证码凭空插进页面下方 —— 没有遮罩、没有出场动画、视线也不会被带过去，
+   用户根本不知道发生了什么，只觉得「点了没反应 / 设置失败」。
+   按 apple-design：模态就该是模态 —— 遮罩 + 居中卡片 + 明确的出场，
+   并且必须有可见的关闭方式（Esc / 点遮罩），不能把人困住。 */
+.ob-2fa-cap {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    margin: 0;
+    background: rgba(8, 10, 14, .58);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+    animation: obCapFade .16s ease-out both;
+}
+.ob-2fa-cap[hidden] { display: none; }
+
+/* ★ 2026-12-12：退场动画。
+   浮层「啪」地消失完全没有收束感 —— 出场再讲究，退场潦草就等于没做完。
+   收起时整层淡出 + 卡片轻微下沉，180ms，比进场更短（退出要果断）。 */
+.ob-2fa-cap.is-leaving {
+    animation: obCapFadeOut .18s ease-in both;
+    pointer-events: none;
+}
+.ob-2fa-cap.is-leaving .ob-2fa-cap-frame {
+    animation: obCapOut .18s ease-in both;
+}
+@keyframes obCapFadeOut { from { opacity: 1; } to { opacity: 0; } }
+@keyframes obCapOut {
+    from { opacity: 1; transform: none; }
+    to   { opacity: 0; transform: translateY(6px) scale(.985); }
+}
+
+/* ★ 2026-12-12：验证通过后的成功态 —— 打勾占满卡片，替换掉验证组件 */
+.ob-2fa-cap-ok {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 18px;
+    color: var(--cc-ok, #2dd4bf);
+    font-size: 15px;
+    font-weight: 600;
+    animation: obCapOkIn .22s cubic-bezier(.16, 1, .3, 1) both;
+}
+.ob-2fa-cap-ok[hidden] { display: none; }
+@keyframes obCapOkIn {
+    from { opacity: 0; transform: scale(.92); }
+    to   { opacity: 1; transform: none; }
+}
+/* 通过时把验证组件本身藏掉，只留打勾，形成明确的「结束了」信号 */
+.ob-2fa-cap.is-passed > .ob-2fa-cap-frame > :not(.ob-2fa-cap-ok):not(.ob-2fa-cap-x) {
+    display: none !important;
+}
+
+/* 遮罩本身可点关闭 */
+.ob-2fa-cap::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+}
+
+.ob-2fa-cap-frame {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 0;
+    padding: 18px;
+    background: var(--cc-sf-1, #16181d);
+    border: 1px solid var(--cc-bd-1, rgba(255,255,255,.1));
+    border-radius: 16px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .46);
+    animation: obCapIn .22s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+/* 关闭按钮：右上角，44×44 可点区域 */
+.ob-2fa-cap-x {
+    position: absolute;
+    top: -12px;
+    right: -12px;
+    width: 34px;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--cc-bd-1, rgba(255,255,255,.14));
+    border-radius: 50%;
+    background: var(--cc-sf-2, #1e2026);
+    color: var(--cc-tx-2, #a1a1a6);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background .13s ease, color .13s ease;
+}
+.ob-2fa-cap-x:hover { background: #2a2d34; color: var(--cc-tx-1, #f5f5f7); }
+.ob-2fa-cap-x:focus-visible { outline: 2px solid var(--cc-accent, #0a84ff); outline-offset: 2px; }
+
+@keyframes obCapFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes obCapIn {
+    from { opacity: 0; transform: translateY(10px) scale(.97); }
+    to   { opacity: 1; transform: none; }
+}
+
+/* 尊重「减少动态效果」 */
+@media (prefers-reduced-motion: reduce) {
+    .ob-2fa-cap, .ob-2fa-cap-frame { animation: none; }
+}

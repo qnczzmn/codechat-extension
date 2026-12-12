@@ -62,6 +62,10 @@
         } catch (e) {}
     });
     bindToggle('s-notify', 'cm_enable_notify');
+    /* ★ 2026-12-12 用户报障：「无法在设置里关闭提示音！」
+       此前 content.js 一直读取 cm_notify_sound，但设置页从未写入过它，
+       这个键等于死键，提示音永远响。默认开（未设置时 !(=== false) 为 true）。 */
+    bindToggle('s-notify-sound', 'cm_notify_sound');
     /* dev239：「不在社区」算在线 —— 默认开（bindToggle 的 r[key] !== false 语义天然满足） */
     bindToggle('s-off-online', 'cm_off_community_online');
     // ★ 2026-09-19：常驻在线——不打开编程猫页也保持 WS（默认开）

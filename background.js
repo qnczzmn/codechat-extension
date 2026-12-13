@@ -157,6 +157,18 @@ _slog('boot', 'sid=' + _ccLogSid);
 let _lastServerMsgTime = 0;   // 最近一次收到任何服务器消息（含 heartbeat_ack）的时间
 let _lastStatusSent = null;   // 状态防抖：{ status, projectId, at }（同状态+同作品 5s 内不重发）
 let _lastSyncAt = 0;          // sync_online 防抖：1.5s 内多个页面同时请求只发一次
+/* ★★★★★ 2026-12-13【实时消息断线丢失】
+   用户反馈：不刷新页面就收不到新消息，刷新后才一次性全出来。
+
+   根因：服务端 /api/codemao/messages **早就支持 afterSeq 断线补齐**
+   （codemao-server.js:2090 注释「afterSeq=断线补齐（返回 seq>afterSeq 的消息）」），
+   但客户端从头到尾没用过 —— 每次都是打开面板时才全量拉一次。
+   于是 WS 断开期间（后台标签休眠、网络抖动、扩展被回收唤醒）收到的消息，
+   在这条连接上永久丢失，只能等下次打开面板全量拉才补回来。
+
+   现在：记住处理过的最大 seq，重连成功后按 afterSeq 增量补齐，
+   把漏掉的消息补推给页面。老消息没有 seq 的用 time 兜底（与服务端一致）。*/
+let _lastMsgSeq = 0;          // 已处理的最大消息 seq（断线补齐游标）
 let _tabStatuses = {};        // tabId -> { status, at, projectId }：各 tab 的最近上报，仅用于补 projectId；权威状态由活动标签页推导
 let _deadCheckTimer = null;   // 死连接检测定时器
 const DEAD_TIMEOUT = 30000;   // 30 秒无任何服务器消息 → 判定假死，主动断开重连
@@ -990,6 +1002,14 @@ function connectWS() {
                 });
             });
         }
+        /* ★★★★★ 2026-12-13【断线补齐】重连成功后按 afterSeq 增量拉取漏掉的消息
+           服务端支持 afterSeq（codemao-server.js:2090），客户端此前从未使用，
+           导致 WS 断开期间的消息在本连接上永久丢失，只能靠刷新页面全量拉回。
+           这里在每次 onopen 后补一次，把断线期间的消息补推给页面。
+           注意：用 setTimeout 稍等，避开与 sync_online 等首屏消息的拥塞。 */
+        if (currentUser) {
+            setTimeout(function () { try { _backfillMessagesOnReconnect(); } catch (e) {} }, 600);
+        }
         if (heartbeatTimer) clearInterval(heartbeatTimer);
         heartbeatTimer = setInterval(function() {
             if (ws && ws.readyState === WebSocket.OPEN) {
@@ -1091,6 +1111,15 @@ function connectWS() {
             // 转发社区公共消息到K4页面（用于社区频道）
             if (msg.type === 'new_message' || msg.type === 'message_recalled') {
                 notifyK4({ type: msg.type, projectId: null, message: msg.message || msg, msgId: msg.messageId || null });
+            }
+            /* ★ 2026-12-13【断线补齐游标】推进已处理的最大 seq。
+               WS 正常在线时靠这里前进，重连后 _backfillMessagesOnReconnect()
+               从该游标之后补拉，避免重复也避免漏。 */
+            if (msg.type === 'new_message' && msg.message) {
+                try {
+                    var _sq = Number(msg.message.seq || 0) || (Number(msg.message.time || 0) * 1000);
+                    if (_sq > _lastMsgSeq) _lastMsgSeq = _sq;
+                } catch (eSeq) {}
             }
             // ★ 社区私聊：收到别人发给我的 DM 时弹系统通知（正在看社区则跳过）
             if (msg.type === 'new_message' && msg.message && msg.message.to) {
@@ -2157,6 +2186,55 @@ function notifyContent(msg) {
             chrome.tabs.sendMessage(tab.id, msg).catch(function(){});
         });
     });
+}
+
+/* ★★★★★ 2026-12-13【断线补齐】重连后增量拉取漏掉的消息
+ * 背景：WS 断开期间（后台标签休眠、网络抖动、扩展被回收唤醒、标签页跨域导航）
+ *       服务端推的消息收不到。客户端原来只在打开面板时全量拉一次，
+ *       所以表现为「必须刷新页面才显示新消息」。
+ *       服务端 /api/codemao/messages 早就支持 afterSeq 增量补齐，客户端一直没用。
+ *
+ * 做法：记住已处理的最大 seq（_lastMsgSeq），重连后带 afterSeq 拉一次，
+ *       把 seq 更大的消息按原有 WS 通道格式（{type:'new_message', message}）
+ *       补推给页面，复用页面里现成的去重逻辑 —— 不会重复渲染已存在的消息。
+ *
+ * 失败不重试、不打扰用户：这只是一条尽力而为的补偿路径，
+ * 拉不到就等下次打开面板全量拉，行为不比原来更差。
+ */
+function _backfillMessagesOnReconnect() {
+    if (!currentUser) return;
+    var url = CC_SERVER + '/api/codemao/messages?limit=100';
+    if (_lastMsgSeq > 0) url += '&afterSeq=' + encodeURIComponent(_lastMsgSeq);
+    fetch(url, { credentials: 'include' })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            var msgs = Array.isArray(data) ? data : ((data && data.messages) || []);
+            if (!msgs.length) return;
+            /* 按 seq 升序处理，保证页面收到的顺序与真实发生顺序一致 */
+            msgs.sort(function (a, b) {
+                var sa = Number(a.seq || 0) || (Number(a.time || 0) * 1000);
+                var sb = Number(b.seq || 0) || (Number(b.time || 0) * 1000);
+                return sa - sb;
+            });
+            var _pushed = 0;
+            msgs.forEach(function (m) {
+                if (!m) return;
+                var s = Number(m.seq || 0) || (Number(m.time || 0) * 1000);
+                /* 只补比游标新的，避免重复 */
+                if (_lastMsgSeq > 0 && s <= _lastMsgSeq) return;
+                try {
+                    /* replay:true —— content.js:6830 据此走「静默补齐」：
+                       照常插入会话、刷新未读，但不重复响铃、不重复弹通知。
+                       这些消息在断线期间本该弹出过，用户已经错过；
+                       补拉阶段静默补上即可，吵第二遍反而烦。 */
+                    notifyContent({ type: 'new_message', message: m, replay: true });
+                    _pushed++;
+                } catch (e) {}
+                if (s > _lastMsgSeq) _lastMsgSeq = s;
+            });
+            if (_pushed) { try { _slog('backfill', '重连补齐 ' + _pushed + ' 条, seq=' + _lastMsgSeq); } catch (e) {} }
+        })
+        .catch(function () { /* 补拉失败静默 */ });
 }
 
 /* ★★★★★ 2026-12-12【把 storage 总线做成主通路，不再依赖 URL 白名单】

@@ -25,8 +25,27 @@ const crypto = require('crypto');
 
 const GRACE_MS = 30 * 60 * 1000;
 const COOLDOWN_MS = 24 * 60 * 60 * 1000;
-const ITER = 310000;
-const KEYLEN = 32;
+
+/* ★ L3 修复：PBKDF2 参数改为从 twofa-crypto.js 单一来源引入。
+ *   原实现在 twofa-store.js / twofa-crypto.js / twofa-server.js 各写一份
+ *   ITER=310000、KEYLEN=32，三处独立维护。任何一处被单独改动（例如为提速
+ *   调低 ITER）都会造成"同一密码在不同路径下算出不同 verifier"，
+ *   而这种不一致在测试里未必暴露（各模块自带测试，各自自洽）。
+ *   现在客户端侧统一以 twofa-crypto.js 为准；服务端仍是独立的一处
+ *   （跨进程不共享模块），但由 tests 里的"参数一致性"用例守住。*/
+const _cryptoParams = (function () {
+    try {
+        const m = require('./twofa-crypto.js');
+        if (m && typeof m.ITER === 'number' && typeof m.KEYLEN === 'number') {
+            return { ITER: m.ITER, KEYLEN: m.KEYLEN, DIGEST: m.DIGEST || 'sha256' };
+        }
+    } catch (e) {}
+    /* 兜底：模块缺失时用自己的常量，保持行为不变 */
+    return { ITER: 310000, KEYLEN: 32, DIGEST: 'sha256' };
+})();
+const ITER = _cryptoParams.ITER;
+const KEYLEN = _cryptoParams.KEYLEN;
+const DIGEST = _cryptoParams.DIGEST;
 
 /* ── 存储（chrome.storage.local 的抽象；测试里是内存 Map） ── */
 let _mem = {};

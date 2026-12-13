@@ -6620,6 +6620,35 @@ try {
             // ★ 2026-09-18：面板开着时收到对方的消息 → 立即算已读并回执（不等到发消息）
             if (String(msg.senderId) !== String(currentUser.id) && !_ccIsMe(msg.senderId)) _markSessionRead(otherId);
         } else if (!isAlreadyRead && !_ccIsMe(msg.senderId)) {
+            /* ★★★★★ 2026-12-13【自己发的消息仍弹「自己收到私聊」通知】
+               用户截图：刚发出去的消息，立刻收到标题「Test3 · 私聊」的系统通知，
+               正文就是自己刚打的那个字。
+
+               根因：上面这个 else-if 只用 _ccIsMe(msg.senderId) 判断归属。
+               而服务端 WS 广播时会把 senderId **改写成该连接认识的 legacy uid**
+               （codemao-server.js:16142-16147 的身份视角改写），
+               当 _ccIsMe 的身份缓存与改写后的形态对不上时，
+               自己发的消息被判成「别人发给我的」。
+
+               服务端其实已经给出权威归属（codemao-server.js:16149-16150）：
+                 toMe   = 这条消息的收件人就是本连接
+                 fromMe = 这条消息的发送人就是本连接
+               注释写明「客户端只要看这两个布尔值，不用再猜任何东西」。
+
+               现在优先采信 fromMe：只要服务端说这条是我发的，
+               就既不弹通知、也不加未读。老服务端不下发时才回退到 _ccIsMe。 */
+            var _dmFromMe = (typeof msg.fromMe === 'boolean')
+                ? msg.fromMe
+                : _ccIsMe(msg.senderId);
+            var _dmToMe = (typeof msg.toMe === 'boolean')
+                ? msg.toMe
+                : true;   /* 老服务端：进到 DM 处理即视为发给我 */
+
+            if (_dmFromMe || !_dmToMe) {
+                /* 自己发的 / 不是发给我的 —— 只入会话，绝不提醒 */
+                return;
+            }
+
             session.unread = (session.unread || 0) + 1;
             _updateDMUnreadBadge(otherId, session.unread);
             _updateBadge();
@@ -6627,7 +6656,7 @@ try {
             var senderName = msg.senderName || '某人';
             // ★ 2026-09-21：这个联系人被设为「免打扰」→ 页面气泡和系统通知都不弹（小红点照旧记）
             var _dmMuted = _dmIsMuted(otherId);
-            if (!_dmMuted && !_ccIsMe(msg.senderId)) {
+            if (!_dmMuted) {
                 var preview = msg.image ? '[图片]' : truncateText(msg.text || '');
                 notifyIOS({
                     title: senderName + ' · 私聊',

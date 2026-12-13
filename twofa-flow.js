@@ -95,9 +95,18 @@ async function runUnlock(args) {
         return { ok: false, code: 'captcha_replayed' };
     }
     _usedTokens.add(captchaToken);
-    /* 防止集合无限增长 */
-    if (_usedTokens.size > 200) {
+    /* 防止集合无限增长
+     * ★ L4 修复：原实现用 `_usedTokens.values().next().value` 取"最早"再删。
+     *   Set 的迭代顺序是**插入顺序**，这一取法本身没问题；真正的隐患是
+     *   它只在 size>200 时删一个，若同一轮里连续 add 多个（并发提交），
+     *   删掉的可能不是最旧的那个，且被删的 token 会在本地"复活"。
+     *   服务端 captcha nonce 是持久化且用过即焚的，所以这最多让客户端多发
+     *   一次必然被服务端拒绝的请求 —— 属 Low。这里改为按插入顺序批量裁剪，
+     *   并把上限与裁剪量分开，避免临界点抖动。*/
+    const _MAX_USED_TOKENS = 200;
+    while (_usedTokens.size > _MAX_USED_TOKENS) {
         const first = _usedTokens.values().next().value;
+        if (first === undefined) break;
         _usedTokens.delete(first);
     }
 

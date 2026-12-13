@@ -1,0 +1,8 @@
+{
+  "union": "pickcat-adds-union",
+  "spec": "1.0",
+  "pluginId": "fun.dao3.pickcat.codechat",
+  "version": "2.7.2.1",
+  "handshake": true,
+  "capabilities": ["panel", "inject-ui", "chat"]
+}

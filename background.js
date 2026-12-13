@@ -6893,3 +6893,92 @@ try {
         checkLogin();
     }
 } catch (e) {}
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * ★ 2026-12-13【Pickcat adds Union 接入】安装令牌生成与注册
+ *
+ * 规范：PCP-1 v1.0 · 6. 安装令牌生命周期 / 5.4 L3 注册与校验
+ *
+ * 生命周期：
+ *   生成：扩展首次安装时生成随机令牌（crypto.randomUUID 去连字符）
+ *   存储：仅存 chrome.storage.local，键名 union.installToken
+ *   绑定：注册时同时提交 chrome.runtime.id，服务端保证一个扩展 ID 只有一个有效令牌
+ *   轮换：chrome.runtime.onInstalled 且 reason === 'install' 时生成新令牌
+ *   失效：卸载后服务端记录保留；不得写入日志或同步到远端
+ *
+ * ★ 为什么并入 background.js 而不是单独开一个 service_worker：
+ *   MV3 只允许一个 background service worker，manifest 里写第二个会直接报错。
+ * ════════════════════════════════════════════════════════════════════════ */
+var _UNION_API = 'https://pua.dao5.fun/api/v1';
+var _UNION_PLUGIN_ID = 'fun.dao3.pickcat.codechat';
+var _UNION_TOKEN_KEY = 'union.installToken';
+
+/* 规范 6：建议 crypto.randomUUID() 并去除连字符 */
+function _ccUnionNewToken() {
+    try {
+        if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+            return crypto.randomUUID().replace(/-/g, '');
+        }
+    } catch (e) { /* 落到兜底 */ }
+    try {
+        var b = new Uint8Array(16);
+        crypto.getRandomValues(b);
+        var s = '';
+        for (var i = 0; i < b.length; i++) s += ('0' + b[i].toString(16)).slice(-2);
+        return s;
+    } catch (e2) { return ''; }
+}
+
+/* 规范 5.4.1：注册安装令牌 */
+function _ccUnionRegister(token) {
+    try {
+        return fetch(_UNION_API + '/presence/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                installToken: token,
+                extensionId: chrome.runtime.id,
+                pluginId: _UNION_PLUGIN_ID,
+                version: chrome.runtime.getManifest().version
+            })
+        }).then(function (r) { return r.json().catch(function () { return {}; }); });
+    } catch (e) { return Promise.resolve(null); }
+}
+
+/* 确保有令牌并注册一次 */
+function _ccUnionEnsureRegistered() {
+    try {
+        return new Promise(function (resolve) {
+            chrome.storage.local.get(_UNION_TOKEN_KEY, function (r) {
+                var t = (r && r[_UNION_TOKEN_KEY]) || '';
+                if (t) {
+                    _ccUnionRegister(t).then(function (j) { resolve({ token: t, resp: j }); })
+                                       .catch(function () { resolve({ token: t, resp: null }); });
+                    return;
+                }
+                var nt = _ccUnionNewToken();
+                if (!nt) { resolve({ token: '', resp: null }); return; }
+                var o = {}; o[_UNION_TOKEN_KEY] = nt;
+                try { chrome.storage.local.set(o); } catch (e) {}
+                _ccUnionRegister(nt).then(function (j) { resolve({ token: nt, resp: j }); })
+                                    .catch(function () { resolve({ token: nt, resp: null }); });
+            });
+        });
+    } catch (e) { return Promise.resolve({ token: '', resp: null }); }
+}
+
+/* 规范 6：轮换 —— 重新安装（reason === 'install'）时生成新令牌 */
+try {
+    chrome.runtime.onInstalled.addListener(function (details) {
+        if (details && details.reason === 'install') {
+            var nt = _ccUnionNewToken();
+            if (!nt) return;
+            var o = {}; o[_UNION_TOKEN_KEY] = nt;
+            try { chrome.storage.local.set(o); } catch (e) {}
+            _ccUnionRegister(nt).catch(function () { /* 失败不重试，等下次启动 */ });
+        }
+    });
+} catch (e) { /* 忽略 */ }
+
+/* 启动时也确保已注册（覆盖后台脚本被回收后重启的情况） */
+try { _ccUnionEnsureRegistered(); } catch (e) { /* 忽略 */ }

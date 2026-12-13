@@ -29,7 +29,8 @@
     "https://pickcat.dao3.fun/*",
     "https://64mowan.top/*",
     "https://*.64mowan.top/*",
-    "https://raw.githubusercontent.com/*"
+    "https://raw.githubusercontent.com/*",
+    "https://pua.dao5.fun/*"
   ],
   "content_scripts": [
     {
@@ -129,6 +130,16 @@
       ],
       "run_at": "document_start",
       "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://pua.dao5.fun/*",
+        "https://pickcat.dao3.fun/*"
+      ],
+      "js": [
+        "union-client.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "options_ui": {
@@ -174,7 +185,16 @@
       "matches": [
         "<all_urls>"
       ]
+    },
+    {
+      "resources": [
+        "pickcat-union/probe.json"
+      ],
+      "matches": [
+        "https://pua.dao5.fun/*"
+      ]
     }
   ],
-  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsVMKsdvF6so62ug9xAzJ65/2GF+oK2j0a6vPgiYLS4BY62wUu+fcp8KfOKT3GjcpwZakGwljiYo5YYZlboDZqDprkYeIveT/fSK+xvM9TRDiHIfQeM5SlW7/wycRKeFdRfNYcWRJJtCIrdn/u1jQAPs4gyeFZD+ziwK205muWzMamHBQzertwmYsadlubkBT0jgmgyHq4lVYYpgB3lZoPz6q9C90xPPK9WmzzTM6F90k/EajrTaj1TAWpHaREU4Q6yMNFJ19DNNMxssTFDsONB9aJDZK20QWyLBkc4uhxTQ9MsaVNotj7ie8sQsGhYkbnQsqEY4YIDxpSHqOMsbDTQIDAQAB"
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsVMKsdvF6so62ug9xAzJ65/2GF+oK2j0a6vPgiYLS4BY62wUu+fcp8KfOKT3GjcpwZakGwljiYo5YYZlboDZqDprkYeIveT/fSK+xvM9TRDiHIfQeM5SlW7/wycRKeFdRfNYcWRJJtCIrdn/u1jQAPs4gyeFZD+ziwK205muWzMamHBQzertwmYsadlubkBT0jgmgyHq4lVYYpgB3lZoPz6q9C90xPPK9WmzzTM6F90k/EajrTaj1TAWpHaREU4Q6yMNFJ19DNNMxssTFDsONB9aJDZK20QWyLBkc4uhxTQ9MsaVNotj7ie8sQsGhYkbnQsqEY4YIDxpSHqOMsbDTQIDAQAB",
+  "minimum_chrome_version": "120"
 }

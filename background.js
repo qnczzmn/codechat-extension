@@ -169,6 +169,39 @@ let _lastSyncAt = 0;          // sync_online 防抖：1.5s 内多个页面同时
    现在：记住处理过的最大 seq，重连成功后按 afterSeq 增量补齐，
    把漏掉的消息补推给页面。老消息没有 seq 的用 time 兜底（与服务端一致）。*/
 let _lastMsgSeq = 0;          // 已处理的最大消息 seq（断线补齐游标）
+/* ★ 2026-12-13：游标持久化。
+   MV3 的后台脚本会被浏览器回收，重启后内存变量全部归零。
+   游标归零 ⇒ 补齐逻辑无法判断新旧 ⇒ 要么漏补，要么把旧消息当新的重推。
+   存到 storage.local，重启后接着用。
+
+   存的是「每个用户一条」，因为 seq 是全站递增的，
+   不同账号混用同一个游标会让小 seq 的账号收到大 seq 的过滤结果。 */
+const _CC_SEQ_KEY = 'cc_last_msg_seq';
+let _lastMsgSeqByUid = {};    // uid -> seq
+
+function _ccSeqSave(uid, seq) {
+    try {
+        if (!uid || !seq) return;
+        _lastMsgSeqByUid[uid] = seq;
+        chrome.storage.local.set({ [_CC_SEQ_KEY]: _lastMsgSeqByUid });
+    } catch (e) {}
+}
+
+function _ccSeqLoad(uid) {
+    try {
+        var v = _lastMsgSeqByUid[uid];
+        return v ? Number(v) || 0 : 0;
+    } catch (e) { return 0; }
+}
+
+/* 后台脚本启动时恢复游标 */
+try {
+    chrome.storage.local.get([_CC_SEQ_KEY], function (r) {
+        if (r && r[_CC_SEQ_KEY] && typeof r[_CC_SEQ_KEY] === 'object') {
+            _lastMsgSeqByUid = r[_CC_SEQ_KEY];
+        }
+    });
+} catch (e) {}
 let _tabStatuses = {};        // tabId -> { status, at, projectId }：各 tab 的最近上报，仅用于补 projectId；权威状态由活动标签页推导
 let _deadCheckTimer = null;   // 死连接检测定时器
 const DEAD_TIMEOUT = 30000;   // 30 秒无任何服务器消息 → 判定假死，主动断开重连
@@ -1114,11 +1147,19 @@ function connectWS() {
             }
             /* ★ 2026-12-13【断线补齐游标】推进已处理的最大 seq。
                WS 正常在线时靠这里前进，重连后 _backfillMessagesOnReconnect()
-               从该游标之后补拉，避免重复也避免漏。 */
-            if (msg.type === 'new_message' && msg.message) {
+               从该游标之后补拉，避免重复也避免漏。
+
+               ★ message_recalled（撤回）也要推进游标 ——
+                 撤回事件发生在某条消息之后，若不推进，
+                 游标会停在撤回之前，重连补齐时会把「已被撤回的那条消息」
+                 当成新消息重新推出来 —— 用户会看到一条本该消失的消息复活。 */
+            if ((msg.type === 'new_message' || msg.type === 'message_recalled') && msg.message) {
                 try {
                     var _sq = Number(msg.message.seq || 0) || (Number(msg.message.time || 0) * 1000);
-                    if (_sq > _lastMsgSeq) _lastMsgSeq = _sq;
+                    if (_sq > _lastMsgSeq) {
+                        _lastMsgSeq = _sq;
+                        _ccSeqSave((currentUser && currentUser.id) || '', _sq);
+                    }
                 } catch (eSeq) {}
             }
             // ★ 社区私聊：收到别人发给我的 DM 时弹系统通知（正在看社区则跳过）
@@ -2203,25 +2244,74 @@ function notifyContent(msg) {
  */
 function _backfillMessagesOnReconnect() {
     if (!currentUser) return;
-    var url = CC_SERVER + '/api/codemao/messages?limit=100';
-    if (_lastMsgSeq > 0) url += '&afterSeq=' + encodeURIComponent(_lastMsgSeq);
+
+    /* ★ 后台脚本被浏览器回收重启后，内存里的游标是 0，
+       从持久化里恢复（按 uid）。 */
+    try {
+        var _cuid = (currentUser && currentUser.id) || '';
+        var _restored = _ccSeqLoad(_cuid);
+        if (_restored > _lastMsgSeq) _lastMsgSeq = _restored;
+    } catch (eR) {}
+
+    /* ★★★★★ 2026-12-13【三道闸，防止「闲置后重推旧消息」】
+     *
+     * 实测故障：扩展闲置一会儿后，WS 重连会推来**以前**的消息。
+     * 根因是补齐逻辑在游标无效时退化成「全量拉最近 100 条」，
+     * 而这 100 条对用户来说是旧消息 —— 于是被当成断线期间漏掉的，全部重推。
+     *
+     * 三道闸：
+     *   ① 游标必须有效 —— _lastMsgSeq === 0 说明「还没建立过基线」，
+     *      此时无法判断哪些是新的，直接放弃补齐。
+     *      （打开面板时的全量拉取会建立基线，见 get_messages 里的游标推进）
+     *   ② 条数上限 —— 断线期间的漏消息通常只有几条；
+     *      一次补出几十上百条 ⇒ 一定是基线错了，不是漏消息，直接放弃。
+     *   ③ 时间窗口 —— 只补最近 10 分钟内的。
+     *      扩展闲置超过 10 分钟，用户回来时看到的是全新会话，不是「补历史」。
+     */
+    if (!_lastMsgSeq || _lastMsgSeq <= 0) {
+        try { _slog('backfill', '跳过：游标未建立，无法判断新旧'); } catch (e) {}
+        return;
+    }
+
+    var url = CC_SERVER + '/api/codemao/messages?limit=50&afterSeq=' + encodeURIComponent(_lastMsgSeq);
     fetch(url, { credentials: 'include' })
         .then(function (r) { return r.json(); })
         .then(function (data) {
             var msgs = Array.isArray(data) ? data : ((data && data.messages) || []);
             if (!msgs.length) return;
+
+            /* 闸②：条数上限 —— 一次补出太多说明基线不可信，宁可放弃 */
+            if (msgs.length > 30) {
+                try { _slog('backfill', '跳过：一次返回 ' + msgs.length + ' 条，超过上限'); } catch (e) {}
+                return;
+            }
+
             /* 按 seq 升序处理，保证页面收到的顺序与真实发生顺序一致 */
             msgs.sort(function (a, b) {
                 var sa = Number(a.seq || 0) || (Number(a.time || 0) * 1000);
                 var sb = Number(b.seq || 0) || (Number(b.time || 0) * 1000);
                 return sa - sb;
             });
+
+            /* 闸③：时间窗口 —— 只补最近 10 分钟内的。
+               ★ 用 seq 判断而不是 time：实测 seq 与 time*1000 只差 <1ms，
+                 seq 本身就是毫秒级时间戳（服务端 seq 生成方式决定的）。
+                 好处是「消息没有 time 字段」时也能判断新旧 ——
+                 而恰恰是这种老消息最容易被误当成新消息。 */
+            var _now = Date.now();
+            var _win = 10 * 60 * 1000;
+
             var _pushed = 0;
             msgs.forEach(function (m) {
                 if (!m) return;
                 var s = Number(m.seq || 0) || (Number(m.time || 0) * 1000);
                 /* 只补比游标新的，避免重复 */
-                if (_lastMsgSeq > 0 && s <= _lastMsgSeq) return;
+                if (s <= _lastMsgSeq) return;
+                /* 超出时间窗口的不补。time 优先，没有就用 seq 兜底。 */
+                var _mt = Number(m.time || 0) * 1000;
+                if (!_mt) _mt = s;             /* seq 已是毫秒时间戳 */
+                if (_mt && (_now - _mt) > _win) return;
+
                 try {
                     /* replay:true —— content.js:6830 据此走「静默补齐」：
                        照常插入会话、刷新未读，但不重复响铃、不重复弹通知。
@@ -2230,7 +2320,10 @@ function _backfillMessagesOnReconnect() {
                     notifyContent({ type: 'new_message', message: m, replay: true });
                     _pushed++;
                 } catch (e) {}
-                if (s > _lastMsgSeq) _lastMsgSeq = s;
+                if (s > _lastMsgSeq) {
+                    _lastMsgSeq = s;
+                    _ccSeqSave((currentUser && currentUser.id) || '', s);
+                }
             });
             if (_pushed) { try { _slog('backfill', '重连补齐 ' + _pushed + ' 条, seq=' + _lastMsgSeq); } catch (e) {} }
         })
@@ -4002,6 +4095,25 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 var msgs = Array.isArray(data) ? data : (data.messages || []);
+                /* ★★★★★ 2026-12-13【断线补齐游标必须随全量拉取前进】
+                   漏了这一步会出这个 bug：
+                     ① 打开面板 → 这里全量拉到最近 N 条，但游标没动（仍是 0）
+                     ② WS 闲置后重连 → 补齐逻辑发现游标=0，于是不带 afterSeq
+                     ③ 服务端返回最近 100 条 → 全部被当成「断线期间漏掉的」
+                     ④ 旧消息重新弹一遍
+                   实测就是「扩展闲置一会，WS 推来以前的消息」。
+                   修法：全量拉取后把游标推到这批消息里最大的 seq。 */
+                try {
+                    for (var _mi = 0; _mi < msgs.length; _mi++) {
+                        var _m = msgs[_mi];
+                        if (!_m) continue;
+                        var _ms = Number(_m.seq || 0) || (Number(_m.time || 0) * 1000);
+                        if (_ms > _lastMsgSeq) {
+                            _lastMsgSeq = _ms;
+                            _ccSeqSave(_gmuid, _ms);
+                        }
+                    }
+                } catch (eSeq) {}
                 try { sendResponse({ messages: msgs }); } catch(e) {}
             })
             .catch(function() { try { sendResponse({ messages: [] }); } catch(e) {} });

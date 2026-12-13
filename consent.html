@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeChat · 首次使用须知</title>
+<style>
+  :root { --fg:#1b2430; --muted:#5b6472; --line:rgba(27,36,48,.12); --accent:#0d9488; --warn:#b45309; --bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:760px; margin:0 auto; padding:32px 20px 120px; }
+  h1 { font-size:22px; margin:0 0 6px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:24px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px 22px; margin-bottom:16px; }
+  .card h2 { font-size:15px; margin:0 0 10px; display:flex; align-items:center; gap:8px; }
+  .tag { font-size:11px; font-weight:600; padding:2px 8px; border-radius:20px; background:rgba(13,148,136,.12); color:var(--accent); }
+  .tag.warn { background:rgba(180,83,9,.12); color:var(--warn); }
+  ul { margin:8px 0 0; padding-left:20px; }
+  li { margin:6px 0; }
+  .fact { background:rgba(13,148,136,.06); border-left:3px solid var(--accent); padding:12px 14px; border-radius:0 8px 8px 0; margin:12px 0; font-size:14px; }
+  .fact b { color:var(--accent); }
+  .risk { background:rgba(180,83,9,.07); border-left:3px solid var(--warn); padding:12px 14px; border-radius:0 8px 8px 0; margin:12px 0; font-size:14px; }
+  label.chk { display:flex; gap:10px; align-items:flex-start; padding:14px 16px; border:1px solid var(--line); border-radius:10px; background:#fff; margin-bottom:10px; cursor:pointer; transition:.15s; }
+  label.chk:hover { border-color:rgba(13,148,136,.4); }
+  label.chk input { margin-top:3px; width:17px; height:17px; accent-color:var(--accent); flex:none; cursor:pointer; }
+  label.chk .t { font-size:14px; font-weight:600; }
+  label.chk .d { font-size:12.5px; color:var(--muted); margin-top:2px; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line); padding:14px 20px; box-shadow:0 -4px 16px rgba(0,0,0,.04); }
+  .bar-in { max-width:760px; margin:0 auto; display:flex; gap:12px; align-items:center; }
+  button { font:inherit; border:0; border-radius:9px; padding:11px 24px; cursor:pointer; font-weight:600; font-size:14px; }
+  #accept { background:var(--accent); color:#fff; }
+  #accept:disabled { background:#c8ced6; cursor:not-allowed; }
+  #decline { background:transparent; color:var(--muted); border:1px solid var(--line); }
+  .hint { font-size:12.5px; color:var(--muted); flex:1; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>CodeChat 首次使用须知</h1>
+  <div class="sub">请先读完，再决定是否使用。这份说明不美化任何事实。</div>
+
+  <div class="card">
+    <h2>一、这个扩展做什么 <span class="tag">必读</span></h2>
+    <p>在编程猫社区 / PICKCAT / Kitten4 编辑器里提供聊天、协作、招募、分享等功能。非官方作品，与编程猫官方无关。</p>
+  </div>
+
+  <div class="card">
+    <h2>二、关于你的登录凭据 <span class="tag warn">重点</span></h2>
+    <div class="fact">
+      <p><b>登录核验时，编程猫的会话 cookie 会发送到 CodeChat 服务器。</b></p>
+      <p style="margin:8px 0 0;font-size:13.5px;color:var(--muted)">
+        这一步是<b>必要的</b>：服务器需要确认「你是你」，唯一可行的办法是拿你的浏览器登录态向编程猫官方接口核对一次。
+        不传就没有可信的身份来源。
+      </p>
+    </div>
+    <ul>
+      <li>服务器<b>不保存</b>这些 cookie —— 只作为临时变量在单次请求内存中使用，用完即弃</li>
+      <li>不会写入磁盘、数据库、日志或备份（已全量核查：95 个文件，0 命中）</li>
+      <li>日志只记录 cookie 的<b>长度和名称</b>，从不记录值</li>
+      <li>PICKCAT 的 cookie <b>完全不发送</b>（已在浏览器内完成取证）</li>
+    </ul>
+    <p style="font-size:13px;color:var(--muted);margin-top:12px">
+      但请理解：<b>「不保存」是我能做到的承诺，你无法验证。</b>
+      只要你使用基于 cookie 的登录方式，这个信任前提就存在。
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>三、你的数据权利 <span class="tag">可自助</span></h2>
+    <p>你随时可以在 <a href="https://codechat.codemao.64mowan.top/privacy.html#cc-data-result" target="_blank">隐私政策页</a> 自助操作：</p>
+    <ul>
+      <li><b>导出</b>服务器上关于你的全部记录</li>
+      <li><b>删除</b>身份映射与个人资料（可选择是否连带清理帖子/消息）</li>
+    </ul>
+    <p style="font-size:13px;color:var(--muted);margin-top:10px">两个操作都只作用于你自己的账号，需要有效登录令牌。</p>
+  </div>
+
+  <div class="card">
+    <h2>四、风险提示 <span class="tag warn">务必阅读</span></h2>
+    <div class="risk">
+      <ul style="margin:0">
+        <li>第三方扩展均可能被平台检测、限制功能，甚至导致账号受限</li>
+        <li>开发者不对账号封禁、数据丢失、服务中断承担责任</li>
+        <li>如你不接受上述任一条，<b>请勿安装；已安装请立即卸载</b></li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 style="font-size:15px;margin:24px 0 12px">请逐项确认</h2>
+
+  <label class="chk">
+    <input type="checkbox" id="c1">
+    <span>
+      <span class="t">我已阅读并同意《隐私政策》</span>
+      <span class="d"><a href="privacy.html" target="_blank">查看完整隐私政策</a></span>
+    </span>
+  </label>
+
+  <label class="chk">
+    <input type="checkbox" id="c2">
+    <span>
+      <span class="t">我理解并同意：登录时编程猫会话 cookie 会上送到服务器用于身份核验</span>
+      <span class="d">服务器不保存该 cookie，仅单次请求内存中转。这是我使用 cookie 登录方式的必要前提。</span>
+    </span>
+  </label>
+
+  <label class="chk">
+    <input type="checkbox" id="c3">
+    <span>
+      <span class="t">我理解使用第三方扩展存在账号受限风险，并自行承担</span>
+      <span class="d">开发者不对因使用本扩展产生的任何损失承担责任。</span>
+    </span>
+  </label>
+</div>
+
+<div class="bar">
+  <div class="bar-in">
+    <div class="hint" id="hint">请勾选上面全部三项后继续</div>
+    <button id="decline">不同意并提供卸载指引</button>
+    <button id="accept" disabled>同意并继续</button>
+  </div>
+</div>
+
+<script src="consent.js"></script>
+</body>
+</html>

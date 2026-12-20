@@ -5862,7 +5862,14 @@ function maybeShrinkOfficial() {
     { title: '朝华标题黑',     name: '朝華標題B',         file: 'zhaohua-biaoti.ttf', kind: 'ttf' },
     { title: '演示秋鸿行楷',   name: '851远星夜行手写体', file: 'shouxie-851.ttf',    kind: 'ttf' },
     { title: '墨悦动态体',     name: '典迹悦动',          file: 'monuyuedong.ttf',    kind: 'ttf' },
-    { title: 'Minecraft',     name: 'Minecraft',         file: 'minecraft.ttf',      kind: 'ttf' }
+    { title: 'Minecraft',     name: 'Minecraft',         file: 'minecraft.ttf',      kind: 'ttf' },
+    /* ★ 2026-12-20 用户要求新增（服务器 /fonts/ 已就位，实测 200 font/woff）。
+       两款都是【子集字库】（fontTools 实测 cmap 仅 16 字），缺字由浏览器按
+       unicode-range 自动回退补字 —— 加「缺字」角标说明，不算渲染 bug。
+       真实 family 已核对 nameID1：汉仪尚巍手书=HYShangWeiShouShuW，
+       苹方=.PingFang SC（苹果私有域前导点是其内部真名，必须原样注册）。 */
+    { title: '汉仪尚巍手书',   name: 'HYShangWeiShouShuW', file: 'hy-shangweishoushu.woff', kind: 'woff', miss: '大量汉字' },
+    { title: '苹方',          name: '.PingFang SC',       file: 'pingfang-light.woff',      kind: 'woff', miss: '大量汉字' }
   ];
   /* dev171【缺字说明标签】
    * 字体文件本身缺某些字时，浏览器按 unicode-range 自动回退到别的字体补，
@@ -7686,10 +7693,16 @@ function maybeShrinkOfficial() {
          * ⇒ 48×48 缩到 12×12 使用即可。
          * 官方项**没有**这个图标，为对齐把它们的预览图也推到 left:26px。*/
         '[data-cc="1"]::before{'
-          + 'content:"";position:absolute;left:8px;top:50%;width:12px;height:12px;'
-          + 'margin-top:-6px;background:url(CC_SERVER + "/icon48.png")'
-          + ' no-repeat center/12px 12px;}',
-        '.' + O_FONT_OPTION + ' > img{left:26px !important;}',
+          + 'content:"";position:absolute;left:8px;top:50%;width:14px;height:14px;'
+          + 'margin-top:-7px;background:url(' + CC_SERVER + '/icon48.png)'
+          + ' no-repeat center/14px 14px;}',
+         /* ★ 2026-12-20 用户要求：官方 11 项左侧空白处也加 CodeChat 图标（真实图片）。
+            旧写法把 CC_SERVER 写死在字符串里 ⇒ url 字面量 "CC_SERVER..." ⇒ 图标从不显示。 */
+         '.' + O_FONT_OPTION + '::before{'
+          + 'content:"";position:absolute;left:8px;top:50%;width:14px;height:14px;'
+          + 'margin-top:-7px;background:url(' + CC_SERVER + '/icon48.png)'
+          + ' no-repeat center/14px 14px;}',
+         '.' + O_FONT_OPTION + ' > img{left:26px !important;}',
         /* ══ dev168【字体名：用真字体渲染文字，不再生成 canvas 图】
          * 【为什么放弃 canvas 图】官方 .fontOption img 是
          *   position:absolute; height:14px; width:auto
@@ -21943,11 +21956,18 @@ function maybeShrinkOfficial() {
       if (!pool || !pool.length) return;
       gradStarted = true;
       seenItems = pool.slice();
+      _gradBaseCount = pool.length;   /* ★ 2026-12-20 基线数量（applyNewItems 用） */
       if (_ccSeenWeak) { _ccSeenWeak = new WeakSet(); pool.forEach(function (x) { try { _ccSeenWeak.add(x); } catch (e) {} }); }
       baselineCreated = pool.length ? maxCreated(pool) : 0;
     }
     var _ccSeenWeak = (typeof WeakSet === 'function') ? new WeakSet() : null;
     var _freshCount = 0, _poolCount = 0;
+    /* ★ 2026-12-20 修「已有图形被当成新画全部涂渐变」：
+       官方在切造型/重排文字时会【销毁重建】paper item 对象 —— 新对象不在
+       WeakSet 基线里 ⇒ 全被判定 fresh ⇒ 满屏渐变。加一道数量对齐保险：
+       基线建立时记住当时 pool 的数量，getItems 文档顺序稳定，索引 < 基线数
+       的图形一律视为旧图形不涂；画板删空再变少时同步收缩基线数。 */
+    var _gradBaseCount = 0;
     function applyNewItems() {
       /* ★★★★★ 2026-11-17 dev262：旧门 `!gradStarted` 在刷新后永远为真
          （gradStarted 只在点 toggle 时置位），导致本函数第一行 return，
@@ -21958,6 +21978,14 @@ function maybeShrinkOfficial() {
       var pool = allItems();
       _poolCount = pool ? pool.length : 0;
       if (!pool || !pool.length) return 0;
+      /* ★ 2026-12-20 基线数量对齐：pool.length 比基线建立时少 ⇒ 画板被清空/换造型，
+         旧对象全部作废 ⇒ 以当前 pool 重建基线（本轮一个都不涂）。 */
+      if (pool.length < _gradBaseCount) {
+        _gradBaseCount = pool.length;
+        if (_ccSeenWeak) { _ccSeenWeak = new WeakSet(); pool.forEach(function (x) { try { _ccSeenWeak.add(x); } catch (e) {} }); }
+        else seenItems = pool.slice();
+        return 0;
+      }
       var fresh = [];
       for (var i = 0; i < pool.length; i++) {
         var it = pool[i];
@@ -21967,6 +21995,10 @@ function maybeShrinkOfficial() {
            lastDrawnProbe:'NO-LAST-DRAWN'）。改用对象身份集合判新。 */
         var seen = _ccSeenWeak ? _ccSeenWeak.has(it) : (seenItems.indexOf(it) >= 0);
         if (seen) continue;
+        /* ★ 2026-12-20 修「已有图形全变渐变」：getItems 文档顺序稳定 ——
+           索引落在基线数量以内 ⇒ 它是基线建立前就存在的旧图形（哪怕对象被
+           官方销毁重建过），绝不涂。只有排在基线之后的才是真·新画。 */
+        if (i < _gradBaseCount) { if (_ccSeenWeak) { try { _ccSeenWeak.add(it); } catch (e) {} } else seenItems.push(it); continue; }
         if (_ccSeenWeak) _ccSeenWeak.add(it); else seenItems.push(it);
         if (it.className === 'Group' || it.className === 'Layer' || it.className === 'Raster') continue;
         /* dev277: only user art in mainLayer. Backdrop/floatLayer UI are
@@ -21985,6 +22017,15 @@ function maybeShrinkOfficial() {
         fresh.push(it);
       }
       _freshCount = fresh.length;
+      /* ★★★★★ 2026-12-20 修「一打开渐变所有已有图形全变渐变」：
+         官方切造型/撤销/加载工程时会【整批重建】paper item —— 一批全新对象
+         同时出现，旧逻辑全部判 fresh ⇒ 满屏涂渐变。真·用户手绘一轮最多个位数
+         增量；单轮「新」对象超过画板四成 ⇒ 认定官方整体重建，只重立基线不涂色。 */
+      if (fresh.length > Math.max(2, Math.floor(pool.length * 0.4))) {
+        _gradBaseCount = pool.length;
+        _freshCount = 0;
+        return 0;
+      }
       if (!fresh.length) return 0;
       lastDrawn = fresh[fresh.length - 1];
       return applyTo(fresh);
@@ -23408,7 +23449,12 @@ var tr = el.getAttribute('transform');
         if (_ccSeenWeak) { _ccSeenWeak = new WeakSet(); (pool || []).forEach(function (x) { try { _ccSeenWeak.add(x); } catch (e) {} }); }
         baselineCreated = (pool && pool.length) ? maxCreated(pool) : 0;
       }
-      saveCfg(); pushCurrentColor(); paintCurrentColorUI(); applyToSelected();
+      /* ★ 2026-12-20 修「一打开渐变所有已有图形全变渐变」：
+         旧代码每次 commit 都 applyToSelected() —— 开着面板时若选中了角色
+         （或官方把整个造型的 items 都算进 subjects），一点渐变按钮就把
+         画布上已有图形全部涂掉。现在开启/改参数只影响【之后新画】的图形，
+         已有图形绝不自动涂色（带标记的旧渐变图形仍由 resyncGradients 重烘）。 */
+      saveCfg(); pushCurrentColor(); paintCurrentColorUI();
       try { hookAll(); } catch (e) {}
     }
 

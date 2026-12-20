@@ -42,3 +42,6 @@ docs/AI操作指南.md
 _bak*/
 *.bak
 *.bak-*
+
+# pua 版专用（不推 GitHub 开源仓库）
+pickcat-union/

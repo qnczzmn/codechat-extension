@@ -5860,7 +5860,7 @@ function maybeShrinkOfficial() {
     { title: '演示秋鸿楷',     name: '演示秋鸿楷',        file: 'slideqiuhong.ttf',   kind: 'ttf' },
     { title: '鸿雷拙书简体',   name: '鸿雷拙书简体',      file: 'hongleizhuoshu.ttf', kind: 'ttf' },
     { title: '朝华标题黑',     name: '朝華標題B',         file: 'zhaohua-biaoti.ttf', kind: 'ttf' },
-    { title: '演示秋鸿行楷',   name: '851远星夜行手写体', file: 'shouxie-851.ttf',    kind: 'ttf' },
+    /* ★ 2026-12-20 用户要求删除「演示秋鸿行楷」（851远星夜行手写体，28MB 且风格重复） */
     { title: '墨悦动态体',     name: '典迹悦动',          file: 'monuyuedong.ttf',    kind: 'ttf' },
     { title: 'Minecraft',     name: 'Minecraft',         file: 'minecraft.ttf',      kind: 'ttf' },
     /* ★ 2026-12-20 用户要求新增【完整字库】（子集版已废弃删除）：
@@ -6545,7 +6545,8 @@ function maybeShrinkOfficial() {
         'minecraft.ttf': 17996, 'zt-qingyati.ttf': 1619356,
         'monuyuedong.ttf': 1709880, 'zt-yuedonghei.ttf': 1859152, 'wqy-microhei.ttf': 4625768,
         'hongleizhuoshu.ttf': 6495392, 'slideqiuhong.ttf': 14924580,
-        'zhaohua-biaoti.ttf': 26502724, 'shouxie-851.ttf': 28678184
+        'zhaohua-biaoti.ttf': 26502724,
+        'pingfang-sc.woff2': 5243184, 'hy-shangweishoushu.woff2': 9035164
       };
       var list = CC_FONTS.slice(0);
       list.sort(function (a, b) { return (SIZE[a.file] || 0) - (SIZE[b.file] || 0); });

@@ -22,13 +22,43 @@
 (function () {
     'use strict';
 
-    var CC = 'https://codechat.codemao.64mowan.top';
+    var CC = 'https://api.codechat.com.cn/v1';   /* ★ 2026-12-19 API 规范化：2FA 接口走 api.codechat.com.cn/v1 */
 
     function $(id) { return document.getElementById(id); }
 
     var pwd1, pwd2, bar, err, save, done, codesEl, dl, next, row1, row2, lead;
     var cells1, cells2;
     var capBox, capFrame, capInst = null, capToken = '', closeCap = null;
+
+    /* ★ 2026-12-19：设密码必须先登录（服务端 /cc/twofa/password 要求有效会话）。
+       引导页把这一步放在登录之前，旧文案把「从没登录」说成「登录状态已失效」，自相矛盾。
+       进入本步时先探测一次会话：未登录直接给出明确指引，不让用户白输两遍密码 + 人机验证。 */
+    var _session = 'unknown'; // unknown | yes | no
+    /* ★ 2026-12-19：会话探测必须在「进入本步时」重新做。
+       旧实现只在 init()（页面刚加载）探测一次，那时还没登录 → 一直显示未登录；
+       用户在身份匹配步登录后切过来，不会再探测 → 明明登录了还让登录。
+       同时去掉 X-CC-Build 头（跨域会触发 CORS 预检失败，导致误判未登录）。 */
+    function probeSession() {
+        /* 进入本步先清掉旧的「未登录」错误，避免残留误导 */
+        if (!isTyping()) setErr('');
+        fetch(CC + '/cc/me', { credentials: 'include' })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) {
+                _session = (d && d.ccUid) ? 'yes' : 'no';
+                if (_session === 'no' && !isTyping()) setErr('请先登录 CodeChat 后，再设置密码。');
+                else if (_session === 'yes') setErr('');
+            })
+            .catch(function () {
+                /* 网络/跨域拿不到会话：保守当作「未知」，不误报未登录（登录可能刚完成、会话在同步） */
+                _session = 'unknown';
+            });
+    }
+    /* 供 welcome.js 在切到安全设置这一步时调用 */
+    window.__ccProbeSession = probeSession;
+    function isTyping() {
+        return !!((pwd1 && pwd1.value) || (pwd2 && pwd2.value));
+    }
+    function noSession() { return _session === 'no'; }
 
     /* 服务端口径一致：8 位，大小写字母 / 数字 / ! ? */
     var OK_RE = /^[A-Za-z0-9!?]{8}$/;
@@ -90,7 +120,7 @@
 
         /* 两个框都填满合法密码 → 自动展开人机验证，
            这样用户不会点了「设置密码」才发现还要验证 */
-        if (OK_RE.test(a) && a === b && !capToken) {
+        if (OK_RE.test(a) && a === b && !capToken && !noSession()) {
             ensureCaptcha();
         }
     }
@@ -151,6 +181,7 @@
     function submit() {
         var a = String(pwd1.value || '');
         var b = String(pwd2.value || '');
+        if (noSession()) { setErr('请先登录 CodeChat 后，再设置密码。'); return; }
         if (!OK_RE.test(a)) { setErr('密码需 8 位，可用大小写字母、数字和 ! ?'); return; }
         if (a !== b) { setErr('两次输入不一致'); return; }
 
@@ -169,19 +200,23 @@
         save.textContent = '正在设置…';
         setErr('');
 
-        api('/api/cc/twofa/password', {
+        api('/cc/twofa/password', {
             action: 'setup',
             newPwd: a,
             captchaToken: capToken
         }).then(function (d) {
             if (!d || d.ok === false || d.success === false) {
+                /* ★ 失败后不能复用上一份已消耗的 captchaToken：清掉并释放实例，下次点击/重输会取新验证码 */
+                capToken = '';
+                _disposeCaptcha();
                 save.disabled = false;
                 save.textContent = '设置密码';
                 var code = (d && d.code) || '';
                 setErr(
                     code === 'captcha_invalid' ? '人机验证未通过，请重新完成验证' :
                     code === 'bad_password_format' ? '密码格式不符合要求' :
-                    code === 'no_session' ? '登录状态已失效，请重新登录' :
+                    /* ★ 2026-12-19：本就没登录 → 引导去登录；之前登录过才说「已失效」 */
+                    code === 'no_session' ? (_session === 'no' ? '请先登录 CodeChat 后，再设置密码。' : '登录状态已失效，请重新登录') :
                     /* ★ 2026-12-12：服务端已有密码时返回 403 old_password_required。
                        以前落到「设置失败，请重试」，用户一头雾水 —— 其实密码早就设好了。
                        现在如实告知，并直接进完成态展示恢复码。 */
@@ -199,12 +234,29 @@
         });
     }
 
+    /* ★ 2026-12-19 修复「关闭人机验证后再也打不开 → 根本设不了密码」：
+       旧实现 capInst 只挂不销，用户点 ✕ / Esc / 遮罩关掉验证码后 capInst 仍为真，
+       再点「设置密码」时 ensureCaptcha() 第一句就 return，浮层永远不会重开。
+       现在关闭 / 校验失败后彻底销毁旧实例并清理成功态，下次点击重新挂载。 */
+    function _disposeCaptcha() {
+        try { if (capInst && typeof capInst.destroy === 'function') capInst.destroy(); } catch (e) {}
+        capInst = null;
+        try { if (capBox) capBox.classList.remove('is-passed', 'is-leaving'); } catch (e2) {}
+        try {
+            var ok = document.querySelector('#ob-2fa-cap .ob-2fa-cap-ok');
+            if (ok) ok.hidden = true;
+        } catch (e3) {}
+    }
+
     /**
      * 展开并挂载人机验证。
      * 组件来自 twofa-captcha-bundle.js（测试页原样搬入，跑在 Shadow DOM 里）。
      */
     function ensureCaptcha() {
-        if (capInst) return;                 /* 已挂载 */
+        if (capInst) {
+            if (capToken) return;            /* 已通过，等待提交 */
+            _disposeCaptcha();               /* 上次被关闭/未通过：销毁旧实例，允许重新挂载 */
+        }
         var cap = window.__cc2faCaptcha;
         if (!cap || typeof cap.mount !== 'function') {
             setErr('人机验证组件未加载，请重新打开本页');
@@ -234,6 +286,7 @@
                 setTimeout(function () {
                     try { capBox.hidden = true; } catch (e) {}
                     try { capBox.classList.remove('is-leaving'); } catch (e) {}
+                    _disposeCaptcha();
                     if (cb) cb();
                 }, 180);
             } catch (e) {
@@ -245,6 +298,7 @@
             if (byUser) {
                 /* 关掉浮层后把焦点还给密码框，符合「从哪来回哪去」 */
                 try { pwd1 && pwd1.focus(); } catch (e) {}
+                if (!capToken) setErr('人机验证尚未完成，点「设置密码」可重新打开');
             }
         };
         try {
@@ -272,6 +326,7 @@
                 setErr('人机验证未通过，请重试');
             });
         } catch (e) {
+            _disposeCaptcha();
             setErr('人机验证加载失败，请重试');
         }
     }
@@ -480,6 +535,7 @@
         sync();
         paintCells(cells1, '', false);
         paintCells(cells2, '', false);
+        probeSession();
     }
 
     if (document.readyState === 'loading') {

@@ -5,14 +5,18 @@
    如果你是 fork 本项目自建服务，只需要改下面三个常量，其余文件无需改动。
    ══════════════════════════════════════════════════════════════════════════ */
 
-/* 服务端主机（不含协议） */
-var CC_HOST = 'codechat.codemao.64mowan.top';
+/* 服务端主机（不含协议）
+   ★ 2026-12-19 域名迁移：正式域名已切到 codechat.com.cn（备案通过、证书就绪、接口规范化）。
+   全项目所有 API / WS / 图片 / 版本检查 / 页面跳转都从这一个常量派生，改这里一处即可。
+   旧域名 codechat.codemao.64mowan.top 仍由服务端保持着陆（301），历史链接不会失效。 */
+var CC_HOST = 'codechat.com.cn';
 
 /* HTTP(S) 基址 */
-var CC_SERVER = 'https://' + CC_HOST;
+var CC_API = 'https://api.codechat.com.cn/v1';      /* 规范化 API 入口：/v1/ → 服务端 /api/ */
+var CC_SERVER = 'https://' + CC_HOST;              /* 站点主域：页面/版本/下载 */
 
 /* WebSocket 基址 */
-var CC_WS = 'wss://' + CC_HOST;
+var CC_WS = 'wss://api.codechat.com.cn';           /* WS 走 API 域 */
 
 /* 主机名正则（避免各文件重复硬编码；适配 fork 改域名） */
 /* 安全修复（M3）：旧写法的字符类写错，什么都没转义 —— 域名里的「.」成了通配符，
@@ -20,9 +24,14 @@ var CC_WS = 'wss://' + CC_HOST;
 var CC_HOST_ESC = CC_HOST.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
 var CC_HOST_RE = new RegExp('^' + CC_HOST_ESC + '$', 'i');   /* 只用于匹配 hostname（整串锚定） */
 var CC_SITE_RE = new RegExp('^https://' + CC_HOST_ESC + '/');
+/* ★ 2026-12-19：迁移期同时接受旧域名（整串锚定，不含子域通配），
+   保证旧链接/旧页面上的扩展逻辑不失效；CC_HOST_RE_NEW 仍只认新域名。 */
+var CC_OLD_HOST = 'codechat.codemao.64mowan.top';
+var CC_OLD_HOST_ESC = CC_OLD_HOST.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+var CC_HOST_ANY_RE = new RegExp('^(?:' + CC_HOST_ESC + '|' + CC_OLD_HOST_ESC + ')$', 'i');
 
 /* 官方站点根（用于页面跳转/分享链接） */
-var CC_SITE = CC_SERVER;
+var CC_SITE = CC_SERVER;                           /* 页面跳转走主站 */
 
 /* ══════════════════════════════════════════════════════════════════════════
    更新检查：线上【两个版本号】，别混用

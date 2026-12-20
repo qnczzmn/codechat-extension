@@ -104,7 +104,7 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev299-csp
           types: svc && svc.dict && svc.dict.data ? Object.keys(svc.dict.data).length : 0
         };
         try {
-          fetch(CC_SERVER + '/api/cc-search-telemetry', {
+          fetch(CC_API + '/cc-search-telemetry', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
           }).then(function () {}, function () {}).catch(function () {});

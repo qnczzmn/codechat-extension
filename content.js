@@ -80,6 +80,101 @@ try {
 (function() {
     'use strict';
 
+    /* ★ 2026-12-19 挑战码改版：不再把码追加在原签名末尾，而是【整段签名临时替换为随机码】，
+       原签名只保存在内存里，验证结束（成功/失败/异常）立刻写回并回读确认。
+       临时码由服务端下发：12 位 base64url（A-Za-z0-9_-）。 */
+    function _ccBuildTempSig(orig, code, maxLen) {
+        var c = String(code || ''), lim = Number(maxLen) || 60;
+        if (!c || c.length > lim) return '';
+        return c;   /* 整段替换：临时签名里不保留任何原签名字符 */
+    }
+    function _ccPatchSignature(msg, cb) {
+        try {
+            var id = String(msg.id || ''), code = String(msg.code || '');
+            var isPc = /pickcat/.test(location.hostname);
+            /* PICKCAT：读写都走同源 /api/v1/users/<id>；编程猫：读 /api/user/info，写 tiger/v3/accounts/info。
+               这两个官方接口由浏览器带着本地登录态访问，不经过 CodeChat 服务器。 */
+            var readUrl = isPc ? (location.origin + '/api/v1/users/' + encodeURIComponent(id)) : 'https://api.codemao.cn/api/user/info';
+            var writeUrl = isPc ? (location.origin + '/api/v1/users/' + encodeURIComponent(id)) : 'https://api.codemao.cn/tiger/v3/web/accounts/info';
+            var readSig = function (j) {
+                if (isPc) return String((j && j.bio) || '');
+                var u = (j && j.data && j.data.userInfo) ? (j.data.userInfo.user || j.data.userInfo) : (j || {});
+                return String(u.discription || u.description || u.signature || '');
+            };
+            var writeBody = function (sig) { return isPc ? JSON.stringify({ bio: sig }) : JSON.stringify({ discription: sig, description: sig }); };
+            var hdr = { 'Content-Type': 'application/json', 'Client-Id': 'WEB' };
+            function writeSig(sig) {
+                return fetch(writeUrl, { method: 'PATCH', credentials: 'include', headers: hdr, body: writeBody(sig) })
+                    .then(function (r) { if (!r.ok) throw new Error('write ' + r.status); return r; });
+            }
+            function readRemote() {
+                return fetch(readUrl, { credentials: 'include' })
+                    .then(function (r) { if (!r.ok) throw new Error('read ' + r.status); return r.json(); })
+                    .then(readSig);
+            }
+            if (String(msg.op) === 'restore') {
+                var orig0 = String(msg.orig || '');
+                /* ★ 2026-12-19：官方签名接口有缓存延迟，回读可能滞后；
+                   加大重试次数与间隔，确保原签名真正写回（用户投诉「有时不修改回来」）。 */
+                var MAX_TRY = 8;
+                function attemptRestore(n) {
+                    var wrote = false;
+                    writeSig(orig0).then(function () {
+                        wrote = true;
+                        return new Promise(function (res) { setTimeout(res, 160); });
+                    }).then(readRemote).then(function (now) {
+                        if (String(now) === orig0) return cb({ ok: true, restored: true, verified: true, attempts: n });
+                        throw new Error('readback_mismatch');
+                    }).catch(function (e) {
+                        if (n < MAX_TRY) { setTimeout(function () { attemptRestore(n + 1); }, Math.min(1200, 400 * n)); return; }
+                        /* 已经 PATCH 成功过就不能谎报失败丢弃原签名：如实告诉调用方是「已提交但回读未一致」 */
+                        if (wrote) return cb({ ok: true, restored: true, verified: false, attempts: n, msg: '已提交恢复，回读暂未一致: ' + e.message });
+                        cb({ ok: false, msg: '恢复原签名失败: ' + e.message, attempts: n });
+                    });
+                }
+                attemptRestore(1);
+                return;
+            }
+            if (!code) return cb({ ok: false, msg: '缺少挑战码' });
+            readRemote().then(function (orig) {
+                var temp = _ccBuildTempSig(orig, code, 60);
+                if (!temp) throw new Error('code_invalid');
+                return writeSig(temp).then(function () {
+                    /* 写完回读确认临时签名已生效；回读有缓存延迟时最多再读 2 次。
+                       即使回读未一致也返回 ok+orig：PATCH 已成功，后台必须把 orig 留着并负责恢复。 */
+                    function confirm(n) {
+                        return new Promise(function (res) { setTimeout(res, 120 * n); }).then(readRemote).then(function (now) {
+                            if (String(now) === temp) return true;
+                            if (n < 3) return confirm(n + 1);
+                            return false;
+                        }).catch(function () { if (n < 3) return confirm(n + 1); return false; });
+                    }
+                    return confirm(1).then(function (matched) { cb({ ok: true, orig: orig, temp: temp, readback: !!matched }); });
+                });
+            }).catch(function (e) { cb({ ok: false, msg: '签名失败: ' + e.message }); });
+        } catch (e) { cb({ ok: false, msg: '异常: ' + e.message }); }
+    }
+
+
+    /* ★ 2026-12-19 关注状态本地查询：仅在编程猫示例页上被后台调用，用页面本地登录态直连官方 honor，
+       只把 true/false 回给后台；cookie 不经过任何第三方服务器。 */
+    function _ccFollowStatusLocal(msg, cb) {
+        var uid = String((msg && msg.uid) || '').replace(/[^0-9]/g, '');
+        if (!uid) { try { cb({ success: false, msg: '缺 uid' }); } catch (e0) {} return; }
+        var done = false;
+        var timer = setTimeout(function () { if (done) return; done = true; try { cb({ success: false, msg: '本地查询超时' }); } catch (e1) {} }, 6000);
+        fetch('https://api.codemao.cn/creation-tools/v1/user/center/honor?user_id=' + encodeURIComponent(uid), { credentials: 'include', headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.text(); })
+            .then(function (txt) {
+                if (done) return; clearTimeout(timer); done = true;
+                var j = null; try { j = JSON.parse(txt); } catch (e2) {}
+                var d = (j && j.data) ? j.data : j;
+                if (!d || d.error_code) { try { cb({ success: false, msg: 'api-err' }); } catch (e3) {} return; }
+                try { cb({ success: true, attention: !!d.attention_status }); } catch (e4) {}
+            })
+            .catch(function (e) { if (done) return; clearTimeout(timer); done = true; try { cb({ success: false, msg: String(e && e.message || e) }); } catch (e5) {} });
+    }
+
     /* ★ CSP 剥离器（顶层，供全文件所有 innerHTML 赋值使用）：
        页面 script-src 'self' 会拦截内联 on* 事件属性，而 innerHTML 解析会同步触发它们，
        MutationObserver 事后清理来不及 → 控制台刷 CSP 报错。赋值前先从字符串里剥掉。 */
@@ -167,7 +262,10 @@ try {
     //   差异仅在登录管道：pickcat 域没有编程猫 cookie，改走 cc 断言（background 读 pickcat_session
     //   → /api/cc/assert/pickcat → 返回 pickcat 身份 → onUserFound 同一管道）。
     //   发消息时 background 侧按 IS_PICKCAT 自动打 senderProvider:'pickcat'（服务端验签）。
-    var IS_PICKCAT = window.location.hostname === 'pickcat.dao3.fun';
+    /* ★ 2026-12-19：PICKCAT 现在的主域名是 shequ.pickcat.com（旧域名 pickcat.dao3.fun 仍兼容）。
+   旧代码只认旧域名 → 新域名下 IS_PICKCAT=false：登录走错编程猫通道、api.codemao.cn 不被短路（满屏 CORS）、
+   发送消息 fromPickcat=false（没有 pickcat 标/成就徽章）、邀请码刷新仍去调编程猫接口。统一在此判定。 */
+var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostname);
     /* ★ dev364：本页面向后台自报的状态。PICKCAT 必须独立成 on_pickcat，
        否则在 pickcat 页会被显示成「在线」甚至「不在社区」。
        权威状态仍由 background 按聚焦标签页推导，这里只做乐观提示与去重键。 */
@@ -241,16 +339,16 @@ try {
         var s = String(u || '');
         if (!s) return '';
         if (s.indexOf('https://pickcat.dao3.fun/api/v1/') === 0) {
-            return _CC_SITE + '/api/cc/avatar-proxy?url=' + encodeURIComponent(s.slice('https://pickcat.dao3.fun'.length));
+            return CC_API + '/cc/avatar-proxy?url=' + encodeURIComponent(s.slice('https://pickcat.dao3.fun'.length));
         }
         if (s.indexOf('/api/v1/') === 0) {
-            return _CC_SITE + '/api/cc/avatar-proxy?url=' + encodeURIComponent(s);
+            return CC_API + '/cc/avatar-proxy?url=' + encodeURIComponent(s);
         }
         /* ★ 2026-11-08：把 pickcat 裸 uuid 补全为完整代理 URL；
            其余残缺路径（如 /9b80-xxx:1）不再拼进 avatar-proxy（服务端只放 /api/v1/ 前缀，
            其他会 400/404 刷屏）——直接原样返回，落到 onerror 占位。 */
         if (/^[0-9a-f-]{8,}$/i.test(s)) {
-            return _CC_SITE + '/api/cc/avatar-proxy?url=' + encodeURIComponent('/api/v1/avatars/' + s);
+            return CC_API + '/cc/avatar-proxy?url=' + encodeURIComponent('/api/v1/avatars/' + s);
         }
         /* ★★★ 2026-11-08 防御：残缺路径（以 / 开头但不是 /api/v1/，如 /9b80-xxx:1）
            一律返回空串 → 调用点落到 onerror 占位，不再发起必败的 proxy 请求（404 刷屏）。 */
@@ -450,7 +548,7 @@ try {
                 }
                 /* ② 再问 HTTP（官网域有会话时有效） */
                 try {
-                    fetch(CC_SERVER + '/api/cc/me', { credentials: 'include' })
+                    fetch(CC_API + '/cc/me', { credentials: 'include' })
                         .then(function (r) { return r.ok ? r.json() : null; })
                         .then(function (j) {
                             if (j && j.loginState) {
@@ -645,7 +743,7 @@ try {
         if (_ccAliasLoaded) { if (cb) cb(); return; }
         _ccAliasLoaded = true;   // 防并发重入
         try {
-            fetch(_CC_SITE + '/api/cc/aliases', { credentials: 'include' })
+            fetch(CC_API + '/cc/aliases', { credentials: 'include' })
                 .then(function(r) { return r.json(); })
                 .then(function(j) {
                     if (j && j.aliases) { _ccAlias = j.aliases || {}; }
@@ -849,10 +947,14 @@ try {
        数据：服务器广播 online_users 带 u.pc（pickcat 资料）；shequ 页焦点=shequ，pickcat 页焦点=pickcat。 */
     var CC_FOCUS = (location.hostname === 'pickcat.dao3.fun') ? 'pickcat' : 'shequ';
     function _ccPairFaces(u) {
-        var isPc = u && u.pc && u.pc.uuid;
+        /* ★ 2026-12-20：pcAvatar 单独下发时，即使 u.pc 对象为空也算双身份 */
+        var isPc = u && ((u.pc && u.pc.uuid) || u.pcAvatar);
         var faces = { big: null, small: null, nickname: '' };
         if (!isPc) { faces.big = { avatar: (u && u.avatar) || '', nickname: (u && u.nickname) || '' }; return faces; }
-        var pcFace = { avatar: _ccAvatarUrl(u.pc.avatar || ''), nickname: u.pc.nickname || '' };
+        /* ★ 2026-12-20：PICKCAT 头像优先用服务端单独下发的 pcAvatar（权威取 cc_identities），
+           users.json 的 u.pc.avatar 在删号重建后常为空 → 在线列表自己没有小头像。 */
+        var _pcAv = (u.pcAvatar || (u.pc && u.pc.avatar) || '');
+        var pcFace = { avatar: _ccAvatarUrl(_pcAv), nickname: u.pc.nickname || '' };
         var sqFace = { avatar: _ccAvatarUrl(u.avatar || ''), nickname: u.nickname || '' };
         if (CC_FOCUS === 'pickcat') { faces.big = pcFace; faces.small = sqFace; faces.nickname = pcFace.nickname || sqFace.nickname; }
         else { faces.big = sqFace; faces.small = pcFace; faces.nickname = sqFace.nickname || pcFace.nickname; }
@@ -1101,25 +1203,29 @@ try {
                                 if (!d || !d.user || !d.user.id) { _pcAssertFailed(null); return; }
                                 var _av = (d.user.avatar && d.user.avatar.url) ? String(d.user.avatar.url) : '';
                                 var _lvl = (d.user.level && Number.isFinite(d.user.level.current)) ? Number(d.user.level.current) : 0;
-                                chrome.runtime.sendMessage({
-                                    type: 'cc_assert_pickcat_local', reason: 'checkLogin',
-                                    identity: {
-                                        uuid: String(d.user.id),
-                                        username: String(d.user.username || ''),
-                                        avatar: _av,
-                                        level: _lvl,
-                                        sourceUserId: d.user.sourceUserId ? String(d.user.sourceUserId) : ''
-                                    }
-                                }, function (resp) { _pcAssertDone(resp); });
+                                var _idn = {
+                                    uuid: String(d.user.id),
+                                    username: String(d.user.username || ''),
+                                    avatar: _av,
+                                    level: _lvl,
+                                    sourceUserId: d.user.sourceUserId ? String(d.user.sourceUserId) : ''
+                                };
+                                /* ★ 2026-12-19 全面挑战码：
+                                   ① 这里只做「同源读取 PICKCAT 官方 session」得到本机 PICKCAT 身份，写入本地 storage，
+                                      供引导页状态展示与挑战码定位签名目标；不上传服务器、不调用旧 assert/pickcat、不签发 token。
+                                   ② 页面显示 PICKCAT 本地登录态（与 shequ 页一致）；CodeChat 会话仍必须由挑战码 + 人机验证取得。 */
+                                try {
+                                    chrome.storage.local.set({ cc_pc_local_identity: Object.assign({}, _idn, { at: Date.now() }) });
+                                } catch (eSt) {}
+                                _wasLoggedIn = true; _pcAssertedOk = true; _pcAssertFail = 0;
+                                try { if (_ccState) { _ccState.pcNick = _idn.username; _ccState.pcLevel = _lvl; } } catch (e2) {}
+                                onUserFound({ id: _idn.uuid, nickname: _idn.username || 'PICKCAT用户', avatar: _av, author_level: 0 });
+                                setTimeout(checkLogin, 30000);
                             })
                             .catch(function () { _pcAssertFailed(null); });
                         return;
                     }
-                    chrome.runtime.sendMessage({ type: 'cc_assert_pickcat', reason: 'checkLogin' }, function(resp) {
-                        if (chrome.runtime.lastError) { setTimeout(checkLogin, 5000); return; }
-                        if (resp && resp.success && resp.identity) { _pcAssertDone(resp); return; }
-                        _pcAssertFailed(resp);
-                    });
+                    _pcAssertFailed(null);
                 } catch(e) { setTimeout(checkLogin, 5000); }
             }
             /* ★ dev352：断言成功后的统一处理（本地直连 / 后台断言 两条路径共用） */
@@ -1175,7 +1281,7 @@ try {
         // 等级未知时不写 0（避免把服务端已知等级打回 0）
         if (!(typeof currentUser.badgeLevel === 'number' && currentUser.badgeLevel > 0)) return;
         try {
-            fetch(CC_SERVER + '/api/codemao/user', {
+            fetch(CC_API + '/codemao/user', {
                 method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id: currentUser.id, nickname: currentUser.nickname, avatar: currentUser.avatar, level: currentUser.badgeLevel })
             }).catch(function(){});
@@ -1224,7 +1330,7 @@ try {
     function _fallbackServerSelfProfile() {
         if (_selfNickOk()) return;
         try {
-            fetch(CC_SERVER + '/api/codemao/user/' + encodeURIComponent(currentUser.id), { credentials: 'include' })
+            fetch(CC_API + '/codemao/user/' + encodeURIComponent(currentUser.id), { credentials: 'include' })
                 .then(function(r) { return r.ok ? r.json() : null; })
                 .then(function(d) {
                     if (d && !_isPlaceholderNick(d.nickname)) { _applySelfProfile(d.nickname, d.avatar || ''); }
@@ -1253,31 +1359,25 @@ try {
     // 而 content script 就跑在编程猫页面上，document.cookie 是能拿到的。
     var _pageSessionTried = false;
     function _issueSessionFromPage() {
-        if (_pageSessionTried) return;
-        if (IS_CODECHAT_SITE) return;          // 官网页面没有编程猫 cookie
-        _pageSessionTried = true;
-        try {
-            var ck = document.cookie || '';
-            _ccLog('auth-issue', 'len=' + ck.length);
-            fetch(CC_SERVER + '/api/codemao/auth/session', {
-                method: 'POST', credentials: 'include',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ cookie: ck, fromPage: true, uid: (currentUser && currentUser.id) || '' })
-            })
-            .then(function(r) { return r.json().catch(function(){ return null; }); })
-            .then(function(d) { console.log('[CM][AUTH] 页面换票据结果:', JSON.stringify(d).slice(0, 160)); })
-            .catch(function(e) { console.log('[CM][AUTH] 页面换票据异常:', e && e.message); });
-        } catch(e) {}
+        /* ★ 2026-12-19：页面 document.cookie 上传换票据的旧通道已完全删除（包括不可达代码）。登录只走挑战码。 */
+        return;
     }
 
     function onUserFound(data) {
         var rawLevel = typeof data.author_level === 'number' ? data.author_level : -1;
         var _newNick = _isPlaceholderNick(data && data.nickname) ? '' : String(data.nickname).trim();
         var _prevNick = (currentUser && _ccSamePerson(currentUser.id, data.id) && !_isPlaceholderNick(currentUser.nickname)) ? currentUser.nickname : '';
+        /* ★ 2026-12-19：官方 /web/users/details 偶发返回默认头像（v1_user_00x），
+           会把已知的真实头像冲掉 → 自己消息气泡头像变默认灰图。
+           新头像是默认、旧头像是真实（非默认）时，保留旧头像，不让默认值覆盖。 */
+        var _newAv = data.avatar_url || data.avatar || '';
+        var _oldAv = (currentUser && String(currentUser.id) === String(data.id) && currentUser.avatar) ? currentUser.avatar : '';
+        var _isDefaultAv = function(a){ return /v1_user_00\d|default\/avatar|\/default\//i.test(String(a||'')); };
+        if (_isDefaultAv(_newAv) && _oldAv && !_isDefaultAv(_oldAv)) _newAv = _oldAv;
         currentUser = {
             id: String(data.id),
             nickname: _newNick || _prevNick || ('用户' + String(data.id)),
-            avatar: data.avatar_url || data.avatar || ((currentUser && String(currentUser.id) === String(data.id) && currentUser.avatar) ? currentUser.avatar : ''),
+            avatar: _newAv || _oldAv,
             badgeLevel: rawLevel >= 0 ? rawLevel : 0  // 占位，后续会被 fetchBadgeLevel 覆盖
         };
         // ★ CC 层 v2：onUserFound 每 3 秒重建 currentUser → 立刻重新应用 ccUid（否则 isMine 判定失效）
@@ -1652,6 +1752,13 @@ try {
      * ══════════════════════════════════════════════════════════════════ */
     function _ccBindPanelExtras() {
         if (!chatContainer) return;
+        /* ★ 2026-12-19：常驻「重新打开引导」入口 —— 关掉未完成引导页后仍可随时找回 */
+        /* ★ 2026-12-19：移除左上角常驻「重新打开引导」按钮（用户嫌多余）。
+           引导入口保留在「关于」区，未完成引导时面板遮罩仍有明确入口。 */
+        var obBtn = document.getElementById('cm-ob-reopen');
+        if (obBtn && obBtn.remove) obBtn.remove();
+        /* 面板就绪时同步一次未完成引导遮罩 */
+        try { _ccObGateSync(chatContainer); } catch (eOb) {}
         /* ① macOS 式隐形缩放边缘（右边缘热区，向左拖加宽/上下拖改高） */
         var h = document.getElementById('cm-resize-edge');
         if (h && !h._ccBound) {
@@ -1995,6 +2102,188 @@ try {
         } catch (e) { try { cb(false); } catch (e2) {} }
     }
 
+    /* ══════════════════════════════════════════════════════════════════
+     * 未完成引导的面板内遮罩（apple-design / onboarding.md）
+     *   · onboarding.md › Best practices：「make sure it's easy for
+     *     people to find if they want to view it later」→ 主按钮常驻可重开引导页
+     *   · liquid-glass.md：玻璃只在遮罩这一功能层，内容层不用
+     *   · modality.md › Best practices：「Always give people an obvious
+     *     way to dismiss / an obvious task」→ 一个明确主操作 + 说明
+     *   · accessibility.md：正文 ≥13px、对比 ≥4.5:1、点击区 ≥28px、
+     *     尊重 prefers-reduced-motion，信息不只靠颜色（有图标+文字）
+     *   遮罩是 #cm-chat-window 的后代（position:absolute），不盖整个页面。
+     * ══════════════════════════════════════════════════════════════════ */
+    /* ★ 2026-12-19：会话就绪广播的处理 —— 引导页（扩展内）完成授权/登录后，
+       background 会给所有社区页发这条消息，页面自己重新拉登录态 + 重建面板。
+       用户不用再手动刷新页面。 */
+    try {
+        chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
+            if (!msg) return;
+            if (msg.type === 'cc_session_ready') {
+                try {
+                    /* 1) 授权缓存失效，重新判定（否则未授权时不注入 UI） */
+                    _ccConsentCache = { at: 0, ok: false };
+                    /* 2) 清掉旧的「未完成引导」遮罩，重新探测 */
+                    try { _ccObGateUnmount(document.getElementById('cm-chat-window')); } catch (eG) {}
+                    /* 3) 重新登录 + 重建面板 */
+                    try { checkLogin(); } catch (eL) {}
+                    try { injectUI(); } catch (eI) {}
+                    try { applyCustomTheme(); } catch (eT) {}
+                } catch (e) {}
+                try { sendResponse({ ok: true }); } catch (e2) {}
+            }
+        });
+    } catch (eMsg) {}
+
+    /* ★ 2026-12-19：我的头像取值 —— PICKCAT 页面上 currentUser.avatar 常为空
+       （PICKCAT 身份的头像在 pc.avatar / pc_identity.avatar 里），
+       导致 PICKCAT 发出的消息 senderAvatar 为空 → 气泡旁显示默认占位（用户投诉头像不显示）。
+       这里按「社区头像 → PICKCAT 头像」的顺序取第一个非空的。 */
+    var _ccMyAvatarCache = { at: 0, url: '' };
+    function _ccMyAvatar() {
+        try {
+            if (currentUser && currentUser.avatar) return String(currentUser.avatar);
+            if (currentUser && currentUser.pc && currentUser.pc.avatar) return String(currentUser.pc.avatar);
+        } catch (e0) {}
+        /* 兜底：读本地缓存的 PICKCAT 身份头像 */
+        try {
+            if (Date.now() - _ccMyAvatarCache.at < 3000 && _ccMyAvatarCache.url) return _ccMyAvatarCache.url;
+        } catch (e1) {}
+        try {
+            chrome.storage.local.get(['pc_identity'], function (r) {
+                var pi = r && r.pc_identity;
+                var av = (pi && (pi.avatar || (pi.identity && pi.identity.avatar))) || '';
+                _ccMyAvatarCache = { at: Date.now(), url: String(av || '') };
+            });
+        } catch (e2) {}
+        try { if (_ccMyAvatarCache.url) return _ccMyAvatarCache.url; } catch (e3) {}
+        return '';
+    }
+    /* 同步版本（发送时用）：先看内存里的 PICKCAT 身份，再看缓存 */
+    function _ccMyAvatarNow() {
+        try {
+            if (currentUser && currentUser.avatar) return String(currentUser.avatar);
+            if (currentUser && currentUser.pc && currentUser.pc.avatar) return String(currentUser.pc.avatar);
+        } catch (e0) {}
+        try {
+            var _pi = window._ccPcIdentityCache;
+            if (_pi && _pi.avatar) return String(_pi.avatar);
+            if (_pi && _pi.identity && _pi.identity.avatar) return String(_pi.identity.avatar);
+        } catch (e1) {}
+        try { if (_ccMyAvatarCache.url) return _ccMyAvatarCache.url; } catch (e2) {}
+        return '';
+    }
+
+    var _ccObGateId = 'cc-onboard-gate';
+    function _ccObGateCss() {
+        /* ★ 2026-12-19：改成浅色 2FA 风格 —— 与 twofa-ui.js 令牌一致：
+           浅灰蓝玻璃底(#f8f9fb/.82) + 白卡片 + 苹果蓝主色(#0071e3)。
+           accessibility.md：正文 #6b7480 on #fff ≈ 4.8:1、标题 #111418 ≈ 18:1（≥4.5:1）；
+           控件 46px；reduced-motion 关动画；图标 + 文字双载体。 */
+        return '#' + _ccObGateId + '{position:absolute!important;inset:0!important;' +
+            'display:flex!important;align-items:center!important;justify-content:center!important;' +
+            'z-index:2147483001!important;background:rgba(248,249,251,.82)!important;-webkit-backdrop-filter:blur(22px) saturate(180%)!important;' +
+            'backdrop-filter:blur(22px) saturate(180%)!important;padding:18px!important;box-sizing:border-box!important;' +
+            'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif!important;' +
+            '-webkit-font-smoothing:antialiased!important;animation:ccObFade .18s ease-out both!important;}' +
+            '@keyframes ccObFade{from{opacity:0}to{opacity:1}}' +
+            '@keyframes ccObRise{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:none}}' +
+            '@media (prefers-reduced-motion:reduce){#' + _ccObGateId + '{animation:none!important}' +
+            '#' + _ccObGateId + ' .obc{animation:none!important}}' +
+            '#' + _ccObGateId + ' .obc{width:100%!important;max-width:340px!important;text-align:center!important;' +
+            'background:#ffffff!important;border-radius:16px!important;padding:24px 20px!important;box-sizing:border-box!important;' +
+            'box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px -8px rgba(0,0,0,.14)!important;' +
+            'animation:ccObRise .24s cubic-bezier(.22,.68,0,1) both!important;}' +
+            '#' + _ccObGateId + ' .obic{width:50px!important;height:50px!important;margin:0 auto 14px!important;' +
+            'display:flex!important;align-items:center!important;justify-content:center!important;border-radius:14px!important;' +
+            'background:rgba(0,113,227,.10)!important;color:#0071e3!important;}' +
+            '#' + _ccObGateId + ' .obt{font-size:17px!important;font-weight:600!important;line-height:1.35!important;' +
+            'margin:0 0 7px!important;letter-spacing:-.014em!important;color:#111418!important;}' +
+            '#' + _ccObGateId + ' .obd{font-size:13px!important;line-height:1.5!important;color:#6b7480!important;' +
+            'margin:0 0 20px!important;font-weight:400!important;}' +
+            '#' + _ccObGateId + ' .obb{display:block!important;width:100%!important;min-height:46px!important;' +
+            'padding:11px 16px!important;border:none!important;border-radius:11px!important;background:#0071e3!important;' +
+            'color:#ffffff!important;font-size:15px!important;font-weight:600!important;cursor:pointer!important;' +
+            'font-family:inherit!important;transition:background .14s ease,transform .16s ease!important;}' +
+            '#' + _ccObGateId + ' .obb:hover{background:#0059b3!important;}' +
+            '#' + _ccObGateId + ' .obb:active{transform:scale(.982)!important;}' +
+            '#' + _ccObGateId + ' .obb:focus-visible{outline:3px solid #0071e3!important;outline-offset:2px!important;}' +
+            '#' + _ccObGateId + ' .oblink{display:inline-block!important;margin-top:12px!important;font-size:13px!important;' +
+            'color:#0071e3!important;cursor:pointer!important;background:none!important;border:none!important;' +
+            'font-family:inherit!important;padding:6px 10px!important;border-radius:8px!important;}' +
+            '#' + _ccObGateId + ' .oblink:hover{background:rgba(0,113,227,.07)!important;}';
+    }
+    function _ccOpenOnboarding() {
+        /* 走 background 的 tabs 权限打开；失败再回退 window.open */
+        try {
+            chrome.runtime.sendMessage({ type: 'cc_open_onboarding' }, function (r) {
+                if (!r || !r.ok) window.open(chrome.runtime.getURL('welcome/index.html'), '_blank');
+            });
+        } catch (e) {
+            try { window.open(chrome.runtime.getURL('welcome/index.html'), '_blank'); } catch (e2) {}
+        }
+    }
+    /* "重新看一遍引导"入口（关于区旧入口）也统一走这里 */
+    window.__ccOpenOnboarding = _ccOpenOnboarding;
+    /* 未完成引导时挂遮罩；reason: 'consent' | 'login' | 'security' */
+    function _ccObGateMount(panel, reason) {
+        if (!panel) return;
+        var old = panel.querySelector('#' + _ccObGateId);
+        if (old && old.getAttribute('data-reason') === reason) return; // 同状态不重挂
+        if (old && old.remove) old.remove();
+        var gate = document.createElement('div');
+        gate.id = _ccObGateId;
+        gate.setAttribute('data-reason', reason);
+        var st = document.createElement('style');
+        st.textContent = _ccObGateCss();
+        gate.appendChild(st);
+        var card = document.createElement('div');
+        card.className = 'obc';
+        var COPY = {
+            consent: ['先完成授权确认', 'CodeChat 需要你确认隐私与签名验证说明后才会启用功能。安装完成后若关闭过引导页，可从这里随时重新打开。'],
+            login: ['先登录 CodeChat', '通过挑战码签名验证登录后，即可使用聊天、协作等功能。'],
+            security: ['先给账号加一道锁', '设置一个 8 位密码后即可使用。改密码、删作品等操作会先验证。']
+        };
+        var c = COPY[reason] || COPY.consent;
+        card.innerHTML =
+            '<div class="obic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>' +
+            '<div class="obt">' + c[0] + '</div>' +
+            '<div class="obd">' + c[1] + '</div>' +
+            '<button class="obb" type="button">完成设置，打开引导</button>' +
+            '<button class="oblink" type="button">重新看一遍引导</button>';
+        gate.appendChild(card);
+        panel.appendChild(gate);
+        card.querySelector('.obb').addEventListener('click', _ccOpenOnboarding);
+        card.querySelector('.oblink').addEventListener('click', _ccOpenOnboarding);
+    }
+    function _ccObGateUnmount(panel) {
+        if (!panel) return;
+        var g = panel.querySelector('#' + _ccObGateId);
+        if (g && g.remove) g.remove();
+    }
+    /* 判定未完成引导的原因并同步遮罩：
+       未授权 → consent；已授权但未登录 → login；已登录 → 卸掉（2FA 门另行处理）。 */
+    function _ccObGateSync(panel) {
+        if (!panel) return;
+        _ccCheckConsent(function (granted) {
+            if (!granted) { _ccObGateMount(panel, 'consent'); return; }
+            /* 已授权：以服务端会话 /cc/me 为准判定是否已登录（check_login 有缓存兜底，不可靠）。
+               未登录 = 引导的身份匹配那步没做 → 挂遮罩引导用户重开引导页。 */
+            try {
+                /* ★ 不带自定义头（X-CC-Build 会触发 CORS 预检，在社区域被拦），走简单请求 */
+                fetch('https://api.codechat.com.cn/v1/cc/me', { credentials: 'include' })
+                    .then(function (r) { return r.ok ? r.json() : null; })
+                    .then(function (d) {
+                        if (d && d.ccUid) _ccObGateUnmount(panel);
+                        else _ccObGateMount(panel, 'login');
+                    })
+                    .catch(function () { /* 跨域取不到会话：保守视为未完成引导，挂遮罩引导重开引导页 */
+                        _ccObGateMount(panel, 'login');
+                    });
+            } catch (e) { /* 查询失败不误挂：保持现状 */ }
+        });
+    }
+
     /* 账号冲突：服务端判定两个平台账号不属于同一用户 → 显示遮罩 */
     try {
         chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
@@ -2197,6 +2486,8 @@ try {
             '<span id="cm-settings-btn" title="CodeChat 设置" style="display:none;cursor:pointer;margin-right:10px;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span id="cm-notif-bell" title="消息中心" style="display:none;cursor:pointer;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#cfd2dc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg><span id="cm-notif-badge" style="display:none;position:absolute;top:-7px;right:-9px;min-width:15px;height:15px;border-radius:8px;background:#e74c3c;color:#fff;font-size:8.8px;line-height:15px;text-align:center;padding:0 3px;box-sizing:border-box;font-weight:700;">0</span></span>' +
             '<span id="cm-chat-close">✕</span>' +
             ' </div>' +
+            /* ★ 2026-12-19：移除左上角常驻「重新打开引导」按钮（用户嫌多余）；
+               引导入口保留在「关于」区，未完成引导时面板遮罩仍有明确入口。 */
             '</div>' +
             '<div id="cc-me-card" style="display:none;position:absolute;top:42px;right:8px;width:300px;max-height:60vh;overflow-y:auto;background:#1f2233;border:1px solid rgba(255,255,255,0.08);border-radius:12px;box-shadow:0 12px 36px rgba(0,0,0,0.45);z-index:1000000;padding:12px;color:#e8eaf2;font-size:12.8px;"></div>' +
             '<div id="cm-notif-panel" style="display:none;position:absolute;top:42px;right:8px;width:300px;max-height:60vh;overflow-y:auto;background:#1f2233;border:1px solid rgba(255,255,255,0.08);border-radius:12px;box-shadow:0 12px 36px rgba(0,0,0,0.45);z-index:1000000;padding:8px;"></div>' +
@@ -2400,10 +2691,14 @@ try {
                             if (_argb) { _ACC_BG = 'rgba(' + _argb + ',0.10)'; TYPE_STYLE.update.bg = _ACC_BG; TYPE_STYLE.info.bg = _ACC_BG; TYPE_STYLE.success.bg = _ACC_BG; }
                         }
                     } catch (eT) {}
-                    fetch(CC_SERVER + '/api/home/notice', { credentials: 'include', cache: 'no-store' })
-                        .then(function (r) { return r.json(); })
-                        .then(function (d) { if (d && d.success) render(d); else console.warn('[ccNotice] 响应异常', d); })
-                        .catch(function (e) { console.warn('[ccNotice] fetch失败', e); });
+                    /* ★ 2026-12-20：去掉 cache:'no-store' —— 它会触发 CORS 预检，
+                       在社区页跨域请求 api.codechat.com.cn 时预检可能被拦 →
+                       「[ccNotice] fetch失败 TypeError: Failed to fetch」刷屏。
+                       公告不需要强制绕过缓存，用默认缓存即可（服务端另有 short ttl）。 */
+                    fetch(CC_API + '/home/notice', { credentials: 'include' })
+                        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+                        .then(function (d) { if (d && d.success) render(d); })
+                        .catch(function (e) { /* 公告是可选增强，拉取失败静默，不刷控制台 */ });
                 } catch (e) { console.warn('[ccNotice] fetch抛错', e); }
             };
             window._ccFetchNotice();   /* 首屏拉一次 */
@@ -2523,6 +2818,9 @@ try {
                             /* ★★★ 2026-11-08 根治：之前这段读 r.pc_identity，但 storage.get 键列表里没有 pc_identity → 永远 undefined → pickcat 永远补不上！
                                现在：① 键列表已补 pc_identity/cc_me_cache；② providers 也从 cc_me_cache 兜底。 */
                             if (!pc && r && r.pc_identity && r.pc_identity.identity) { var _idt = r.pc_identity.identity; pc = { uuid: _idt.uuid || _idt.id || '', nickname: _idt.username || '', avatar: _idt.avatar || '', level: _idt.level || 0, profile: _idt }; }
+                            /* ★ 2026-12-19：把 PICKCAT 身份（含头像）缓存到内存，
+                               供 _ccMyAvatarNow() 在发送时取用（PICKCAT 页 currentUser.avatar 为空）。 */
+                            try { window._ccPcIdentityCache = r && r.pc_identity ? r.pc_identity : (window._ccPcIdentityCache || null); } catch (ePCI) {}
                             if (!pc && r && r.pc_identity && r.pc_identity.providers && r.pc_identity.providers.pickcat) { pc = r.pc_identity.providers.pickcat; }
                             if (!sq && r && r.pc_identity && r.pc_identity.providers && r.pc_identity.providers.shequ) { sq = r.pc_identity.providers.shequ; }
                             if (!sq && currentUser && currentUser.legacyId) { sq = { uid: String(currentUser.legacyId), nickname: currentUser.nickname || '', avatar: currentUser.avatar || '', level: 0 }; }
@@ -2655,7 +2953,7 @@ try {
                     try { _renderMeCard(); } catch (e2) {}
                 }
                 try {
-                    fetch(CC_SERVER + '/api/cc/me', { credentials: 'include', cache: 'no-store' })
+                    fetch(CC_API + '/cc/me', { credentials: 'include', cache: 'no-store' })
                         .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('http ' + r.status)); })
                         .then(function (d) { _meAfter(d && d.ccUid ? d : null); })
                         .catch(function () {
@@ -2815,6 +3113,9 @@ try {
                 if (_cmInCooldown()) { _cmShowCooldown(); return; }
                 if (_cmMutedUntil && (_cmMutedUntil === 0 || _cmMutedUntil > Date.now())) { _cmSetMuted(_cmMutedUntil, _cmMuteReason, _cmMuteType); return; }
                 var _selfM = currentUser || { id: '', nickname: '我', avatar: '', level: 0 };
+                /* ★ 2026-12-19：PICKCAT 页 currentUser.avatar 为空，改用 _ccMyAvatarNow()
+                   取 PICKCAT 头像，否则发送的消息 senderAvatar 为空 → 气泡旁默认占位。 */
+                var _myAv = _ccMyAvatarNow();
                 var _cmCmid = 'cm_' + Date.now() + '_' + Math.random().toString(36).substr(2,7);
                 /* ★ 记下刚发出的内容与时间，供回显时按「时间窗 + 我发的」匹配。
                    脱敏会改写文本（傻逼→***），不能靠 text 精确相等去重。 */
@@ -2825,7 +3126,7 @@ try {
                 } catch (eLS) {}
                 /* ★ 本地先脱敏：与服务端显示一致，避免「原文 + ***」两条并存 */
                 var _maskedText = _ccLocalMask(text);
-                var _local = { id: 'local_' + Date.now() + '_' + Math.random().toString(36).substr(2,5), clientMessageId: _cmCmid, senderId: _selfM.id, senderName: _selfM.nickname || '我', senderAvatar: _selfM.avatar || '', text: _maskedText, origText: text, time: Date.now(), isMine: true, _localTs: Date.now(), quote: _cmQuote || null };
+                var _local = { id: 'local_' + Date.now() + '_' + Math.random().toString(36).substr(2,5), clientMessageId: _cmCmid, senderId: _selfM.id, senderName: _selfM.nickname || '我', senderAvatar: _myAv || _selfM.avatar || '', text: _maskedText, origText: text, time: Date.now(), isMine: true, _localTs: Date.now(), quote: _cmQuote || null };
                 if (_activeDMUserId) {
                     _local.to = _activeDMUserId;
                     _addDMMessage(_local);
@@ -2839,7 +3140,7 @@ try {
                     try { addMessage(_local); } catch(e) {}
                     try {
                         if (!_ccCanSend()) return;
-                        chrome.runtime.sendMessage({ type: 'send_chat', text: text, images: _cmPendingImages.slice(), quote: _cmQuote, fromPickcat: IS_PICKCAT, clientMessageId: _cmCmid }, function(resp) {
+                        chrome.runtime.sendMessage({ type: 'send_chat', text: text, images: _cmPendingImages.slice(), quote: _cmQuote, fromPickcat: IS_PICKCAT, clientMessageId: _cmCmid, senderAvatar: _myAv || (currentUser && currentUser.avatar) || '' }, function(resp) {
                             _cmClearQuote();
                             if (resp && resp.success) {
                                 input.value = '';
@@ -2910,7 +3211,7 @@ try {
         function _cmUploadOne(file, done) {
             var fd = new FormData();
             fd.append('file', file, file.name || ('pasted_' + Date.now() + '.png'));
-            return fetch(CC_SERVER + '/api/codemao/chat/upload', { method: 'POST', credentials: 'include', body: fd })
+            return fetch(CC_API + '/codemao/chat/upload', { method: 'POST', credentials: 'include', body: fd })
                 .then(function (r) { return r.json(); })
                 .then(function (data) {
                     if (data && (data.success && data.url || (data.file && data.file.url))) {
@@ -2935,18 +3236,19 @@ try {
             }
             var fd = new FormData();
             fd.append('file', file, file.name || ('pasted_' + Date.now() + '.png')); // multer 字段名(必须用 'file')
-            fetch(CC_SERVER + '/api/codemao/chat/upload', { method: 'POST', credentials: 'include', body: fd })
+            fetch(CC_API + '/codemao/chat/upload', { method: 'POST', credentials: 'include', body: fd })
                 .then(function(r) { return r.json(); })
                 .then(function(data) {
                     if (data && (data.success && data.url || (data.file && data.file.url))) {
                         var _url = data.url || data.file.url;
                         // 乐观更新：先在本地立即追加图片消息，WS 回来时按 image url 去重/合并
                         var _self = currentUser || { id: '', nickname: '我', avatar: '' };
+                        var _myAvImg = _ccMyAvatarNow();
                         var _localMsg = {
                             id: 'local_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
                             senderId: _self.id,
                             senderName: _self.nickname || '我',
-                            senderAvatar: _self.avatar || '',
+                            senderAvatar: _myAvImg || _self.avatar || '',
                             text: '',
                             image: _url,
                             to: _activeDMUserId || '',
@@ -2966,7 +3268,7 @@ try {
                         } else {
                             try {
                                 if (!_ccCanSend()) return;
-                                chrome.runtime.sendMessage({ type: 'send_chat', text: '', image: _url, quote: _cmQuote }, function(resp) {
+                                chrome.runtime.sendMessage({ type: 'send_chat', text: '', image: _url, quote: _cmQuote, senderAvatar: _ccMyAvatarNow() || (currentUser && currentUser.avatar) || '' }, function(resp) {
                                     if (resp && !resp.success) showToast('发送失败: ' + ((resp && (resp.msg || resp.error)) || '未知原因'));
                                 });
                                 _cmClearQuote();
@@ -3110,11 +3412,7 @@ try {
         // ★ 2026-11-05：关于区里的「重新看一遍引导」入口
         var onboardingBtn = document.getElementById('cm-open-onboarding');
         if (onboardingBtn) {
-            onboardingBtn.onclick = function () {
-                try {
-                    window.open(CC_SERVER + '/welcome/', '_blank', 'noopener');
-                } catch (e) {}
-            };
+            onboardingBtn.onclick = function () { _ccOpenOnboarding(); };
         }
 
         // 版本号点击切换关于
@@ -3140,6 +3438,19 @@ try {
 
         if (!_wsListenerAttached) {
             chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
+                if (msg.type === 'cc_patch_signature') { _ccPatchSignature(msg, sendResponse); return true; }
+            if (msg.type === 'cc_follow_status_local') { _ccFollowStatusLocal(msg, sendResponse); return true; }
+                /* 旧版 recruitment_refresh_invite_codes 的本地替代：在编程猫官方页内用浏览器自有登录态直连官方接口，
+                   cookie 不交给 background、不上传到 CodeChat；PICKCAT / 官网页面不适用时明确跳过。 */
+                if (msg.type === 'cc_refresh_invite_codes_local') {
+                    try {
+                        if (IS_PICKCAT || IS_CODECHAT_SITE) { sendResponse({ success: false, skipped: true, msg: '当前页面不是编程猫社区，已跳过邀请码刷新' }); return true; }
+                        if (!currentUser || !currentUser.id) { sendResponse({ success: false, msg: '编程猫未登录，无法本地刷新邀请码' }); return true; }
+                        refreshInviteCodes(true, 1);
+                        sendResponse({ success: true, started: true, local: true });
+                    } catch (eLocal) { try { sendResponse({ success: false, msg: String(eLocal && eLocal.message || eLocal) }); } catch (e2) {} }
+                    return true;
+                }
                 if (msg.type === 'ws_message') handleWSMessage(msg.data);
                 /* ★ 2026-11-07 R1：后台拒发原因 → 页面 toast（退出 pickcat 后发消息不再静默失败） */
                 if (msg.type === 'cc_pc_denied_toast') { try { showToast(msg.msg || '无法以该身份发言'); } catch (e) {} _ccDropPending(msg.text); }
@@ -3428,7 +3739,7 @@ try {
                    （服务器收到 cookie 会用它直连编程猫验证 → 触发编程猫风控 → 用户被踢登录） */
                 if (msg.type === 'share_join_generate_browser') {
                     function _doSjGen(verifiedUid) {
-                        fetch(CC_SERVER + '/api/kitten4/recruitment/share-join/generate', {
+                        fetch(CC_API + '/kitten4/recruitment/share-join/generate', {
                             method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ verifiedUid: verifiedUid || '', codechatUid: msg.codechatUid || '', postId: msg.postId, days: msg.days, maxCount: msg.maxCount })
                         })
@@ -3449,7 +3760,7 @@ try {
                 if (msg.type === 'share_join_revoke_browser') {
                     /* ★ dev354【安全】不外传 document.cookie（服务器用它直连编程猫 → 风控踢登录） */
                     function _doSjRev(verifiedUid2) {
-                        fetch(CC_SERVER + '/api/kitten4/recruitment/share-join/revoke', {
+                        fetch(CC_API + '/kitten4/recruitment/share-join/revoke', {
                             method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ verifiedUid: verifiedUid2 || '', codechatUid: msg.codechatUid || '', token: msg.token })
                         })
@@ -3960,6 +4271,8 @@ try {
         // ★ wr56 社区侧：关闭动画中的点击算「开」——否则连点永远被判成关，面板再也打不开
         if (_cmPanelVisible() && !_cmClosing) { _cmHidePanel(); return; }
         _cmShowPanel();
+        /* ★ 2026-12-19：每次打开面板同步未完成引导遮罩（授权状态可能在别处改过） */
+        try { _ccObGateSync(chatContainer); } catch (eOb2) {}
         /* ★ 2FA 闸门：打开面板即检查解锁态，未解锁挂玻璃遮罩。
            遮罩是面板的后代（position:absolute），不会盖住整个页面。 */
         try { _cc2faSync(); } catch (e2fa) {}
@@ -4077,7 +4390,7 @@ try {
 
     function _cc2faApi(path, body) {
         /* ★ 必须用绝对地址：在 shequ/kitten4 页面上，相对路径会打到编程猫服务器 */
-        var url = (/^https?:/.test(path) ? path : (CC_SERVER + path));
+        var url = (/^https?:/.test(path) ? path : (CC_API + String(path).replace(/^\/api(?=\/)/, '')));   /* ★ 2026-12-19 统一走 api.codechat.com.cn/v1 */
 
         /* ★ 关键：请求体补上 uid。
            token 失效（风控/太久没登录/密钥轮换）后，服务端拿不到身份，
@@ -4190,6 +4503,14 @@ try {
                 window.__cc2faRiskReason = (d && d.reason) ? String(d.reason) : '';
             } catch (eRR) {}
 
+            /* ★ 2026-12-19：服务端无会话(no_session) = 还没登录，不是要验证。
+               绝不能挂 2FA 门，否则未登录用户被密码框挡住且输入也拿不到 token。 */
+            if (d && (d.code === 'no_session' || d.code === 'not_logged_in')) {
+                try { ui.unmountGate(panel); } catch (eN) {}
+                _cc2faMounted = null;
+                _cc2faState = 'unlocked';
+                return;
+            }
             if (!d || d.success === false) {
                             _cc2faState = 'need_unlock';
                             _cc2faMountGate(panel, 'need_unlock');
@@ -6120,10 +6441,11 @@ try {
         if (!_activeDMUserId || !currentUser) return false;
         var block = blockOrJson;
         if (typeof blockOrJson === 'string') { try { block = JSON.parse(blockOrJson); } catch (eP) { block = null; } }
+        var _myAvBlock = _ccMyAvatarNow();
         var _local = {
             id: 'local_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
             senderId: currentUser.id, senderName: currentUser.nickname || '我',
-            senderAvatar: currentUser.avatar || '', text: label, block: block,
+            senderAvatar: _myAvBlock || currentUser.avatar || '', text: label, block: block,
             time: Date.now(), isMine: true, _localTs: Date.now(), to: _activeDMUserId
         };
         try { _addDMMessage(_local); } catch (e) {}
@@ -6133,7 +6455,7 @@ try {
             var _bsD = null;
             if (block) { try { _bsD = JSON.stringify(block); } catch (eS) { _bsD = null; } }
             if (_bsD && _bsD.length > 1600000) { showToast('积木太大了（约 ' + Math.round(_bsD.length / 1024) + 'KB），请拆成几段'); return true; }
-            chrome.runtime.sendMessage({ type: 'send_dm', text: label || '', image: '', to: _activeDMUserId, quote: null, blockJson: _bsD, fromPickcat: IS_PICKCAT }, function (resp) {
+            chrome.runtime.sendMessage({ type: 'send_dm', text: label || '', image: '', to: _activeDMUserId, quote: null, blockJson: _bsD, fromPickcat: IS_PICKCAT, senderAvatar: _myAvBlock || (currentUser && currentUser.avatar) || '' }, function (resp) {
                 if (resp && resp.success) { if (resp.queued) showToast('网络断开，积木已加入队列'); }
                 else {
                     var why = '';
@@ -6151,7 +6473,7 @@ try {
         if (!text && !image) return;
         try {
             if (!_ccCanSend()) return;
-            chrome.runtime.sendMessage({ type: 'send_dm', text: text || '', image: image || '', to: toUserId, quote: quote || null, fromPickcat: IS_PICKCAT }, function(resp) {
+            chrome.runtime.sendMessage({ type: 'send_dm', text: text || '', image: image || '', to: toUserId, quote: quote || null, fromPickcat: IS_PICKCAT, senderAvatar: _ccMyAvatarNow() || (currentUser && currentUser.avatar) || '' }, function(resp) {
                 if (resp && resp.success) {
                     if (resp.queued) showToast('网络断开，消息已加入队列');
                 } else {
@@ -6716,7 +7038,7 @@ try {
     function _cmCheckPunishment() {
         if (!currentUser || !currentUser.id) return;
         try {
-            fetch(CC_SERVER + '/api/codemao/my-punishment?userId=' + encodeURIComponent(currentUser.id), { credentials: 'include' })
+            fetch(CC_API + '/codemao/my-punishment?userId=' + encodeURIComponent(currentUser.id), { credentials: 'include' })
                 .then(function(r) { return r.json(); })
                 .then(function(d) { if (d && d.punishment) _cmSetMuted(d.punishment.until, d.punishment.reason, d.punishment.type); })
                 .catch(function() {});
@@ -7607,7 +7929,7 @@ try {
                 var note = ta ? ta.value.trim() : '';
                 if (!note) { if (msg) msg.textContent = '请先填写理由'; return; }
                 if (msg) msg.textContent = '提交中…';
-                fetch(CC_SERVER + '/api/codemao/reports/' + encodeURIComponent(rid) + '/appeal', {
+                fetch(CC_API + '/codemao/reports/' + encodeURIComponent(rid) + '/appeal', {
                     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ note: note })
                 }).then(function(r) { return r.json(); }).then(function(r) {
@@ -7645,7 +7967,7 @@ try {
         };
         setTimeout(function() { document.addEventListener('click', closeOnOutside); }, 0);
         var listEl = document.getElementById('cm-myreports-list');
-        fetch(CC_SERVER + '/api/codemao/my-reports?userId=' + encodeURIComponent(currentUser.id), { credentials: 'include' })
+        fetch(CC_API + '/codemao/my-reports?userId=' + encodeURIComponent(currentUser.id), { credentials: 'include' })
             .then(function(r) { return r.json(); })
             .then(function(d) {
                 if (!listEl || !document.getElementById('cm-myreports-panel')) return;
@@ -7686,7 +8008,7 @@ try {
            服务端还没落库，poll 回来的 unread 又把红点算回去，看起来「已读没用」。
            现在：把 read 请求 return 出去，调用方等它确认后再 poll。 */
         try {
-            return fetch(CC_SERVER + '/api/codemao/notifications/read', {
+            return fetch(CC_API + '/codemao/notifications/read', {
                 method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ userId: currentUser.id, ids: ids })
             }).then(function(r) { return r.json().catch(function() { return null; }); })
@@ -7699,7 +8021,9 @@ try {
         if (!currentUser || !currentUser.id) return;
         if (typeof silent === 'undefined') silent = false;
         // 使用 pull API：拉取通知后服务端自动删除（节省存储）
-        fetch(CC_SERVER + '/api/codemao/notifications/pull', {
+        /* ★ 2026-12-19：社区域没有本站 cookie，服务端已把此接口改为认来源白名单（codemao.cn/pickcat.com），
+           不再 403。不传任何社区 cookie。 */
+        fetch(CC_API + '/codemao/notifications/pull', {
             method: 'POST',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
@@ -8999,12 +9323,14 @@ try {
                 /* ★★ 2026-11-07 修「Lv1+潜力新星双张」：pickcat 身份发的气泡已挂 pickcat Lv 芯片，
                    绝不能再补社区徽章（同一人两个身份的等级体系不同，混插=双张）。 */
                 if (nameEl.getAttribute('data-ccprov') === 'pickcat') return;
-                if (!nameEl.querySelector('.cm-badge-icon')) {
+                if (!nameEl.querySelector('.cm-badge-icon') && info.imageUrl) {
                     var bspan = document.createElement('span');
                     bspan.className = 'cm-badge-icon';
                     bspan.title = info.name;
                     bspan.style.cssText = _badgeStyle + 'background-image:url(\'' + _cmSafeImg(info.imageUrl)+'\');';
-                    nameEl.appendChild(bspan);
+                    /* ★ 2026-12-19：徽章插在来源小图标之前，和首次渲染顺序一致；空图标（Lv0/Lv1 无图标）不插空占位 */
+                    var _si = nameEl.querySelector('.cm-src-icon');
+                    if (_si) nameEl.insertBefore(bspan, _si); else nameEl.appendChild(bspan);
                 }
             });
         }
@@ -9079,7 +9405,7 @@ try {
         _dmProfileFetching[id] = true;
         _dmProfileTried[id] = true;
         try {
-            fetch(CC_SERVER + '/api/codemao/user/' + encodeURIComponent(id), { credentials: 'include' })
+            fetch(CC_API + '/codemao/user/' + encodeURIComponent(id), { credentials: 'include' })
                 .then(function(r) { return r.ok ? r.json() : null; })
                 .then(function(d) {
                     delete _dmProfileFetching[id];
@@ -9489,7 +9815,7 @@ try {
                 return em || '邀请码无效';
             }
             function _tagAndResolve() {
-                fetch(CC_SERVER + '/api/kitten4/recruitment/join', {
+                fetch(CC_API + '/kitten4/recruitment/join', {
                     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ workId: wid, userId: userId, joined: true })
                 }).catch(function(){});
@@ -9499,7 +9825,7 @@ try {
             if (!code || !wid) { _resolve({ success: false, msg: '缺少邀请码或作品ID' }); return; }
 
             // ★ 先从服务器查帖子的 joinMode，决定走直连还是申请流程
-            fetch(CC_SERVER + '/api/kitten4/recruitment/post-by-work/' + encodeURIComponent(wid), {
+            fetch(CC_API + '/kitten4/recruitment/post-by-work/' + encodeURIComponent(wid), {
                 headers: { 'Accept': 'application/json' }
             })
             .then(function(r) { return r.json(); })
@@ -9509,7 +9835,7 @@ try {
                 // apply 模式：不走 add-collaborator，走服务端申请流程
                 if (mode === 'apply') {
                     console.log('[CM][加入协作] 帖子为申请模式(joinMode=apply)，走审批流程');
-                    fetch(CC_SERVER + '/api/kitten4/recruitment/join', {
+                    fetch(CC_API + '/kitten4/recruitment/join', {
                         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ workId: wid, userId: userId, joined: true })
                     })
@@ -9528,7 +9854,7 @@ try {
                 // whitelist 模式：白名单由服务端裁定（本地拿到的 joinMode 不能当权限用）
                 if (mode === 'whitelist') {
                     console.log('[CM][加入协作] 帖子为白名单模式(joinMode=whitelist) → 询问服务端');
-                    fetch(CC_SERVER + '/api/kitten4/recruitment/join', {
+                    fetch(CC_API + '/kitten4/recruitment/join', {
                         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ workId: wid, userId: userId, joined: true })
                     })
@@ -9573,7 +9899,7 @@ try {
                         _add(fresh).then(function(r3) {
                             if (r3.ok) {
                                 // 同步最新码回服务器，惠及后续加入者
-                                fetch(CC_SERVER + '/api/kitten4/recruitment/update-invite-code', {
+                                fetch(CC_API + '/kitten4/recruitment/update-invite-code', {
                                     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                                     body: JSON.stringify({ workId: wid, newCode: fresh })
                                 }).catch(function(){});
@@ -9663,7 +9989,7 @@ try {
                     collaborators.unshift({ id: String(author.id), nickname: (author.nickname || '').toString().slice(0, 40), avatar: (author.avatar || '').toString().slice(0, 500) });
                 }
                 if (!collaborators.length && !allowClear) { console.log('[CM] 协作者列表为空(跳过) workId=' + workId); resolve(false); return; }
-                return fetch(CC_SERVER + '/api/kitten4/recruitment/collaborators/' + workId, {
+                return fetch(CC_API + '/kitten4/recruitment/collaborators/' + workId, {
                     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ collaborators: collaborators })
                 })
@@ -9687,7 +10013,7 @@ try {
             .then(function(u) {
                 if (!u || !u.id) { resolve(false); return; }
                 var authorId = String(u.id);
-                fetch(CC_SERVER + '/api/kitten4/recruitment/list?authorId=' + encodeURIComponent(authorId))
+                fetch(CC_API + '/kitten4/recruitment/list?authorId=' + encodeURIComponent(authorId))
                 .then(function(r) { return r.json(); })
                 .then(function(d) {
                     var posts = (d && d.posts) || [];
@@ -9785,7 +10111,7 @@ try {
                         // 等 500ms 让协作者请求有机会完成（不阻塞主流程）
                         setTimeout(function() {
                         // 4. 保存到自己服务器（带会话 cookie；商店旧包无 cookie 时服务端兼容阀放行）
-                        fetch(CC_SERVER + '/api/kitten4/recruitment/create', {
+                        fetch(CC_API + '/kitten4/recruitment/create', {
                             method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
                                 workId: postData.workId, workName: workName, description: postData.description,
@@ -9911,7 +10237,7 @@ try {
         //   → 只要 recruitment/list 拉取失败就抛 “ReferenceError: _attempt is not defined”，永远不重试。
         _attempt = _attempt || 1;
 
-            fetch(CC_SERVER + '/api/kitten4/recruitment/list')
+            fetch(CC_API + '/kitten4/recruitment/list')
             .then(function(r) { return r.json(); })
             .then(function(listData) {
                 console.log('[CM][刷新邀请码] recruitment/list 原始返回:', JSON.stringify(listData).substring(0, 200));
@@ -9970,7 +10296,7 @@ try {
                             var cj = JSON.parse(ctxt);
                             var newCode = cj.data && cj.data.invite_code;
                             if (newCode && newCode !== post.inviteCode) {
-                                fetch(CC_SERVER + '/api/kitten4/recruitment/update-invite-code', {
+                                fetch(CC_API + '/kitten4/recruitment/update-invite-code', {
                                     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                                     body: JSON.stringify({ workId: post.workId, newCode: newCode })
                                 })
@@ -10562,7 +10888,7 @@ try {
                 // 封面图（新数据存编程猫 CDN 直链/完整URL，旧数据存我们服务器文件名，需兼容）
                 var coverHtml = '';
                 if (post.coverImage) {
-                    var _cv = /^https?:\/\//i.test(post.coverImage) ? post.coverImage : (CC_SERVER + '/api/kitten4/recruitment/images/' + post.coverImage);
+                    var _cv = /^https?:\/\//i.test(post.coverImage) ? post.coverImage : (CC_API + '/kitten4/recruitment/images/' + post.coverImage);
                     coverHtml = '<div style="margin-bottom:6px;overflow:hidden;border-radius:7px;background:#f5f5f5;"><img src="' + escHtml(_cv) + '" style="width:100%;height:72px;object-fit:cover;display:block;" loading="lazy"></div>';
                 }
                 card.innerHTML =
@@ -10589,7 +10915,7 @@ try {
         var el = document.getElementById('cm-reviews-browse');
         if (!el) return;
         el.innerHTML = '<div style="text-align:center;color:#999;padding:20px;font-size:12px;">加载中...</div>';
-        fetch(CC_SERVER + '/api/reviews/works', { method: 'GET' })
+        fetch(CC_API + '/reviews/works', { method: 'GET' })
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 if (!data || !data.success || !data.posts || !data.posts.length) {
@@ -10815,13 +11141,13 @@ try {
 
         var imagesHtml = '';
         if (post.coverImage) {
-            var _cv = /^https?:\/\//i.test(post.coverImage) ? post.coverImage : (CC_SERVER + '/api/kitten4/recruitment/images/' + post.coverImage);
+            var _cv = /^https?:\/\//i.test(post.coverImage) ? post.coverImage : (CC_API + '/kitten4/recruitment/images/' + post.coverImage);
             imagesHtml = '<div style="margin:8px 0;overflow:hidden;border-radius:8px;"><img src="' + escHtml(_cv) + '" style="width:100%;max-height:120px;object-fit:cover;display:block;" loading="lazy"></div>';
         }
         if (post.introImages && post.introImages.length) {
             imagesHtml += '<div style="display:flex;gap:5px;flex-wrap:wrap;margin:0 0 8px 0;max-height:130px;overflow-y:auto;align-content:flex-start;">';
             post.introImages.forEach(function(img) {
-                imagesHtml += '<img src=CC_SERVER + "/api/kitten4/recruitment/images/' + img + '" style="width:60px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #eee;flex-shrink:0;">';
+                imagesHtml += '<img src="' + CC_API + '/kitten4/recruitment/images/' + img + '" style="width:60px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #eee;flex-shrink:0;">';
             });
             imagesHtml += '</div>';
         }
@@ -10902,7 +11228,7 @@ try {
         if (!wid) return;
         // ★ 2026-09-19 修：不预先置灰（原来先 opacity .6 + 禁点，请求慢/失败时看起来就像「按钮灰了」）。
         // 只有服务端明确回 false（确实未发布）才置灰；查不到时保持可用。
-        fetch(CC_SERVER + '/api/kitten4/works/published?ids=' + encodeURIComponent(wid), { credentials: 'include' })
+        fetch(CC_API + '/kitten4/works/published?ids=' + encodeURIComponent(wid), { credentials: 'include' })
             .then(function(r) { return r.json(); })
             .then(function(d) {
                 if (!(d && d.success && d.map && d.map[wid] === false)) return;
@@ -10964,7 +11290,7 @@ try {
                 delBtn.disabled = true;
                 delBtn.textContent = '删除中...';
                 // 浏览器直连：带会话 cookie（服务端校验作者身份；商店旧包无 cookie 走兼容阀）
-                fetch(CC_SERVER + '/api/kitten4/recruitment/delete/' + encodeURIComponent(pid), {
+                fetch(CC_API + '/kitten4/recruitment/delete/' + encodeURIComponent(pid), {
                     method: 'POST',
                     credentials: 'include',
                     headers: { 'Content-Type': 'application/json' },
@@ -11156,7 +11482,7 @@ try {
         var appEl = overlay.querySelector('#cm-recruit-applications');
         if (!appEl) return;
         appEl.innerHTML = '<div style="text-align:center;color:#999;font-size:12px;padding:10px;">加载申请列表…</div>';
-        fetch(CC_SERVER + '/api/kitten4/recruitment/applications/' + encodeURIComponent(postId), {
+        fetch(CC_API + '/kitten4/recruitment/applications/' + encodeURIComponent(postId), {
             credentials: 'include', headers: { 'Accept': 'application/json' }
         })
         .then(function(r) { return r.json(); })
@@ -11226,7 +11552,7 @@ try {
 
     // 执行审批操作
     function _doReviewApplication(postId, appId, action, btn, container, reloadPostId) {
-        fetch(CC_SERVER + '/api/kitten4/recruitment/applications/' + encodeURIComponent(postId) + '/' + encodeURIComponent(appId) + '/' + action, {
+        fetch(CC_API + '/kitten4/recruitment/applications/' + encodeURIComponent(postId) + '/' + encodeURIComponent(appId) + '/' + action, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ authorId: currentUser ? currentUser.id : '' }),
@@ -11301,7 +11627,7 @@ try {
                 statusEl.textContent = '保存中...';
                 this.disabled = true;
                 // 浏览器直连：带会话 cookie（服务端校验 authorId === 会话身份）
-                fetch(CC_SERVER + '/api/kitten4/recruitment/update/' + encodeURIComponent(postId), {
+                fetch(CC_API + '/kitten4/recruitment/update/' + encodeURIComponent(postId), {
                     method: 'POST',
                     credentials: 'include',
                     headers: { 'Content-Type': 'application/json' },
@@ -11449,7 +11775,7 @@ try {
         if (!confirm('确认举报此消息？\n\n发送者: ' + (senderName || '?') + '\n内容: ' + (msgText && msgText.length > 50 ? msgText.slice(0,50)+'...' : msgText || '') + '\n\n违规消息将被系统审核并处理。今日剩余次数: ' + (3 - count))) return;
 
         _reportingLock = true;
-        fetch(CC_SERVER + '/api/moderation/check', {
+        fetch(CC_API + '/moderation/check', {
             method: 'POST',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
@@ -12107,7 +12433,7 @@ try {
         } catch (e) {}
         try {
             if (typeof _ccCanSend === 'function' && !_ccCanSend()) return;
-            chrome.runtime.sendMessage({ type: 'send_chat', text: label, blockJson: _bs }, function (d) {
+            chrome.runtime.sendMessage({ type: 'send_chat', text: label, blockJson: _bs, senderAvatar: _ccMyAvatarNow() || (currentUser && currentUser.avatar) || '' }, function (d) {
                 if (d && d.success) toast('已发送到社区公共频道');
                 else _fail(d);
             });

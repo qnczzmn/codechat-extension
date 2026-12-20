@@ -305,7 +305,22 @@ button { cursor: pointer; }
 }
 .ob-result.is-ok { color: var(--cc-accent); }
 .ob-result.is-warn { color: #e8b168; }
-.ob-phase { margin: 0 0 18px; min-height: 20px; font-size: 12px; color: var(--cc-tx-3); }
+.ob-phase { margin: 0 0 18px; min-height: 20px; font-size: 12px; color: var(--cc-tx-3); display:flex; align-items:center; gap:10px; }
+/* ★ 2026-12-20：首次匹配等待时的趣味加载动画（双环交替旋转 + 文字呼吸 + 动态省略号） */
+.ob-phase.is-working { color: var(--cc-accent); }
+.ob-phase .ob-spin {
+    width: 18px; height: 18px; flex: 0 0 auto; border-radius: 50%;
+    border: 2px solid rgba(94,234,212,.22); border-top-color: var(--cc-accent);
+    animation: ob-spin .8s linear infinite;
+}
+.ob-phase.is-working .ob-tx { animation: ob-breathe 1.4s var(--ob-e-io) infinite; }
+@keyframes ob-spin { to { transform: rotate(360deg); } }
+@keyframes ob-breathe { 0%,100% { opacity:.65; } 50% { opacity:1; } }
+.ob-phase .ob-dots::after { content:''; animation: ob-dots 1.2s steps(4,end) infinite; }
+@keyframes ob-dots { 0%{content:''} 25%{content:'·'} 50%{content:'··'} 75%{content:'···'} 100%{content:''} }
+@media (prefers-reduced-motion: reduce) {
+    .ob-phase .ob-spin, .ob-phase.is-working .ob-tx, .ob-phase .ob-dots::after { animation: none; }
+}
 .ob-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 
 .ob-primary, .ob-ghost, .ob-file {

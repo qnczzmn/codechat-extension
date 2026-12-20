@@ -13,7 +13,9 @@
    ══════════════════════════════════════════════════════════════════════════ */
 (function () {
     /* 2026-12-04：引导页改为扩展本地后，需要自己定义服务端地址（原来靠页面同源） */
-    var CC_SERVER = 'https://codechat.codemao.64mowan.top';
+    var CC_SERVER = 'https://codechat.com.cn';
+    /* ★ 2026-12-19 API 规范化：接口统一走 api.codechat.com.cn/v1（welcome 页不加载 config.js，需自行定义） */
+    var CC_API = 'https://api.codechat.com.cn/v1';
 
     'use strict';
 
@@ -40,6 +42,9 @@
         tasks: { identity: 'idle', appearance: 'idle', profile: 'idle' }
     };
 
+    /* ★ 2026-12-19：步骤顺序（用于「上一步」导航），与侧栏 DOM 顺序一致。 */
+    var STAGE_ORDER = ['consent', 'identity', 'security', 'appearance', 'profile'];
+
     var STAGE_COPY = {
         /* ★★ 2026-12-12：原来只有 identity / appearance / profile 三项，
            缺 consent 和 security。而 switchTask() 第一行就是
@@ -62,7 +67,7 @@
                 navigator.sendBeacon('/api/cc/onboard/event', new Blob([body], { type: 'application/json' }));
                 return;
             }
-            fetch(CC_SERVER + '/api/cc/onboard/event', {
+            fetch(CC_API + '/cc/onboard/event', {
                 method: 'POST', credentials: 'include', keepalive: true,
                 headers: { 'Content-Type': 'application/json' }, body: body
             }).catch(function () {});
@@ -83,6 +88,12 @@
         var p = payload || {};
         if (sendType === 'CODECHAT_ONBOARD_SCAN')
             return { type: 'onboard_scan_identities', force: !!p.force };
+        if (sendType === 'CODECHAT_CHALLENGE_LOGIN')
+            return { type: 'cc_challenge_login', scope: String(p.scope || 'both'), id: String(p.id || ''),
+                     sqId: String(p.sqId || ''), pcId: String(p.pcId || ''), captchaToken: String(p.captchaToken || '') };
+        if (sendType === 'CODECHAT_CHALLENGE_TWOFA')
+            return { type: 'cc_challenge_twofa', uid: String(p.uid || ''), password: String(p.password || ''),
+                     challengeTicket: String(p.challengeTicket || ''), captchaToken: String(p.captchaToken || '') };
         if (sendType === 'CODECHAT_ONBOARD_GET_SETTINGS')
             return { type: 'onboard_get_settings' };
         if (sendType === 'CODECHAT_ONBOARD_THEME_SET')
@@ -107,7 +118,9 @@
     function setText(el, tx) { if (el) el.textContent = tx; }
     function tail(uid) { var s = String(uid || ''); return s ? s.slice(-4) : ''; }
     function homeLink() {
-        if (S.ccUid) $('ob-profile-home').href = '/user/' + encodeURIComponent(S.ccUid);
+        /* ★ 2026-12-20：扩展内页面（chrome-extension://）用相对路径 /user/xxx 会指向扩展包内部
+           → ERR_FILE_NOT_FOUND。个人主页在官网上，必须用绝对 URL。 */
+        if (S.ccUid) $('ob-profile-home').href = CC_SERVER + '/user/' + encodeURIComponent(S.ccUid);
     }
     /* 一次性请求：发 postMessage，等同名 _RESULT，带 reqId 与超时 */
     function ask(sendType, resultType, payload, timeout, cb) {
@@ -129,21 +142,34 @@
 
         /* ★ 扩展页：chrome.runtime 直接可用，无需 content script 中转 */
         if (_isExtHosted()) {
-            try {
-                var bgMsg = _toBgMessage(sendType, payload);
-                if (!bgMsg) { finish({ ok: false, reason: 'bad_type', msg: '未知请求：' + sendType }); return; }
-                bgMsg.reqId = id;
-                chrome.runtime.sendMessage(bgMsg, function (resp) {
-                    var err = '';
-                    try { err = chrome.runtime.lastError ? (chrome.runtime.lastError.message || 'ext-error') : ''; } catch (eL) {}
-                    if (err) { finish({ ok: false, reason: 'ext-error', msg: err }); return; }
-                    finish(resp || { ok: false });
-                });
-                return;
-            } catch (eR) {
-                finish({ ok: false, reason: 'ext-error', msg: String((eR && eR.message) || eR) });
-                return;
+            var sendTries = 0;
+            function doSend() {
+                try {
+                    var bgMsg = _toBgMessage(sendType, payload);
+                    if (!bgMsg) { finish({ ok: false, reason: 'bad_type', msg: '未知请求：' + sendType }); return; }
+                    bgMsg.reqId = id;
+                    chrome.runtime.sendMessage(bgMsg, function (resp) {
+                        var err = '';
+                        try { err = chrome.runtime.lastError ? (chrome.runtime.lastError.message || 'ext-error') : ''; } catch (eL) {}
+                        /* ★ 2026-12-20：刷新页面时 MV3 Service Worker 常处于「刚唤醒/正在启动」，
+                           前几次 sendMessage 会报 "Extension context invalidated"/"receiving end does not exist"。
+                           这类是暂时性错误，静默重试（最多 3 次 × 400ms），
+                           用户不用手动刷新页面。业务失败（resp 有内容）不重试。 */
+                        if (err && sendTries < 3 && /receiving end|context invalidated|ext-error/i.test(err)) {
+                            sendTries++;
+                            setTimeout(doSend, 400 * sendTries);
+                            return;
+                        }
+                        if (err) { finish({ ok: false, reason: 'ext-error', msg: err }); return; }
+                        finish(resp || { ok: false });
+                    });
+                } catch (eR) {
+                    if (sendTries < 3) { sendTries++; setTimeout(doSend, 400 * sendTries); return; }
+                    finish({ ok: false, reason: 'ext-error', msg: String((eR && eR.message) || eR) });
+                }
             }
+            doSend();
+            return;
         }
 
         post(sendType, p);
@@ -185,13 +211,28 @@
             p.classList.remove('is-entering');
             if (on && !REDUCED) { void p.offsetWidth; p.classList.add('is-entering'); }
         });
-        var last = title.getBoundingClientRect();
-        if (!REDUCED && title.animate && first.top !== last.top) {
-            title.animate([
-                { transform: 'translateY(' + (first.top - last.top) + 'px)', opacity: .35 },
-                { transform: 'none', opacity: 1 }
-            ], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
+        /* ★ 2026-12-19：「上一步」按钮 —— 随时能返回上一步重新确认。
+           consent 是第一步，没有上一步则隐藏。
+           ★ 必须先于动画：title.animate 在某些环境会抛错，放在它后面会被吞掉。 */
+        var back = $('ob-step-back');
+        if (back) {
+            var idx = STAGE_ORDER.indexOf(name);
+            back.hidden = idx <= 0;
+            back.setAttribute('data-prev', idx > 0 ? STAGE_ORDER[idx - 1] : '');
         }
+        /* ★ 2026-12-19：进入安全设置步时重新探测会话（登录可能刚在身份匹配步完成） */
+        if (name === 'security') {
+            try { if (window.__ccProbeSession) window.__ccProbeSession(); } catch (eP) {}
+        }
+        var last = title.getBoundingClientRect();
+        try {
+            if (!REDUCED && title.animate && first.top !== last.top) {
+                title.animate([
+                    { transform: 'translateY(' + (first.top - last.top) + 'px)', opacity: .35 },
+                    { transform: 'none', opacity: 1 }
+                ], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
+            }
+        } catch (eAnim) {}
         title.setAttribute('tabindex', '-1');
         try { title.focus({ preventScroll: true }); } catch (e) {}
         track('task_switch', { task: name });
@@ -233,9 +274,16 @@
 
     /* 新协议探针：老扩展（或扩展重载后没刷新页面）不会转发这条消息。
        3 秒没回执就直接给「重载扩展」指引，页面照常展示，不让用户等 10 秒转圈。 */
-    function checkProtocol(cb) {
+    /* ★ 2026-12-20：协议探测带自动重试。
+       刷新页面时 background（MV3 Service Worker）可能刚被唤醒还没就绪，
+       第一次 sendMessage 会失败/超时。旧实现直接判「扩展需要重载」并锁死扫描按钮，
+       用户只能手动刷新页面 —— 现在静默重试几次，绝大多数情况无需刷新。 */
+    function checkProtocol(cb, tries) {
+        tries = tries || 0;
         ask('CODECHAT_ONBOARD_GET_SETTINGS', 'CODECHAT_ONBOARD_GET_SETTINGS_RESULT', {}, 3200, function (r) {
-            cb(!!(r && r.ok));
+            if (r && r.ok) return cb(true);
+            if (tries < 3) { setTimeout(function () { checkProtocol(cb, tries + 1); }, 500 * (tries + 1)); return; }
+            cb(false);
         });
     }
 
@@ -245,7 +293,16 @@
         setText($('ob-name-' + side), name || (loggedIn ? '已登录' : '未登录'));
         setText($('ob-state-' + side), stateTx || (loggedIn ? '登录态有效' : '没有检测到登录'));
     }
-    function setPhase(tx) { setText($('ob-phase'), tx || ''); }
+    /* ★ 2026-12-20：首次匹配等待时显示趣味加载动画（旋转环 + 呼吸文字 + 动态省略号），
+       不再让用户在「正在修改临时签名…」的静止文字前干等。 */
+    function setPhase(tx) {
+        var el = $('ob-phase');
+        if (!el) return;
+        if (!tx) { el.className = 'ob-phase'; el.textContent = ''; return; }
+        el.className = 'ob-phase is-working';
+        el.innerHTML = '<span class="ob-spin" aria-hidden="true"></span><span class="ob-tx"></span><span class="ob-dots" aria-hidden="true"></span>';
+        var t = el.querySelector('.ob-tx'); if (t) t.textContent = tx;
+    }
     function setResult(tx, tone) {
         var el = $('ob-result');
         el.textContent = tx;
@@ -269,7 +326,191 @@
         setTimeout(function () { a.classList.remove(cls); }, ms);
     }
 
+    /* 2026-12-19 挑战码登录：每次登录都要人机验证 */
+    function _captchaForLogin(cb) {
+        var cap = window.__cc2faCaptcha, box = $('ob-2fa-cap'), frame = $('ob-2fa-cap-frame');
+        if (!cap || typeof cap.mount !== 'function' || !box || !frame) { cb(''); return; }
+        try { if (box.parentNode !== document.body) document.body.appendChild(box); } catch (e) {}
+        box.hidden = false;
+        try {
+            cap.mount(frame, function (r) {
+                var token = String((r && r.token) || '');
+                setTimeout(function () { try { box.hidden = true; } catch (e) {} cb(token); }, 420);
+            });
+        } catch (e) { try { box.hidden = true; } catch (e2) {} cb(''); }
+    }
+    /* 挑战码登录：人机验证 → 两端写临时签名 → 服务端裸读校验 → 签发 token
+       2FA 账号会返回 needsTwofa，再弹密码框（密码 + 人机验证）完成。 */
     function startScan(force) {
+        if (!S.extReady) { showFallback(); return; }
+        if (S.scanRunning) return;
+        if (force && Date.now() < S.rescanAt) { setResult('刚检测过，等三秒再试一次。', 'warn'); return; }
+        S.rescanAt = Date.now() + 3000;
+        S.scanRunning = true;
+        S.activeScanId = reqId();
+        $('ob-scan').disabled = true;
+        $('ob-rescan').disabled = true;
+        $('ob-assembly').classList.add('is-scanning');
+        setPhase('正在进行人机验证');
+        setResult('请先完成人机验证', '');
+        _captchaForLogin(function (capToken) {
+            if (!capToken) {
+                S.scanRunning = false;
+                $('ob-scan').disabled = false;
+                $('ob-rescan').disabled = false;
+                $('ob-assembly').classList.remove('is-scanning');
+                setPhase('');
+                setResult('人机验证没有完成，再点一次开始匹配。', 'warn');
+                return;
+            }
+            setPhase('正在用挑战码验证身份');
+            setResult('正在修改临时签名并让服务器验证你的身份', '');
+            ask('CODECHAT_CHALLENGE_LOGIN', 'CODECHAT_CHALLENGE_LOGIN_RESULT',
+                { scope: 'both', id: '', captchaToken: capToken }, 60000, function (r) {
+                    if (r && (r.success || r.verified)) {
+                        if (r.needsTwofa) {
+                            S.scanRunning = false;
+                            $('ob-assembly').classList.remove('is-scanning');
+                            setPhase('挑战码已通过，账号设置了 2FA');
+                            setResult('挑战码通过，请输入 2FA 密码完成登录', '');
+                            _showChallenge2fa(r);
+                            return;
+                        }
+                        S.ccUid = String(r.ccUid || '');
+                        homeLink();
+                        _finishChallengeLogin(r);
+                        return;
+                    }
+                    S.scanRunning = false;
+                    $('ob-scan').disabled = false;
+                    $('ob-rescan').disabled = false;
+                    $('ob-assembly').classList.remove('is-scanning');
+                    setPhase('');
+                    var m = (r && r.msg) || '挑战码验证失败';
+                    setResult(m + (m.indexOf('未检测到') >= 0 ? '' : '，请确认已登录编程猫 / PICKCAT 后再试。'), 'warn');
+                });
+        });
+    }
+
+    /* 挑战码登录成功后的状态刷新（只读检测，不弹验证、不再走 assert） */
+    function _finishChallengeLogin(r) {
+        S.scanRunning = false;
+        $('ob-scan').disabled = false;
+        $('ob-rescan').disabled = false;
+        $('ob-assembly').classList.remove('is-scanning');
+        setPhase('正在同步身份');
+        setResult('挑战码验证通过，登录成功', 'ok');
+        S.rescanAt = 0;
+        _scanLegacy(false);
+    }
+
+    /* 2FA 账号：挑战码通过后输入 8 位 2FA 密码（密码 + 人机验证）完成登录 */
+    function _showChallenge2fa(r) {
+        var old = document.getElementById('ob-challenge-2fa');
+        if (old) { try { old.remove(); } catch (e) {} }
+        var box = document.createElement('div');
+        box.id = 'ob-challenge-2fa';
+        /* ★ 2026-12-19：浅色 Apple 2FA 风格（与 twofa-ui.js 令牌一致）+ 8 位方格输入。
+           accessibility.md：正文 #6b7480 on #fff ≈4.8:1、控件 44px、focus-visible、reduced-motion。 */
+        var st = document.createElement('style');
+        st.textContent =
+            '#ob-challenge-2fa{position:fixed;inset:0;z-index:9000;background:rgba(248,249,251,.82);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);display:flex;align-items:center;justify-content:center;padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;}' +
+            '#ob-challenge-2fa .c{background:#fff;border-radius:16px;max-width:352px;width:100%;padding:24px 20px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px -8px rgba(0,0,0,.14);animation:ob2faRise .24s cubic-bezier(.22,.68,0,1) both;}' +
+            '@keyframes ob2faRise{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:none}}' +
+            '@media (prefers-reduced-motion:reduce){#ob-challenge-2fa .c{animation:none}}' +
+            '#ob-challenge-2fa .t{font-weight:600;font-size:17px;letter-spacing:-.014em;color:#111418;margin:0 0 7px;line-height:1.35;}' +
+            '#ob-challenge-2fa .d{font-size:13px;color:#6b7480;line-height:1.5;margin:0 0 20px;}' +
+            '#ob-challenge-2fa .boxes{display:flex;gap:5px;width:100%;}' +
+            '#ob-challenge-2fa .bx{flex:1 1 0;min-width:0;height:46px;display:flex;align-items:center;justify-content:center;background:#f5f6f8;border:1.5px solid rgba(0,0,0,.09);border-radius:9px;font-size:17px;font-weight:600;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;color:#111418;transition:border-color .15s,background .15s,box-shadow .15s;}' +
+            '#ob-challenge-2fa .bx.cur{border-color:#0071e3;box-shadow:0 0 0 3px rgba(0,113,227,.13);background:#fff;}' +
+            '#ob-challenge-2fa .bx.on{background:#fff;}' +
+            '#ob-challenge-2fa .real{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;border:0;color:transparent;-webkit-text-fill-color:transparent;caret-color:transparent;font-size:1px;z-index:2;cursor:text;}' +
+            '#ob-challenge-2fa .wrap{position:relative;width:100%;height:46px;}' +
+            '#ob-challenge-2fa .e{color:#d93f26;font-size:12.5px;min-height:0;margin:10px 0 0;line-height:1.45;}' +
+            '#ob-challenge-2fa .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:6px;}' +
+            '#ob-challenge-2fa button{border-radius:11px;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;min-height:44px;}' +
+            '#ob-challenge-2fa .cancel{padding:10px 16px;border:1px solid rgba(0,0,0,.09);background:#f5f6f8;color:#4a525d;}' +
+            '#ob-challenge-2fa .ok{padding:10px 16px;border:0;background:#0071e3;color:#fff;}' +
+            '#ob-challenge-2fa .ok:hover{background:#0059b3;}' +
+            '#ob-challenge-2fa .ok:focus-visible,#ob-challenge-2fa .cancel:focus-visible{outline:3px solid #0071e3;outline-offset:2px;}';
+        document.head.appendChild(st);
+        box.innerHTML =
+            '<div class="c">' +
+            '<div class="t">双重验证</div>' +
+            '<div class="d">这个账号设置了 2FA 密码。挑战码已通过，请输入 8 位双重验证密码完成登录。</div>' +
+            '<div class="wrap"><div class="boxes" id="ob-2fa-boxes"><i class="bx"></i><i class="bx"></i><i class="bx"></i><i class="bx"></i><i class="bx"></i><i class="bx"></i><i class="bx"></i><i class="bx"></i></div>' +
+            '<input id="ob-challenge-2fa-pwd" class="real" type="password" maxlength="8" autocomplete="off" inputmode="text" spellcheck="false" aria-label="8 位 2FA 密码"></div>' +
+            '<p class="e" id="ob-challenge-2fa-err"></p>' +
+            '<div class="acts">' +
+            '<button type="button" class="cancel" id="ob-challenge-2fa-cancel">取消</button>' +
+            '<button type="button" class="ok" id="ob-challenge-2fa-ok">验证并登录</button>' +
+            '</div></div>';
+        document.body.appendChild(box);
+        /* 8 格绘制：隐藏 input 承载真实值 */
+        var _pwdInput = document.getElementById('ob-challenge-2fa-pwd');
+        var _cells = box.querySelectorAll('.bx');
+        function paint2fa() {
+            var v = String(_pwdInput.value || '');
+            for (var i = 0; i < _cells.length; i++) {
+                var ch = v.charAt(i);
+                _cells[i].textContent = ch ? '●' : '';
+                _cells[i].className = 'bx' + (ch ? ' on' : '') + (document.activeElement === _pwdInput && i === v.length && v.length < 8 ? ' cur' : '');
+            }
+        }
+        _pwdInput.addEventListener('input', function () { _pwdInput.value = _pwdInput.value.replace(/[^A-Za-z0-9!?]/g, '').slice(0, 8); paint2fa(); });
+        _pwdInput.addEventListener('focus', paint2fa);
+        _pwdInput.addEventListener('blur', paint2fa);
+        document.getElementById('ob-2fa-boxes').addEventListener('click', function () { try { _pwdInput.focus(); } catch (e) {} });
+        paint2fa();
+        var err = document.getElementById('ob-challenge-2fa-err');
+        function close() {
+            try { box.remove(); } catch (e) {}
+            try { if (st && st.parentNode) st.parentNode.removeChild(st); } catch (eSt) {}
+            S.scanRunning = false;
+            $('ob-scan').disabled = false;
+            $('ob-rescan').disabled = false;
+            $('ob-assembly').classList.remove('is-scanning');
+            setPhase('');
+        }
+        document.getElementById('ob-challenge-2fa-cancel').onclick = function () {
+            close();
+            setResult('已取消 2FA 验证，登录未完成。再点重新检测继续。', 'warn');
+        };
+        document.getElementById('ob-challenge-2fa-ok').onclick = function () {
+            var pwd = String(document.getElementById('ob-challenge-2fa-pwd').value || '');
+            if (pwd.length < 8) { err.textContent = '请输入完整的 8 位 2FA 密码'; return; }
+            err.textContent = '';
+            S.scanRunning = true;
+            $('ob-scan').disabled = true;
+            $('ob-rescan').disabled = true;
+            $('ob-assembly').classList.add('is-scanning');
+            setPhase('正在进行人机验证');
+            _captchaForLogin(function (capToken) {
+                if (!capToken) { setPhase(''); err.textContent = '人机验证未完成，请再点一次「验证并登录」'; S.scanRunning = false; return; }
+                setPhase('正在验证 2FA 密码');
+                ask('CODECHAT_CHALLENGE_TWOFA', 'CODECHAT_CHALLENGE_TWOFA_RESULT',
+                    { uid: r.ccUid, password: pwd, challengeTicket: r.challengeTicket, captchaToken: capToken }, 30000,
+                    function (res) {
+                        if (res && res.success) {
+                            close();
+                            S.ccUid = String(res.ccUid || r.ccUid || '');
+                            homeLink();
+                            _finishChallengeLogin(res);
+                        } else {
+                            S.scanRunning = false;
+                            $('ob-scan').disabled = false;
+                            $('ob-rescan').disabled = false;
+                            $('ob-assembly').classList.remove('is-scanning');
+                            setPhase('');
+                            err.textContent = (res && res.msg) || '2FA 验证失败';
+                        }
+                    });
+            });
+        };
+        try { document.getElementById('ob-challenge-2fa-pwd').focus(); } catch (e) {}
+    }
+
+    function _scanLegacy(force) {
         if (!S.extReady) { showFallback(); return; }
         if (S.scanRunning) return;
         if (force && Date.now() < S.rescanAt) {
@@ -326,6 +567,10 @@
     }
 
     function renderScan(r) {
+        /* ★ 2026-12-19：启动时的只读检测走 _scanLegacy，回调直接进 renderScan，之前没清 S.scanRunning
+           → 自动检测结束后点「开始匹配 / 重新检测」全被 `if (S.scanRunning) return` 拦死、毫无反应。这里统一复位。 */
+        S.scanRunning = false;
+        try { $('ob-assembly').classList.remove('is-scanning'); } catch (e0) {}
         $('ob-scan').disabled = false;
         $('ob-rescan').disabled = false;
         setPhase('');
@@ -370,6 +615,16 @@
         if (r.ccUid) S.ccUid = String(r.ccUid);
         homeLink();
 
+        if (r.reason === 'need_challenge_login') {
+            /* 社区已登录但还没有 CodeChat 会话：挑战码只在用户主动点击时触发 */
+            setResult((r.msg || '还没完成 CodeChat 登录') + '。点「重新检测」开始人机验证 + 挑战码登录。', 'warn');
+            $('ob-slot').setAttribute('data-state', sq.loggedIn && pc.loggedIn ? 'partial' : 'open');
+            setText($('ob-slot-cap'), '未登录 CodeChat');
+            setText($('ob-slot-uid'), '');
+            markTask('identity', 'idle', '待挑战码验证');
+            track('scan_need_login', {});
+            return;
+        }
         if (r.matched) {
             setResult('两边都登录了，已合成同一个 CodeChat 身份。编程猫已登录，PICKCAT 已登录。', 'ok');
             $('ob-slot').setAttribute('data-state', 'matched');
@@ -377,6 +632,9 @@
             setText($('ob-slot-uid'), tail(S.ccUid));
             pulse('is-match', 950);
             markTask('identity', 'done', '双身份已匹配');
+            /* ★ 2026-12-19：登录/创建账号成功后才进入「设密码」，顺序不能反。
+               延迟一点让匹配动画走完，再切到安全设置。 */
+            setTimeout(function () { try { window.__ccEnterSecurity && window.__ccEnterSecurity(); } catch (e) {} }, 700);
         } else if (sq.loggedIn || pc.loggedIn) {
             $('ob-slot').setAttribute('data-state', 'partial');
             setText($('ob-slot-uid'), tail(S.ccUid));
@@ -504,7 +762,8 @@
 
     /* ── 个人主页：跳真实编辑页，不在引导页里复制一套表单 ── */
     function openProfile() {
-        window.open('/profile/edit', '_blank', 'noopener');
+        /* ★ 2026-12-20：个人主页编辑页在官网，不在扩展包内 */
+        window.open(CC_SERVER + '/profile/edit', '_blank', 'noopener');
         markTask('profile', 'done', '已打开编辑页');
         setText($('ob-profile-msg'), '编辑页已在新标签页打开，改完保存就行。');
         $('ob-profile-msg').className = 'ob-hint is-ok';
@@ -600,6 +859,9 @@
                 setText($('ob-stage-sub'), STAGE_COPY.security[1]);
             } catch (e) {}
         };
+        /* ★ 2026-12-19：授权通过后切到身份匹配（登录/创建账号）。
+           设密码必须排在登录之后（服务端要求先有会话）。 */
+        window.__ccSetStage = function (name) { try { switchTask(name); } catch (e) {} };
         /* 密码设置完成后由 security-setup.js 调用，把任务标记为已完成 */
         window.__obSecurityDone = function () {
             try {
@@ -614,6 +876,19 @@
         $('ob-scan').addEventListener('click', function () { startScan(false); });
         $('ob-rescan').addEventListener('click', function () { startScan(true); });
         $('ob-fallback-retry').addEventListener('click', function () { location.reload(); });
+        /* ★ 2026-12-19：上一步 —— 返回上一阶段重新确认 */
+        var back = $('ob-step-back');
+        if (back) back.addEventListener('click', function () {
+            var prev = back.getAttribute('data-prev');
+            if (!prev || !STAGE_COPY[prev]) return;
+            if (prev === 'consent') {
+                /* 返回授权确认：重新显示授权面板（已同意，仅查看/复核） */
+                var cp = $('ob-panel-consent');
+                if (cp) cp.hidden = false;
+            }
+            switchTask(prev);
+            track('step_back', { to: prev });
+        });
 
         window.addEventListener('message', function (e) {
             if (!e.data || e.data.type !== 'CODECHAT_ONBOARD_PROGRESS') return;
@@ -670,6 +945,7 @@
     function boot() {
         bind();
         initParticles();
+        var _back0 = $('ob-step-back'); if (_back0) { _back0.hidden = true; _back0.setAttribute('data-prev', ''); }
         markTask('identity', 'idle', '等你开始');
         markTask('appearance', 'idle', '未设置');
         markTask('profile', 'idle', '未打开');
@@ -698,14 +974,16 @@
                 }
                 loadSettings();
                 /* 已有会话先把 ccUid 填上，让「查看我的主页」直接指向真实主页 */
-                fetch(CC_SERVER + '/api/cc/me', { credentials: 'include' })
+                fetch(CC_API + '/cc/me', { credentials: 'include' })
                     .then(function (r) { return r.json().catch(function () { return null; }); })
                     .catch(function () { return null; })
                     .then(function (d) {
                         if (d && d.ccUid) { S.me = d; S.ccUid = String(d.ccUid); homeLink(); }
                     });
-                /* 自动开始一次：用户刚装完，不该还要自己找「开始」在哪 */
-                setTimeout(function () { startScan(false); }, 420);
+                /* ★ 2026-12-19：不再自动核验账号。
+                   用户投诉「一进去就自动核验、还没切换到身份匹配页就检测了」。
+                   只做只读的 /cc/me（上面已填 ccUid），身份匹配必须由用户主动点「开始匹配」
+                   才会触发（会改签名 + 人机验证，不能擅自执行）。 */
             });
         });
         track('open');

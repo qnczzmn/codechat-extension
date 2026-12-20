@@ -948,7 +948,7 @@
       window.localStorage,
       function (url, opt) {
         var abs = (typeof url === 'string' && url.charAt(0) === '/')
-          ? (window.__cc2faServer || 'https://codechat.codemao.64mowan.top') + url
+          ? (window.__cc2faServer || 'https://api.codechat.com.cn/v1') + String(url).replace(/^\/api(?=\/)/, '')
           : url;
         return window.fetch(abs, opt);
       },

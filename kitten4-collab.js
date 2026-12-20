@@ -80,8 +80,8 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
     function _ccAvatarUrl(u) {
         var s = String(u || '');
         if (!s) return '';
-        if (s.indexOf('https://pickcat.dao3.fun/api/v1/') === 0) {
-            return _CC_PROXY_SITE + '/api/cc/avatar-proxy?url=' + encodeURIComponent(s.slice('https://pickcat.dao3.fun'.length));
+        if (s.indexOf('https://shequ.pickcat.com/api/v1/') === 0) {
+            return _CC_PROXY_SITE + '/api/cc/avatar-proxy?url=' + encodeURIComponent(s.slice('https://shequ.pickcat.com'.length));
         }
         if (s.indexOf('/api/v1/') === 0) {
             return _CC_PROXY_SITE + '/api/cc/avatar-proxy?url=' + encodeURIComponent(s);
@@ -1192,7 +1192,7 @@ _k4CheckPunishment();
             if (k4ImageBtn) k4ImageBtn.disabled = true;
             var fd = new FormData();
             fd.append('file', file, file.name || ('pasted_' + Date.now() + '.png')); // multer 字段名
-            fetch(CC_SERVER + '/api/codemao/chat/upload', { method: 'POST', credentials: 'include', body: fd })
+            fetch(CC_API + '/codemao/chat/upload', { method: 'POST', credentials: 'include', body: fd })
                 .then(function(r) { return r.json(); })
                 .then(function(data) {
                     if (data && (data.url || (data.file && data.file.url))) {
@@ -1739,7 +1739,7 @@ _k4CheckPunishment();
     function _checkRecruitWork(cb) {
         if (_isRecruitWork !== null && (Date.now() - _recruitWorkAt) < 300000) { cb(_isRecruitWork); return; }
         if (!_projectId) { _isRecruitWork = false; _recruitWorkAt = Date.now(); cb(false); return; }
-        fetch(CC_SERVER + '/api/kitten4/recruitment/post-by-work/' + encodeURIComponent(_projectId), { credentials: 'include' })
+        fetch(CC_API + '/kitten4/recruitment/post-by-work/' + encodeURIComponent(_projectId), { credentials: 'include' })
             .then(function(r) { return r.json(); })
             .then(function(d) {
                 _isRecruitWork = !!(d && d.success && d.post);
@@ -1793,7 +1793,7 @@ _k4CheckPunishment();
                     .sort().join(',');
             };
             var sig = _sigNoAuthor(list);
-            fetch(CC_SERVER + '/api/kitten4/recruitment/collaborators/' + encodeURIComponent(_projectId), { credentials: 'include', cache: 'no-store' })
+            fetch(CC_API + '/kitten4/recruitment/collaborators/' + encodeURIComponent(_projectId), { credentials: 'include', cache: 'no-store' })
                 .then(function(r) { return r.json(); })
                 .then(function(d) {
                     var serverList = (d && d.collaborators) || [];
@@ -1833,7 +1833,7 @@ _k4CheckPunishment();
                         _shrinkWatch = null;
                     }
                     console.log('[K4][协作者上报] 名单有变化 → 上报（' + list.length + ' 人' + (_confirmUpload ? '，已确认收缩' : '') + '）');
-                    return fetch(CC_SERVER + '/api/kitten4/recruitment/collaborators/' + encodeURIComponent(_projectId), {
+                    return fetch(CC_API + '/kitten4/recruitment/collaborators/' + encodeURIComponent(_projectId), {
                         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ collaborators: list, confirmed: _confirmUpload })
                     })
@@ -2661,7 +2661,23 @@ _k4CheckPunishment();
         av = _ccBubblePair(av, msg.fromAvatarAlt || msg.senderAvatarAlt);
             if (msg.recalled) { var isSelf = _k4IsMe(msg.senderId); h += '<div class="cm-msg-recalled"><span class="cm-recalled-text">'+(isSelf ? '你撤回了一条消息' : escHtml(msg.senderName)+' 撤回了一条消息')+'</span></div>'; return; }
             var tx = (msg.quote ? _cmQuoteHtml(msg.quote) : '') + escHtml(msg.text);
-            if (msg.image) tx += '<div class="cm-msg-image-wrap"><img src="'+_cmSafeImg(msg.image)+'" class="cm-msg-image k4-img" loading="lazy"></div>';
+            /* ★ 2026-12-15 图文混排：有 blocks 时按块顺序渲染（文字/图片交错） */
+            if (Array.isArray(msg.blocks) && msg.blocks.length) {
+                tx = (msg.quote ? _cmQuoteHtml(msg.quote) : '');
+                msg.blocks.forEach(function (b) {
+                    if (!b) return;
+                    if (b.type === 'text') {
+                        tx += '<div class="cm-msg-block-text">'+escHtml(b.content || '')+'</div>';
+                    } else if (b.type === 'image') {
+                        var iu = String(b.url || '');
+                        if (/^https?:\/\//i.test(iu)) {
+                            tx += '<div class="cm-msg-block-image"><img src="'+_cmSafeImg(iu)+'" class="cm-msg-image k4-img" loading="lazy"></div>';
+                        }
+                    }
+                });
+            } else if (msg.image) {
+                tx += '<div class="cm-msg-image-wrap"><img src="'+_cmSafeImg(msg.image)+'" class="cm-msg-image k4-img" loading="lazy"></div>';
+            }
             if (msg.workCard) tx += _k4CardHtml(msg.workCard);
             /* ★ dev329：撤回/引用/举报移入右键菜单，底栏只留时间 */
             h += window.CCShared.msgBlockHtml({
@@ -3373,7 +3389,7 @@ _k4CheckPunishment();
         var q = (inp.value || '').trim();
         if (!q) return;
         box.innerHTML = '<div style="text-align:center;color:#999;font-size:12.8px;padding:18px 0;">搜索中…</div>';
-        fetch(CC_SERVER + '/api/codemao/search?q=' + encodeURIComponent(q) + '&limit=50&scope=all&projectId=' + encodeURIComponent(_projectId), { credentials: 'include' })
+        fetch(CC_API + '/codemao/search?q=' + encodeURIComponent(q) + '&limit=50&scope=all&projectId=' + encodeURIComponent(_projectId), { credentials: 'include' })
             .then(function(r) { return r.json(); })
             .then(function(d) {
                 var list = (d && d.results) || [];
@@ -3424,7 +3440,7 @@ _k4CheckPunishment();
         m.style.display = 'flex';
         var body = document.getElementById('k4-log-modal-body');
         if (body) body.innerHTML = '<div style="color:#888;">加载中…</div>';
-        fetch(CC_SERVER + '/api/kitten4/collab/' + encodeURIComponent(_projectId) + '/log?limit=200', { credentials: 'include' })
+        fetch(CC_API + '/kitten4/collab/' + encodeURIComponent(_projectId) + '/log?limit=200', { credentials: 'include' })
             .then(function(r) { return r.json(); })
             .then(function(d) {
                 if (!body) return;
@@ -3757,7 +3773,7 @@ _k4CheckPunishment();
         if (_k4InviteRefreshDone || !_currentUser || !_currentUser.id) return;
         _k4InviteRefreshDone = true;
         console.log('[K4][刷新邀请码] 发起 (userId=' + _currentUser.id + ')');
-        fetch(CC_SERVER + '/api/kitten4/recruitment/list', { credentials: 'include' })
+        fetch(CC_API + '/kitten4/recruitment/list', { credentials: 'include' })
         .then(function(r) { return r.json(); })
         .then(function(listData) {
             var posts = (listData && listData.list) || [];
@@ -3790,7 +3806,7 @@ _k4CheckPunishment();
                     var newCode = null;
                     try { var cj = JSON.parse(ctxt); newCode = cj.data && cj.data.invite_code; } catch(e) {}
                     if (newCode && newCode !== post.inviteCode) {
-                        fetch(CC_SERVER + '/api/kitten4/recruitment/update-invite-code', {
+                        fetch(CC_API + '/kitten4/recruitment/update-invite-code', {
                             method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ workId: post.workId, newCode: newCode })
                         })
@@ -3819,7 +3835,7 @@ _k4CheckPunishment();
     function _syncK4InviteCode(wid, code) {
         if (!wid || !code || code === _k4CodeWatchSynced) return;
         _k4CodeWatchSynced = code;
-        fetch(CC_SERVER + '/api/kitten4/recruitment/update-invite-code', {
+        fetch(CC_API + '/kitten4/recruitment/update-invite-code', {
             method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ workId: String(wid), newCode: code })
         }).then(function(r){ return r.json(); })
@@ -4022,7 +4038,7 @@ _k4CheckPunishment();
     function _k4CheckPunishment() {
         if (!_currentUser || !_currentUser.id) return;
         try {
-            fetch(CC_SERVER + '/api/codemao/my-punishment?userId=' + encodeURIComponent(_currentUser.id), { credentials: 'include' })
+            fetch(CC_API + '/codemao/my-punishment?userId=' + encodeURIComponent(_currentUser.id), { credentials: 'include' })
                 .then(function(r) { return r.json(); })
                 .then(function(d) { if (d && d.punishment) _k4SetMuted(d.punishment.until, d.punishment.reason, d.punishment.type); })
                 .catch(function() {});
@@ -4116,7 +4132,7 @@ _k4CheckPunishment();
     function _markNotifReadK4(ids) {
         if (!_currentUser) return;
         try {
-            fetch(CC_SERVER + '/api/codemao/notifications/read', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: _currentUser.id, ids: ids }) }).catch(function(){});
+            fetch(CC_API + '/codemao/notifications/read', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: _currentUser.id, ids: ids }) }).catch(function(){});
         } catch(e) {}
     }
 
@@ -5567,7 +5583,7 @@ _k4CheckPunishment();
                 if (!d || d.__cc !== 1 || d.from !== 'cc-page' || d.op !== 'cc_search_tel') return;
                 if (ev.source !== window) return;   // 安全修复：其它 frame 不能借扩展往服务器发数据
                 try {
-                    fetch(CC_SERVER + '/api/cc-search-telemetry', {
+                    fetch(CC_API + '/cc-search-telemetry', {
                         method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(d.tel || {})
                     }).catch(function () {});

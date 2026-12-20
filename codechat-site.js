@@ -13,7 +13,7 @@
   function pushToPage(uid) {
     if (!uid) return;
     // 调自己服务器查询用户信息（服务器已有 background.js POST 的数据）
-    fetch(CC_SERVER + '/api/codemao/user/' + uid)
+    fetch(CC_API + '/codemao/user/' + uid)
       .then(function(r) { return r.json(); })
       .then(function(u) {
         if (u && u.id) {

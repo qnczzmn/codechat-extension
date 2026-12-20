@@ -437,7 +437,7 @@
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     border-radius: 14px 14px 14px 4px;
-    padding: 8px 12px;
+    padding: 7px 11px;   /* 2026-12-19 微调：6/10 略紧，回一点呼吸感；仍远小于原始 8/12 */
     box-shadow: 0 2px 8px rgba(0,0,0,0.06);
     border: 1px solid rgba(255,255,255,0.6);
 }
@@ -455,10 +455,39 @@
     border: 1px solid rgba(255,255,255,0.35) !important;
     color: var(--theme-bubble-mine-text, #fff) !important;
 }
-.cm-msg-name { font-size: 11.2px; color: #888; margin-bottom: 2px; white-space: nowrap; }
+.cm-msg-name { font-size: 11.2px; line-height: 16px; color: #888; margin-bottom: 2px; white-space: nowrap; }
 .cm-msg-mine .cm-msg-name { color: var(--theme-bubble-mine-text); opacity: 0.85; }
 .k4-chat .cm-msg-mine .cm-msg-name { color: #888; opacity: 1; }
 .cm-msg-text { font-size: 13.6px; line-height: 1.4; word-break: break-word; }
+
+/* ★ 2026-12-19（Apple HIG labels.md）：气泡宽度由「昵称行」决定，
+   不再被正文/图片撑到很宽。名字行现在是气泡内的宽度基准：
+     - 气泡 shrink-to-fit，上限就是昵称+icon+等级那一行的自然宽度
+     - 正文强制换行到该宽度内
+   （用 fit-content + min-width:min-content，避免短内容塌成一条） */
+#cm-chat-window .cm-msg-bubble {
+    display: inline-block !important;   /* 默认：shrink-to-fit，不被 .cm-msg-row 拉伸 */
+    width: auto !important;
+    min-width: 0;
+    max-width: 220px !important;        /* 上限：避免超长内容撑宽 */
+}
+#cm-chat-window .cm-msg-name.cm-msg-name-row {
+    display: flex !important;   /* ★ 2026-12-19：inline-flex 会落在父级 16px/24px 的匿名行盒里，在昵称上方多出约 6.4px 空白；改块级 flex 去掉行盒 strut */
+    align-items: center !important;
+    gap: 4px !important;
+    width: max-content !important;
+    max-width: 100% !important;
+    white-space: nowrap !important;
+}
+#cm-chat-window .cm-msg-text,
+#cm-chat-window .cm-msg-block-text {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+    overflow-wrap: anywhere !important;
+}
 .cm-msg-time { font-size: 9.6px; color: #aaa; margin-top: 2px; padding: 0 4px; }
 
 /* ★ 输入框 */
@@ -2667,4 +2696,191 @@
 /* 减少动态：跑马灯退化为静态 */
 @media (prefers-reduced-motion: reduce) {
     #cm-cooldown-bar span { animation: none !important; }
+}
+
+
+/* ==========================================================================
+   2026-12-15 图文混排：blocks 顺序渲染样式
+   文字块与图片块在同一个气泡里按数组顺序排列，自动换行、自动缩放。
+   旧消息（无 blocks）沿用原 .cm-msg-text-only / .cm-msg-image-wrap 样式。
+   ========================================================================== */
+
+/* 气泡成为可换行的弹性容器，让文字块与图片块并排/交错 */
+.cm-msg-bubble:has(.cm-msg-block-text),
+.cm-msg-bubble:has(.cm-msg-block-image) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+}
+/* 昵称行独占整行，不参与图文混排 */
+.cm-msg-bubble > .cm-msg-name {
+    flex: 0 0 100%;
+}
+
+/* 文字块：可与其他块同行，也可单独成行 */
+.cm-msg-block-text {
+    display: inline;
+    font-size: 13.6px;
+    line-height: 1.4;
+    word-break: break-word;
+    white-space: pre-wrap;
+}
+
+/* 图片块：内联块，无强制上边距，自动缩放到气泡宽度以内 */
+.cm-msg-block-image {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    margin: 0;
+}
+.cm-msg-block-image .cm-msg-image {
+    max-width: 180px;
+    max-height: 180px;
+    width: auto;
+    height: auto;
+    border-radius: 8px;
+    cursor: pointer;
+    display: block;
+    object-fit: contain;
+}
+
+/* 减少动效偏好 */
+@media (prefers-reduced-motion: reduce) {
+    .cm-msg-block-image, .cm-msg-block-text { transition: none !important; }
+}
+
+/* ==========================================================================
+   2026-12-18 克制的动效（Apple HIG motion.md）
+   - purposefully：只给「反馈/状态变化」加动效，不泛滥
+   - brief & precise：150–260ms，一条缓动曲线
+   - 可取消：关闭类动效极短
+   - 尊重 prefers-reduced-motion：全部降级为无动画
+   ========================================================================== */
+:root {
+    --cc-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --cc-motion-fast: 150ms;
+    --cc-motion-base: 240ms;
+}
+
+/* 图片预览遮罩：淡入；大图轻微放大到位 */
+#cm-image-preview {
+    animation: ccPreviewIn var(--cc-motion-base) var(--cc-motion-ease) both;
+}
+#cm-image-preview > img,
+#cm-image-preview .cm-preview-img {
+    animation: ccPreviewImgIn var(--cc-motion-base) var(--cc-motion-ease) both;
+}
+@keyframes ccPreviewIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+@keyframes ccPreviewImgIn {
+    from { opacity: 0; transform: scale(0.94); }
+    to   { opacity: 1; transform: scale(1); }
+}
+
+/* 新消息入场：轻微淡入上浮（只对刚插入的做，不 replay） */
+.cm-msg.cm-msg-enter {
+    animation: ccMsgIn var(--cc-motion-base) var(--cc-motion-ease) both;
+}
+@keyframes ccMsgIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: none; }
+}
+
+/* 待发送预览条：滑入 */
+#cm-pending-strip {
+    animation: ccStripIn var(--cc-motion-fast) var(--cc-motion-ease) both;
+}
+@keyframes ccStripIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: none; }
+}
+
+/* 关闭按钮/下载按钮 hover 的轻微反馈 */
+#cm-image-preview button {
+    transition: background-color var(--cc-motion-fast) var(--cc-motion-ease),
+                transform var(--cc-motion-fast) var(--cc-motion-ease);
+}
+#cm-image-preview button:hover {
+    transform: scale(1.06);
+}
+#cm-image-preview button:active {
+    transform: scale(0.96);
+}
+
+/* 减少动效偏好：全部关闭 */
+@media (prefers-reduced-motion: reduce) {
+    #cm-image-preview,
+    #cm-image-preview > img,
+    #cm-image-preview .cm-preview-img,
+    .cm-msg.cm-msg-enter,
+    #cm-pending-strip {
+        animation: none !important;
+        transition: none !important;
+    }
+    #cm-image-preview button { transition: none !important; }
+}
+
+/* ==========================================================================
+   2026-12-18 修正：
+   1) :has() flex 规则只作用于「真正含 blocks 的气泡」，且用 align-items:flex-start
+      防止文字块被 stretch 成整条宽（修「气泡莫名其妙很长」）。
+   2) 上传/删除预览图片用明确的动画类，可感知。
+   ========================================================================== */
+
+/* 只对 blocks 气泡启用 flex，普通消息保持原 inline 布局 */
+.cm-msg-bubble:has(.cm-msg-block-image) {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: flex-start;   /* 关键：不 stretch，文字按内容宽度 */
+    gap: 4px 6px;
+    width: fit-content;        /* 气泡宽度随内容，不撑满 */
+    max-width: 300px;
+}
+.cm-msg-bubble:has(.cm-msg-block-image) > .cm-msg-name {
+    flex: 0 0 100%;
+}
+.cm-msg-bubble:has(.cm-msg-block-image) .cm-msg-block-text {
+    display: inline !important;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-width: 100%;
+}
+.cm-msg-bubble:has(.cm-msg-block-image) .cm-msg-block-image {
+    display: inline-flex;
+    max-width: 100%;
+}
+
+/* 预览图片：加入/移除动画 */
+#cm-pending-strip .cm-pending-cell {
+    animation: ccPendingAdd 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+#cm-pending-strip .cm-pending-cell.cc-removing {
+    animation: ccPendingRemove 200ms cubic-bezier(0.4, 0, 1, 1) both;
+    pointer-events: none;
+}
+@keyframes ccPendingAdd {
+    from { opacity: 0; transform: scale(0.7) translateY(6px); }
+    to   { opacity: 1; transform: none; }
+}
+@keyframes ccPendingRemove {
+    from { opacity: 1; transform: scale(1); }
+    to   { opacity: 0; transform: scale(0.5); }
+}
+
+/* 新消息入场加强（更容易被感知，但仍克制、可取消） */
+.cm-msg.cm-msg-enter {
+    animation: ccMsgIn2 320ms cubic-bezier(0.22, 1, 0.36, 1) both !important;
+}
+@keyframes ccMsgIn2 {
+    from { opacity: 0; transform: translateY(12px) scale(0.97); }
+    to   { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #cm-pending-strip .cm-pending-cell,
+    #cm-pending-strip .cm-pending-cell.cc-removing,
+    .cm-msg.cm-msg-enter { animation: none !important; }
 }

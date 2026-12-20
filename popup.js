@@ -345,7 +345,7 @@
                 chrome.runtime.sendMessage({ type: 'get_user_info' }, function(resp) {
                     if (chrome.runtime.lastError || !resp || !resp.user || !resp.user.id) return;
                     var uid = resp.user.id;
-                    fetch(CC_SERVER + '/api/codemao/email/preferences', {
+                    fetch(CC_API + '/codemao/email/preferences', {
                         method: 'POST',
                         credentials: 'include',
                         headers: { 'Content-Type': 'application/json' },
@@ -414,7 +414,7 @@
     function _ppAvatarUrl(s) {
         s = String(s || '');
         if (!s) return '';
-        if (s.indexOf('https://pickcat.dao3.fun/api/v1/') === 0) return (window.CCShared ? CCShared.SITE : '') + '/api/cc/avatar-proxy?url=' + encodeURIComponent(s.slice('https://pickcat.dao3.fun'.length));
+        if (s.indexOf('https://shequ.pickcat.com/api/v1/') === 0) return (window.CCShared ? CCShared.SITE : '') + '/api/cc/avatar-proxy?url=' + encodeURIComponent(s.slice('https://shequ.pickcat.com'.length));
         if (s.indexOf('/api/v1/') === 0) return (window.CCShared ? CCShared.SITE : '') + '/api/cc/avatar-proxy?url=' + encodeURIComponent(s);
         if (/^[0-9a-f-]{8,}$/i.test(s)) return (window.CCShared ? CCShared.SITE : '') + '/api/cc/avatar-proxy?url=' + encodeURIComponent('/api/v1/avatars/' + s);
         if (s.charAt(0) === '/') return '';

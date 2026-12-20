@@ -239,11 +239,10 @@
     const CONSENT_ITEMS = [
         {
             k: 'cookie',
-            t: '读取并上传编程猫 / Pickcat 登录凭证',
-            /* ★ 如实描述。原本文案写「不会上传 Cookie 原文」，
-               但 background.js 确实会把 cookie 字符串 POST 到
-               /api/codemao/auth/session —— 那句话是错的，会把用户骗着点同意。 */
-            d: 'Cookie 会发送到 CodeChat 服务器，用来确认两个平台是否同一账号并签发登录状态。服务器不保存原文。'
+            t: '用公开签名验证身份（不上传 cookie）',
+            /* ★ 2026-12-19：现在是挑战码签名验证方案 —— 不再上传任何 cookie / 凭证。
+               旧文案「读取并上传登录凭证」已不符合实际，必须如实更新。 */
+            d: '登录时在你的个性签名末尾临时写入一串挑战码，服务器读取公开签名确认账号归属后签发登录态并恢复原签名。不读取、不上传、不保存你的 cookie 或密码。'
         },
         {
             k: 'storage',
@@ -389,7 +388,7 @@
                 dEl.appendChild(document.createTextNode('查看 '));
                 const a1 = document.createElement('a');
                 a1.className = 'lnk';
-                a1.href = 'https://codechat.codemao.64mowan.top/rules.html';
+                a1.href = 'https://codechat.com.cn/rules.html';
                 a1.target = '_blank';
                 a1.rel = 'noopener';
                 a1.textContent = '使用规则';
@@ -398,7 +397,7 @@
                 dEl.appendChild(document.createTextNode(' 和 '));
                 const a2 = document.createElement('a');
                 a2.className = 'lnk';
-                a2.href = 'https://codechat.codemao.64mowan.top/privacy.html';
+                a2.href = 'https://codechat.com.cn/privacy.html';
                 a2.target = '_blank';
                 a2.rel = 'noopener';
                 a2.textContent = '隐私政策';

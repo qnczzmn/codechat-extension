@@ -1,12 +1,57 @@
+<div align="center">
+
+<img src="assets/logo.png" width="110" alt="CodeChat">
+
 # CodeChat
 
-<p align="center"><img src="assets/logo.png" width="96" alt="CodeChat"></p>
+**给编程猫社区与 PICKCAT 装上一块聊天面板。**
 
-面向编程猫（Codemao）社区与 PICKCAT 社区的浏览器扩展（Manifest V3）：在社区页、Kitten4 协作页、PICKCAT 页注入聊天与协作面板，提供实时聊天、私聊、在线用户、协作者招募、作品评价、双身份绑定等功能，并配套一个自建官网（登录 / 公告 / 通知中心 / 隐私政策）。
+实时聊天 · 私聊 · 协作者招募 · 作品评价 · 双身份
 
-> **本仓库仅包含浏览器扩展（服务端不在本仓库）**：官网、API、WebSocket 服务端为独立私有项目。
+<br>
+
+[![Version](https://img.shields.io/badge/version-2.7.2.2--beta-2dd4bf?style=for-the-badge&labelColor=0b1215)](https://codechat.com.cn/changelog/)
+[![License](https://img.shields.io/badge/license-Apache--2.0-5eead4?style=for-the-badge&labelColor=0b1215)](LICENSE)
+[![Manifest](https://img.shields.io/badge/manifest-v3-94a3b8?style=for-the-badge&labelColor=0b1215)](manifest.json)
+
+<br>
+
+[**下载安装**](https://codechat.com.cn/download.html) ·
+[**更新日志**](https://codechat.com.cn/changelog/) ·
+[**隐私政策**](https://codechat.com.cn/privacy.html) ·
+[**问题反馈**](https://codechat.com.cn/forum)
+
+</div>
+
+---
+
+<div align="center">
+
+### 🔒 零 Cookie 上传
+
+登录只靠**你自己的个性签名**，服务器读不到也存不了你的 cookie。
+
+<table>
+<tr>
+<td align="center" width="33%">
+<b>不读取</b><br><sub>cookie 留在浏览器</sub>
+</td>
+<td align="center" width="33%">
+<b>不上传</b><br><sub>服务端强制拦截</sub>
+</td>
+<td align="center" width="33%">
+<b>不保存</b><br><sub>请求结束即丢弃</sub>
+</td>
+</tr>
+</table>
+
+</div>
+
+---
+
+> **本仓库仅包含浏览器扩展**：官网、API、WebSocket 服务端为独立私有项目。
 >
-> **非官方作品**：本项目与编程猫、PICKCAT 官方无隶属关系。是否使用完全由你自主决定；如对安全性、合规性存在任何疑虑，请立即停止使用并卸载——**没有人强迫你使用**。
+> **非官方作品**：本项目与编程猫、PICKCAT 官方无隶属关系。是否使用完全由你自主决定；如对安全性、合规性存在任何疑虑，请立即停止使用并卸载 —— **没有人强迫你使用**。
 
 ---
 
@@ -207,8 +252,9 @@ document.body
 
 | 功能 | 说明 |
 | --- | --- |
-| 编程猫登录 | 页面读取编程猫 Cookie → 服务器校验官方接口 → 签发 `codechat_token` |
-| PICKCAT 登录 | 页面内**同源**请求取得身份 → 服务器签发令牌（凭证不出浏览器） |
+| 挑战码登录 | 个性签名末尾临时写入 10 位挑战码 → 服务器读取公开签名核验 → 签发 `codechat_token` → 立即恢复原签名 |
+| 零 Cookie 上传 | 编程猫 / PICKCAT 的 cookie 与密码**从不离开浏览器**，服务器不接收、不保存 |
+| PICKCAT 登录 | 同一套挑战码机制，一次验证可同时完成编程猫与 PICKCAT |
 | 双身份绑定 | 同一 CodeChat 账号可挂编程猫 + PICKCAT 两个身份 |
 | 身份合并 | 双身份合并到一个 `ccUid`（`cc_merge`），避免号段分裂 |
 | 防冒充密钥 | 首次绑定下发 `bindSecret`，后续断言必须携带 |
@@ -233,7 +279,7 @@ document.body
 
 ### 9. 官网
 
-在线服务 `codechat.codemao.64mowan.top` 提供：
+在线服务 `codechat.com.cn` 提供：
 
 - 登录（编程猫 / PICKCAT）、公告、通知中心
 - 招募帖列表 / 详情 / 发布 / 报名
@@ -264,54 +310,70 @@ document.body
 
 ## 安全与隐私（重要）
 
-### PICKCAT：凭证永远不离开浏览器
+### 零 Cookie 上传：凭证从不离开你的浏览器
 
 ```
-PICKCAT 页面内：fetch('/api/v1/session')      ← 同源，浏览器直接发
-        ↓ 只上传公开资料：UUID / 昵称 / 头像 / 等级
-CodeChat 服务器：签发会话凭证与身份令牌
+浏览器内：读取自己的个性签名 → 末尾写入 10 位挑战码
+        ↓ 只改自己的公开签名，不上传任何 cookie
+CodeChat 服务器：读取公开签名，确认这个账号确实由你控制
+        ↓ 签发 codechat_token（HttpOnly）
+浏览器内：立即把原签名写回，并回读确认
         ↓
-发消息：WS 携带 pAssert → 验签后挂上 PICKCAT 身份
+后续所有请求只认 codechat_token
 ```
 
-- ✅ 服务器**不接收、不存储** PICKCAT cookie
-- ✅ 服务器**不对 PICKCAT 发起携带用户凭证的请求**（历史实现改名 `LEGACY` 永久禁用，可审计）
-- ✅ 服务器只接收公开资料、签发并校验自己的令牌
+- ✅ **不读取**你的编程猫 / PICKCAT cookie（除本地校验登录态外，不外传）
+- ✅ **不上传**任何 cookie、会话凭证或密码给服务器
+- ✅ 服务器**不接收、不存储**任何社交账号的 cookie
+- ✅ 服务端统一拦截：请求体 / 查询参数中出现 `cookie`、`codemaoCookie`、`pickcatCookie` 等字段一律 400 拒绝（`cookie_upload_forbidden`）
+- ✅ 登录态由服务器自己签发的 `codechat_token` 承载，与第三方账号解耦
 
-### 编程猫：Cookie 会传给服务器，但仅用于本次请求
+### 挑战码是怎么工作的
 
-- 为验证登录态、代你调用官方接口（发帖 / 招募 / 评价），扩展会把编程猫域下的 Cookie 经 HTTPS 传给服务器
-- 服务器**仅在本次请求内存中使用**：不写磁盘、不入库、不写应用日志、不转交第三方，请求结束即丢弃
-- 校验通过后签发 CodeChat 自有令牌，后续只用令牌
-- 扩展**在技术上无法接触**你的账号密码
+1. 你点「开始匹配」，扩展在**你自己浏览器里**读取当前个性签名
+2. 服务器下发一次性挑战码，扩展把签名末尾临时替换为这串码
+3. 服务器读取**公开可见**的签名，确认码存在即证明账号归你控制
+4. 扩展立即写回原签名，并回读确认（失败会自动持续重试直到恢复）
+5. 挑战码一次性有效、两分钟内过期
 
-### 防冒充（bindSecret）
+> 之所以用签名而不是 cookie：个性签名是**公开信息**，服务器读它不涉及任何私密凭证；
+> 而 cookie 一旦离开浏览器，就等于把登录能力交给了第三方。
 
-- 首次绑定 PICKCAT 身份时，服务端生成 24 字节随机密钥下发，保存在扩展本地存储（页面脚本读不到）
-- 此后每次断言必须携带；攻击者即使知道你公开的 PICKCAT UUID 也拿不到令牌
-- 已绑定账号迁移需持有该账号的 `codechat_token`（HttpOnly，30 天）
+### 双身份如何安全合并
 
-**已知残余风险**：从未在 CodeChat 使用过的 PICKCAT 账号，首次绑定为先到先得；被抢注可联系维护者人工解绑。
+- 编程猫与 PICKCAT 各验证一次，两次都通过才合并到同一个 `ccUid`
+- 服务器只接受「服务器自己签发」的令牌，客户端自报的 uid 不作数
+- 发消息时携带 `pAssert`（服务端 HMAC 签名），验签通过才挂上 PICKCAT 身份
+
+### 2FA 与高危操作
+
+- 可选的双重验证：8 位密码 + 一次性恢复码，密码在服务端只存不可逆哈希
+- **只有动账号根基的操作**才需要二次验证：删除账号、设置 / 修改 2FA
+- 日常操作（发消息、发帖、删自己的招募帖）不再额外验证，避免打扰
 
 ### 我们不做什么
 
 - ❌ 不收集账号密码（技术上无法获取）
-- ❌ 不存储 PICKCAT cookie
+- ❌ 不接收、不存储任何编程猫 / PICKCAT cookie
+- ❌ 不读取你的私信内容以外的隐私数据
 - ❌ 不出售、不出租、不与广告商共享
 - ❌ 不在你不知情时以你的名义执行操作
 
-完整条款：[隐私政策](site/privacy.html)（线上 <https://codechat.codemao.64mowan.top/privacy/>）
+完整条款：[隐私政策](privacy.html)（线上 <https://codechat.com.cn/privacy.html>）
 
 ---
 
-## 关于「同一 Session 跨 IP 使用」
+## 如何自行验证「没有上传 cookie」
 
-1. **历史上确实存在过**由服务器带用户 cookie 访问 PICKCAT 的实现。该类请求来自服务器出口 IP，与用户浏览器 IP 不同，存在被判定异常（人机验证 / 撤销登录）的可能。
-2. 该实现**已于 2026-11-27 永久禁用**；相关函数以 `LEGACY` 命名保留、不再调用，可审计。
-3. 现行方案为「凭证不出浏览器」，属安全与合规的架构调整，并非规避平台规则。
-4. 若 PICKCAT 提供官方 OAuth，将优先迁移。
+1. 打开开发者工具 → 网络面板
+2. 在编程猫 / PICKCAT 页面完成一次登录
+3. 过滤 `api.codechat.com.cn`，逐条检查请求
+4. **看不到任何携带社区 cookie 的请求体或请求头** —— 只有你自己的个性签名被读取
 
-**自行验证**：在 PICKCAT 页面发一条消息，打开开发者工具「网络」，过滤 `codechat.codemao.64mowan.top` —— 不会出现任何携带 PICKCAT 凭证的请求。
+也可以在浏览器存储里确认：CodeChat 只保存自己的 `codechat_token`，不保存第三方凭证。
+
+**历史说明**：早期版本确实存在服务器代持 cookie 的实现，已于 2026-11-27 永久禁用；
+2026-12-19 起全面切换为挑战码方案，服务端同时强制拦截 cookie 字段。
 
 ---
 
@@ -376,7 +438,7 @@ codechat-extension/
 **服务端不在本仓库**：本项目配套的官网与 WebSocket 服务端是独立维护的私有项目；
 本仓库仅保证扩展侧可独立加载、可指向任意兼容服务端（见下方 Fork 说明）。
 
-**身份体系**：扩展持有一个 HttpOnly 会话 Cookie，以及一份有时效的身份令牌；二者均由服务端签发、扩展只负责携带。
+**身份体系**：扩展持有一份 HttpOnly 会话令牌（`codechat_token`），由服务端签发、扩展只负责携带；第三方账号凭证从不离开浏览器。
 
 ---
 

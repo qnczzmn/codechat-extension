@@ -30,7 +30,7 @@
             } else {
                 var left = [];
                 if (!c1.checked) left.push('隐私政策');
-                if (!c2.checked) left.push('cookie 上传说明');
+                if (!c2.checked) left.push('签名验证说明');
                 if (!c3.checked) left.push('风险自担');
                 hint.textContent = '还需勾选：' + left.join('、');
                 hint.style.color = '';
@@ -78,7 +78,7 @@
             try {
                 chrome.storage.local.remove([KEY]);
             } catch (e) {}
-            var url = 'https://codechat.codemao.64mowan.top/privacy.html';
+            var url = 'https://codechat.com.cn/privacy.html';
             try { chrome.tabs.create({ url: url + '#uninstall' }); } catch (e) {}
         });
     }

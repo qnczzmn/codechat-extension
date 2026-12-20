@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "2.7.2.1",
-  "version_name": "2.7.2.1-beta",
+  "version": "2.7.2.2",
+  "version_name": "2.7.2.2-beta",
   "description": "__MSG_extDesc__",
   "default_locale": "zh_CN",
   "permissions": [
@@ -27,8 +27,11 @@
     "https://creation.codemao.cn/*",
     "https://cdn-community.codemao.cn/*",
     "https://pickcat.dao3.fun/*",
+    "https://shequ.pickcat.com/*",
     "https://64mowan.top/*",
     "https://*.64mowan.top/*",
+    "https://codechat.com.cn/*",
+    "https://*.codechat.com.cn/*",
     "https://raw.githubusercontent.com/*",
     "https://pua.dao5.fun/*"
   ],
@@ -65,10 +68,13 @@
       "matches": [
         "https://shequ.codemao.cn/*",
         "https://codechat.codemao.64mowan.top/*",
-        "https://pickcat.dao3.fun/*"
+        "https://codechat.com.cn/*",
+        "https://pickcat.dao3.fun/*",
+        "https://shequ.pickcat.com/*"
       ],
       "exclude_matches": [
-        "https://codechat.codemao.64mowan.top/welcome/*"
+        "https://codechat.codemao.64mowan.top/welcome/*",
+        "https://codechat.com.cn/welcome/*"
       ],
       "js": [
         "config.js",
@@ -113,7 +119,8 @@
     },
     {
       "matches": [
-        "https://codechat.codemao.64mowan.top/*"
+        "https://codechat.codemao.64mowan.top/*",
+        "https://codechat.com.cn/*"
       ],
       "js": [
         "config.js",
@@ -123,7 +130,8 @@
     },
     {
       "matches": [
-        "https://codechat.codemao.64mowan.top/*"
+        "https://codechat.codemao.64mowan.top/*",
+        "https://codechat.com.cn/*"
       ],
       "js": [
         "cc-integrity-probe.js"
@@ -134,7 +142,8 @@
     {
       "matches": [
         "https://pua.dao5.fun/*",
-        "https://pickcat.dao3.fun/*"
+        "https://pickcat.dao3.fun/*",
+        "https://shequ.pickcat.com/*"
       ],
       "js": [
         "union-client.js"
@@ -183,7 +192,15 @@
         "welcome/*.ico"
       ],
       "matches": [
-        "<all_urls>"
+        "https://codechat.com.cn/*",
+        "https://www.codechat.com.cn/*",
+        "https://shequ.codemao.cn/*",
+        "https://shequ.pickcat.com/*",
+        "https://pickcat.dao3.fun/*",
+        "https://kitten4.codemao.cn/*",
+        "https://kn.codemao.cn/*",
+        "https://codechat.codemao.64mowan.top/*",
+        "https://pua.dao5.fun/*"
       ]
     },
     {

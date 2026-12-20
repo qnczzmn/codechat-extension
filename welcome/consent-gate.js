@@ -184,8 +184,10 @@
         }, true);
     }
 
-    /* 授权完成 → 先进「安全设置」，设完密码才真正解锁 */
-    function unlockToSecurity() {
+    /* ★ 2026-12-19：授权完成 → 先进「身份匹配/登录」（先创建账号拿会话），
+       设密码放在登录之后。旧顺序先进安全设置，但服务端要求先有会话才能设密码，
+       用户先设密码必然失败。 */
+    function unlockToIdentity() {
         granted = true;
         try {
             document.body.classList.remove('ob-locked');
@@ -199,15 +201,15 @@
             var consentTask = document.querySelector('.ob-task[data-task="consent"]');
             if (consentTask) consentTask.classList.add('is-done');
         } catch (e) {}
-        /* 切到安全设置面板 */
+        /* 切到身份匹配面板（登录/创建账号） */
         try {
-            if (window.__ccEnterSecurity) {
-                window.__ccEnterSecurity();
-            } else {
-                /* 兜底：直接切面板 */
-                var sp = document.getElementById('ob-panel-security');
-                if (sp) sp.hidden = false;
-            }
+            var ip = document.getElementById('ob-panel-identity');
+            if (ip) ip.hidden = false;
+            var ib = document.querySelector('.ob-task[data-task="identity"]');
+            if (ib) { ib.classList.add('is-active'); ib.setAttribute('aria-current', 'step'); }
+            var cb = document.querySelector('.ob-task[data-task="consent"]');
+            if (cb) cb.classList.remove('is-active');
+            if (window.__ccSetStage) window.__ccSetStage('identity');
         } catch (e) {}
         try { window.postMessage({ type: 'CODECHAT_CONSENT_GRANTED' }, '*'); } catch (e) {}
     }
@@ -299,7 +301,7 @@
             } else {
                 var left = [];
                 if (!c1.checked) left.push('隐私政策');
-                if (!c2.checked) left.push('cookie 上传说明');
+                if (!c2.checked) left.push('签名验证说明');
                 if (!c3.checked) left.push('风险自担');
                 result.textContent = '还需勾选：' + left.join('、');
                 result.style.color = '';
@@ -365,7 +367,7 @@
                     }
                     return;
                 }
-                unlockToSecurity();
+                unlockToIdentity();
             });
         });
 

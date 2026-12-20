@@ -954,7 +954,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         /* ★ 2026-12-20：PICKCAT 头像优先用服务端单独下发的 pcAvatar（权威取 cc_identities），
            users.json 的 u.pc.avatar 在删号重建后常为空 → 在线列表自己没有小头像。 */
         var _pcAv = (u.pcAvatar || (u.pc && u.pc.avatar) || '');
-        var pcFace = { avatar: _ccAvatarUrl(_pcAv), nickname: u.pc.nickname || '' };
+        var pcFace = { avatar: _ccAvatarUrl(_pcAv), nickname: (u.pc && u.pc.nickname) || '' };
         var sqFace = { avatar: _ccAvatarUrl(u.avatar || ''), nickname: u.nickname || '' };
         if (CC_FOCUS === 'pickcat') { faces.big = pcFace; faces.small = sqFace; faces.nickname = pcFace.nickname || sqFace.nickname; }
         else { faces.big = sqFace; faces.small = pcFace; faces.nickname = sqFace.nickname || pcFace.nickname; }
@@ -8753,6 +8753,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 return (_dmIsPinned(b.id) ? 1 : 0) - (_dmIsPinned(a.id) ? 1 : 0);
             });
             _onlineRest.forEach(function(u) {
+                if (!u) return;   // ★ 2026-12-20：单个异常用户不得让整条在线栏渲染失败
                 _cacheDMProfile(u.id, u.nickname, u.avatar);   // ★ 2026-09-16：顺手缓存联系人资料，给「历史私聊」补全
                 /* ★ 2026-11-01 CC 层：在线栏双头像（大=焦点社区脸，小=另一身份；昵称取大头像身份） */
                 var _uFaces = _ccPairFaces(u);

@@ -1048,7 +1048,7 @@ function _ccGetWsToken(cb) {
                     var t = (r && r.cc_token) ? String(r.cc_token) : '';
                     if (t) { _ccWsToken = t; finish(t); return; }
                     try {
-                        chrome.cookies.get({ url: 'https://codechat.codemao.64mowan.top/', name: 'codechat_token' }, function (ckOld) {
+                        chrome.cookies.get({ url: 'https://64mowan.top/', name: 'codechat_token' }, function (ckOld) {
                             if (!finished && !chrome.runtime.lastError && ckOld && ckOld.value) {
                                 _ccWsToken = String(ckOld.value);
                                 try { chrome.storage.local.set({ cc_token: _ccWsToken }); } catch (eS2) {}
@@ -2279,7 +2279,7 @@ function openMybPanel(view) {
 }
 
 function notifyContent(msg) {
-    // ★ 2026-09-12：原来只发给 shequ，官网页（codechat.codemao.64mowan.top）也有 content.js，
+    // ★ 2026-09-12：原来只发给 shequ，官网页（codechat.com.cn）也有 content.js，
     //   漏发 → 官网侧面板永远收不到 WS 广播（状态/消息一直停在旧值）。
     // ★ 2026-11-01：加 pickcat.dao3.fun（cc 身份层）。
     // ★★★ 2026-12-12【用户实测：必须刷新页面才显示新消息】
@@ -2450,7 +2450,7 @@ function saveUserToStorage() {
     try { chrome.storage.session.set({ cm_current_user: currentUser }); } catch(e) {}
 }
 // 把登录态写到官网域（.64mowan.top）的子域可读 cookie，
-// 使 codechat.codemao.64mowan.top 官网能用 document.cookie 读到用户ID
+// 使 codechat.com.cn 官网能用 document.cookie 读到用户ID
 // ★ 2026-09-16 签名会话：拿「自己的编程猫 cookie」跟服务端换一张签名票据（HttpOnly）。
 //   票据只是本请求内存中转给服务端做身份确认，服务端不落盘；之后所有接口认票据，不再认可随手改的明文 uid。
 var _serverSessionAt = 0, _serverSessionBusy = false;
@@ -2748,9 +2748,9 @@ _ccWsToken = String(tok);
                 chrome.storage.local.get(['cc_token'], function (r) {
                     var t = r && r.cc_token ? String(r.cc_token) : '';
                     if (t) return _sendRenew(t);
-                    /* ★ 2026-12-19：旧扩展域 codechat.codemao.64mowan.top 的有效会话也要能迁移到新域（否则升级后 SW 拿不到 token）。 */
+                    /* ★ 2026-12-19：旧扩展域 codechat.com.cn 的有效会话也要能迁移到新域（否则升级后 SW 拿不到 token）。 */
                     try {
-                        chrome.cookies.get({ url: 'https://codechat.codemao.64mowan.top/', name: 'codechat_token' }, function (ckOld) {
+                        chrome.cookies.get({ url: 'https://64mowan.top/', name: 'codechat_token' }, function (ckOld) {
                             if (ckOld && ckOld.value) return _sendRenew(ckOld.value);
                             _renewFail('no_token', 'no local token');
                         });
@@ -5422,6 +5422,11 @@ function _handleVersionData(data, srcName) {
             return;
         }
         var forceNotify = data.forceNotify === true;
+        /* ★ 2026-12-20：forceNotify 只允许「服务器版本确实更高」时生效。
+           之前版本相同也强弹，用户已是 2.7.2.2 却被要求更新到 2.7.2.2。 */
+        if (!hasUpdate) {
+            forceNotify = false;
+        }
         if (!hasUpdate && !forceNotify) {
             // 版本已最新，清除残留的更新提示
             try { chrome.storage.local.remove('cm_important_update', function(){}); } catch(e){}
@@ -7204,7 +7209,7 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
         relayRecruitCreate(msg, sendResponse);
         return true; // 异步 sendResponse
     }
-    // ★ 2026-10-18：官网页（codechat.codemao.64mowan.top）跨站直连 socketcoll 不带 codemao cookie
+    // ★ 2026-10-18：官网页（codechat.com.cn）跨站直连 socketcoll 不带 codemao cookie
     //   → 422「用户登录态校验失败」（curl 无 cookie 实测复现；接口本身没变， kitten bundle 仍在用同一路径）。
     //   改由 SW 代查：host_permissions 内的 fetch + credentials:'include' 会带上 codemao 登录 cookie
     //   （与 _fetchCurrentUser 探测登录态同一机制，常驻在线已依赖它）。

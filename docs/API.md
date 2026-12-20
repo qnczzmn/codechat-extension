@@ -36,7 +36,7 @@
 |---|---|---|
 | 已有 | 登录与自动注册 | `POST /api/cc/assert/pickcat` |
 | 已有 | 身份与能力查询 | `GET /api/cc/me` |
-| 已有 | 公共频道 WebSocket | `wss://codechat.codemao.64mowan.top/codemao-ws` |
+| 已有 | 公共频道 WebSocket | `wss://codechat.com.cn/codemao-ws` |
 | 已有 | 私聊会话列表 | `GET /api/cc/dm-sessions` |
 | 已有 | 图片上传 | `POST /api/codemao/chat/upload` |
 | 已有 | 身份解析 | `GET /api/cc/resolve/{id}` |
@@ -51,7 +51,7 @@
 
 ## ✅ 已提供接口参考（PickCat 直接对接）
 
-> 以下接口已在线上实现并验证，合作方可直接对接。所有接口均支持 `Authorization: Bearer <token>` 认证（token 来自 `POST /api/cc/assert/pickcat`）。Base URL：`https://codechat.codemao.64mowan.top`
+> 以下接口已在线上实现并验证，合作方可直接对接。所有接口均支持 `Authorization: Bearer <token>` 认证（token 来自 `POST /api/cc/assert/pickcat`）。Base URL：`https://codechat.com.cn`
 
 ### 1. 历史消息（含 fromMe / seq / 分页 / 私聊过滤）
 
@@ -103,7 +103,7 @@ GET /api/codemao/messages?userId=<ccUid>&scope=<public|dm|all>&peerUid=<对方cc
 
 ### 2. 发送幂等 + 回执（WebSocket）
 
-连接：`wss://codechat.codemao.64mowan.top/codemao-ws`
+连接：`wss://codechat.com.cn/codemao-ws`
 
 发送时带 `clientMessageId`：
 ```json

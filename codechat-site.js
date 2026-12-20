@@ -1,8 +1,8 @@
 // CodeChat 官网登录态同步脚本
-// 注入: https://codechat.codemao.64mowan.top/*
+// 注入: https://codechat.com.cn/*
 //
 // 原理：background.js 在用户登录时把 codechat_uid 写入 .64mowan.top 域 cookie
-//       （codechat.codemao.64mowan.top 是其子域，能读该 cookie）
+//       （codechat.com.cn 是其子域，能读该 cookie）
 //       本脚本只负责从 document.cookie 读取 uid 并推给页面（不依赖任何 chrome.* API）
 (function () {
   function readUidFromCookie() {

@@ -539,7 +539,7 @@
         setResult('正在检查两边的登录状态', '');
 
         /* ★★ 2026-12-12：这里原来手写 postMessage 等回话，完全绕过了 ask()。
-           改造前引导页在云端（https://codechat.codemao.64mowan.top/welcome/），
+           改造前引导页在云端（https://codechat.com.cn/welcome/），
            页面上有 content script 注入的 codechat-site.js 桥负责中转；
            现在引导页搬到扩展包内（chrome-extension://…/welcome/index.html），
            桥根本不在页面上 —— postMessage 发出去没有任何人接，

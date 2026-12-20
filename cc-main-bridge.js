@@ -342,6 +342,20 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev299-csp
     //   mutation 块/骨架缺失/菜单生成器抛异常 → 回退官方单块路径（并顺带录下骨架）。
     var gStat = { fast: 0, fallback: 0 };
     var gSkeletons = {};
+    /* ★ 2026-12-20 搜索提速：块级填充结果缓存。
+       官方索引每次搜索都对全工作区逐块 assemble_text；骨架填充虽免实例化，
+       但每块仍要遍历字段 + 执行下拉 menu 生成器。同一块（fields 与连接签名
+       未变、15 秒内）直接复用上次结果，重复搜索近乎零成本。
+       TTL 15s 与官方 worker 数据 30s 缓存同量级，改名类动态词最多滞后一轮。 */
+    var _gFillMemo = new Map();
+    var G_MEMO_TTL = 15000;
+    function _gBlockSig(n, t) {
+      try {
+        var s = JSON.stringify(n.fields || {});
+        var c = (t && t.connections && t.connections[n.id]) ? JSON.stringify(t.connections[n.id]) : '';
+        return s + '|' + c;
+      } catch (e) { return null; }
+    }
     function recordSkeleton(blk, bData) {
       var type = (bData && bData.type) || blk.type;
       if (!type || gSkeletons[type]) return;
@@ -1801,7 +1815,33 @@ function maybeShrinkOfficial() {
                 if (n && !n.mutation) {
                   var sk = gSkeletons[n.type];
                   if (sk) {
-                    if (gFastFill.call(this, sk, n, t)) { gStat.fast++; return; }
+                    /* ★ 2026-12-20 块级结果缓存：签名没变且未过期 → 直接复用上次
+                       display/match，只写实例 cache 槽（微秒级），跳过字段遍历与
+                       下拉 menu 生成器执行。 */
+                    var _sig = _gBlockSig(n, t);
+                    if (_sig) {
+                      var _hit = _gFillMemo.get(blockId);
+                      if (_hit && _hit.sig === _sig && _hit.exp > Date.now()) {
+                        var _key = 'copy' + blockId;
+                        this.cache_key = _key;
+                        this.cache[_key] = { colour: _hit.colour, field_texts_to_be_displayed: _hit.display, field_texts_text_to_be_matched: _hit.match };
+                        this.text_to_be_displayed = _hit.display.join('');
+                        this.text_to_be_matched = _hit.match.join('').toLowerCase().replace(/\s*/g, '');
+                        gStat.fast++;
+                        if (_gFillMemo.size > 4000) { var _it0 = _gFillMemo.keys().next(); if (!_it0.done) _gFillMemo.delete(_it0.value); }
+                        return;
+                      }
+                      if (gFastFill.call(this, sk, n, t)) {
+                        gStat.fast++;
+                        try {
+                          var _ck = this.cache_key || ('copy' + blockId);
+                          var _cc0 = this.cache[_ck];
+                          if (_cc0) _gFillMemo.set(blockId, { sig: _sig, exp: Date.now() + G_MEMO_TTL, colour: _cc0.colour, display: _cc0.field_texts_to_be_displayed, match: _cc0.field_texts_text_to_be_matched });
+                          if (_gFillMemo.size > 4000) { var _it1 = _gFillMemo.keys().next(); if (!_it1.done) _gFillMemo.delete(_it1.value); }
+                        } catch (eM) {}
+                        return;
+                      }
+                    } else if (gFastFill.call(this, sk, n, t)) { gStat.fast++; return; }
                   }
                 } else {
                   return origAsm.apply(this, arguments);   // 无数据：官方语义原样
@@ -7641,7 +7681,7 @@ function maybeShrinkOfficial() {
           + 'width:5px;height:9px;margin-top:-6px;'
           + 'border:solid #f60;border-width:0 2px 2px 0;transform:rotate(42deg);}',
         /* dev168【左侧标记：codechat 官方图标 PNG（12×12）】
-         * 用户给的 https://codechat.codemao.64mowan.top/icon48.png
+         * 用户给的 https://codechat.com.cn/icon48.png
          * 实测 HTTP 200 / image/png / 2687B / Access-Control-Allow-Origin: *
          * ⇒ 48×48 缩到 12×12 使用即可。
          * 官方项**没有**这个图标，为对齐把它们的预览图也推到 left:26px。*/
@@ -21399,7 +21439,9 @@ function maybeShrinkOfficial() {
       } else {
         var old = JSON.parse(localStorage.getItem('ccgb_gradient_cfg_v2') || 'null');
         if (old && old.c1) {
-          if (old.mode) cfg.mode = old.mode;
+          /* ★ 2026-12-20 修「渐变莫名自己开启」：v2 迁移只带端点色，
+             绝不带 old.mode —— 旧配置里渐变是开的就照抄 ⇒ 新页面一开机满屏渐变。
+             dev263 的「绝不跨页自动生效」当时只堵了 v3 分支，这里漏了。 */
           [['c1', 'h1', 'n1'], ['c2', 'h2', 'n2']].forEach(function (p) {
             var hv = hexToHsv(old[p[0]]);
             if (hv) { cfg[p[1]] = Math.round(hv.h); cfg[p[2]] = Math.round(hsvToSnb(hv)); }
@@ -21407,6 +21449,9 @@ function maybeShrinkOfficial() {
         }
       }
     } catch (e0) {}
+    /* ★ 2026-12-20：无论走哪条分支（含 saved 缺失/JSON 解析失败 ⇒ cfg 保持默认 'h'），
+       启动一律强制纯色。渐变只允许用户亲手点开关才开。 */
+    cfg.mode = 'solid';
     /* ★★★★★ 2026-11-17 dev258「默认颜色变黑」止血：
        n=100 ⇒ v=0 ⇒ 纯黑；h/n 非数字/越界 ⇒ 造出非法色 ⇒ 官方画笔显示黑色。
        历史版本（dev253/254 往官方 palette 塞对象）回写时把脏值写进了 cfg。

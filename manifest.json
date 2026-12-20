@@ -67,13 +67,11 @@
     {
       "matches": [
         "https://shequ.codemao.cn/*",
-        "https://codechat.codemao.64mowan.top/*",
         "https://codechat.com.cn/*",
         "https://pickcat.dao3.fun/*",
         "https://shequ.pickcat.com/*"
       ],
       "exclude_matches": [
-        "https://codechat.codemao.64mowan.top/welcome/*",
         "https://codechat.com.cn/welcome/*"
       ],
       "js": [
@@ -119,7 +117,6 @@
     },
     {
       "matches": [
-        "https://codechat.codemao.64mowan.top/*",
         "https://codechat.com.cn/*"
       ],
       "js": [
@@ -130,7 +127,6 @@
     },
     {
       "matches": [
-        "https://codechat.codemao.64mowan.top/*",
         "https://codechat.com.cn/*"
       ],
       "js": [
@@ -199,7 +195,6 @@
         "https://pickcat.dao3.fun/*",
         "https://kitten4.codemao.cn/*",
         "https://kn.codemao.cn/*",
-        "https://codechat.codemao.64mowan.top/*",
         "https://pua.dao5.fun/*"
       ]
     }

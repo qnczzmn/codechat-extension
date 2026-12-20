@@ -238,7 +238,7 @@ try {
                         }
                     } catch (err) {}
                 }
-                if (!_dlUrl) _dlUrl = 'https://codechat.codemao.64mowan.top/';
+                if (!_dlUrl) _dlUrl = CC_SERVER + '/';
                 try { window.open(_dlUrl, '_blank'); } catch (err) {}
                 return;
             }
@@ -9205,7 +9205,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     // 返回 0 或无效：读缓存看是否有更好的历史值
                     _fallbackBadgeFromCache(userId);
                     /* ★★★★★ dev309【官网端拿不到编程猫 cookie ⇒ 徽章永远查不到】
-                       官网（codechat.codemao.64mowan.top）没有编程猫 cookie，
+                       官网（codechat.com.cn）没有编程猫 cookie，
                        background 的 get_user_badge 查官方 honor 接口必然失败。
                        但服务端 users.json 里【已经存了每个人的编程猫等级 level】！
                        （/api/codemao/users 返回 level 字段，实测有值）
@@ -9253,7 +9253,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     }
 
     /* ★★★★★ dev309【从已加载的用户列表里取编程猫等级】
-       官网端（codechat.codemao.64mowan.top）没有编程猫 cookie ⇒
+       官网端（codechat.com.cn）没有编程猫 cookie ⇒
        background 查官方 honor 接口必然失败 ⇒ 徽章永远查不到。
        但服务端 users.json 里已经存了每个人的编程猫等级（/api/codemao/users 的 level 字段）。
        这里从内存里的用户列表按【归一后的 id】查出来，作为兜底。 */

@@ -5898,7 +5898,7 @@ _k4CheckPunishment();
         };
 
         /* ★ 2026-10-17：接住 SW 转过来的「渲染这个 bcmp」请求。
-           官网详情页（codechat.codemao.64mowan.top）里没有 Blockly，画不出真积木，
+           官网详情页（codechat.com.cn）里没有 Blockly，画不出真积木，
            所以由 background.js 把请求转给**当前打开的编程猫编辑器页**（就是这个文件所在的地方），
            这里渲染完把 {html,vars,w,h} 原样回传，官网再用和「我的积木」相同的 pv 路径显示。
            —— 只有编辑器页才有 Blockly，所以这个 handler 必须在 kitten4-collab.js，

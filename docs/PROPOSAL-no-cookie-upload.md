@@ -156,7 +156,7 @@ README 和 SECURITY.md 里已经如实写明了这一点，并承诺「仅在本
 
 1. **CI 检查**：在仓库里加一个检查脚本，发现发往 `CC_SERVER` 的请求体里出现 `cookie` 字段、或调用 `getCodemaoCookieString` / `_obGetSqCookie` 时，CI 直接失败；
 2. **运行时拦截**：给扩展里发往 `CC_SERVER` 的 `fetch` 加一层包装，请求体或请求头里只要出现 `authorization=` 或编程猫会话 Cookie 名就拒绝发送，并在控制台报错；
-3. **自查说明**：README 增加一段「自行验证」，和现有的 PICKCAT 验证说明并列：打开开发者工具 → 网络 → 筛选 `codechat.codemao.64mowan.top` → 任何请求的载荷中都不会出现编程猫 Cookie；
+3. **自查说明**：README 增加一段「自行验证」，和现有的 PICKCAT 验证说明并列：打开开发者工具 → 网络 → 筛选 `codechat.com.cn` → 任何请求的载荷中都不会出现编程猫 Cookie；
 4. **商店版可核对**：每次发版公布 CRX/ZIP 的 sha256，说明如何解包后与 GitHub 源码 diff，证明商店版和开源版行为一致。
 
 ## 5. 改动清单

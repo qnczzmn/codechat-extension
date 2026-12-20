@@ -5863,13 +5863,14 @@ function maybeShrinkOfficial() {
     { title: '演示秋鸿行楷',   name: '851远星夜行手写体', file: 'shouxie-851.ttf',    kind: 'ttf' },
     { title: '墨悦动态体',     name: '典迹悦动',          file: 'monuyuedong.ttf',    kind: 'ttf' },
     { title: 'Minecraft',     name: 'Minecraft',         file: 'minecraft.ttf',      kind: 'ttf' },
-    /* ★ 2026-12-20 用户要求新增（服务器 /fonts/ 已就位，实测 200 font/woff）。
-       两款都是【子集字库】（fontTools 实测 cmap 仅 16 字），缺字由浏览器按
-       unicode-range 自动回退补字 —— 加「缺字」角标说明，不算渲染 bug。
-       真实 family 已核对 nameID1：汉仪尚巍手书=HYShangWeiShouShuW，
-       苹方=.PingFang SC（苹果私有域前导点是其内部真名，必须原样注册）。 */
-    { title: '汉仪尚巍手书',   name: 'HYShangWeiShouShuW', file: 'hy-shangweishoushu.woff', kind: 'woff', miss: '大量汉字' },
-    { title: '苹方',          name: '.PingFang SC',       file: 'pingfang-light.woff',      kind: 'woff', miss: '大量汉字' }
+    /* ★ 2026-12-20 用户要求新增【完整字库】（子集版已废弃删除）：
+       汉仪尚巍手书 = 16994592B ttf → woff2 9.0MB，cmap 10073 字，nameID1=HYShangWeiShouShuW；
+       苹方 = PingFangSC-Regular woff2 5.0MB，cmap 29924 字，nameID16=PingFang SC
+       （nameID1 是苹果内部中文名「苹方_中等」，CSS 注册名用 nameID16 的 "PingFang SC"，
+        fontTools 实测 + FontFace 真机加载验证）。
+       服务器 /fonts/ 实测均 200 font/woff2 + ACAO:*。 */
+    { title: '汉仪尚巍手书',   name: 'HYShangWeiShouShuW', file: 'hy-shangweishoushu.woff2', kind: 'woff2' },
+    { title: '苹方',          name: 'PingFang SC',        file: 'pingfang-sc.woff2',        kind: 'woff2' }
   ];
   /* dev171【缺字说明标签】
    * 字体文件本身缺某些字时，浏览器按 unicode-range 自动回退到别的字体补，
@@ -7696,13 +7697,10 @@ function maybeShrinkOfficial() {
           + 'content:"";position:absolute;left:8px;top:50%;width:14px;height:14px;'
           + 'margin-top:-7px;background:url(' + CC_SERVER + '/icon48.png)'
           + ' no-repeat center/14px 14px;}',
-         /* ★ 2026-12-20 用户要求：官方 11 项左侧空白处也加 CodeChat 图标（真实图片）。
-            旧写法把 CC_SERVER 写死在字符串里 ⇒ url 字面量 "CC_SERVER..." ⇒ 图标从不显示。 */
-         '.' + O_FONT_OPTION + '::before{'
-          + 'content:"";position:absolute;left:8px;top:50%;width:14px;height:14px;'
-          + 'margin-top:-7px;background:url(' + CC_SERVER + '/icon48.png)'
-          + ' no-repeat center/14px 14px;}',
-         '.' + O_FONT_OPTION + ' > img{left:26px !important;}',
+         /* ★ 2026-12-20 用户指正：CodeChat 图标只能标在【我们的】字体项上，
+            官方 11 项不许标（旧版误把 ::before 加到所有 fontOption）。
+            克隆体与官方项同 class，靠 [data-cc="1"] 属性区分；
+            官方项预览图保持官方原始 left 位置，不再右移。 */
         /* ══ dev168【字体名：用真字体渲染文字，不再生成 canvas 图】
          * 【为什么放弃 canvas 图】官方 .fontOption img 是
          *   position:absolute; height:14px; width:auto

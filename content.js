@@ -689,6 +689,68 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         } catch (e) { return ''; }
     };
 
+    /* ★ 2.7.2.3 文件附件卡片：渲染 msg.file，QQ 风格，点击下载。
+       接口约定（与后端勾勾对齐）：file = { id, name, size, mime, ext, url, expireAt }
+       下载走 GET <url>（带登录 cookie），用 a[href] 触发，不 fetch 拿内容。 */
+    window._cmFilesHtml = function (msg) {
+        try {
+            function _e(v) {
+                return String(v == null ? '' : v)
+                    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            }
+            var f = msg.file || null;
+            if (!f || !f.id) return '';
+            var ext = String(f.ext || '').toLowerCase().replace(/^\./, '');
+            var name = String(f.name || '文件');
+            var size = Number(f.size) || 0;
+            var url = String(f.url || '');
+            var expireAt = Number(f.expireAt) || 0;
+
+            /* 文件类型图标：按扩展名区分，全部 SVG，无 emoji */
+            var ICONS = {
+                doc: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
+                docx: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
+                mp4: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><polygon points="10 9 16 12 10 15" fill="currentColor" stroke="none"/></svg>',
+                mp3: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg>',
+                md: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
+                markdown: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
+                txt: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
+                bcm: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.6"/><circle cx="16" cy="8" r="1.6"/><circle cx="8" cy="16" r="1.6"/><circle cx="16" cy="16" r="1.6"/></svg>',
+                bcm4: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.6"/><circle cx="16" cy="8" r="1.6"/><circle cx="8" cy="16" r="1.6"/><circle cx="16" cy="16" r="1.6"/></svg>'
+            };
+            var ic = ICONS[ext] || ICONS.txt;
+
+            /* 大小格式化 */
+            function _fmtSize(n) {
+                if (!n) return '';
+                if (n < 1024) return n + ' B';
+                if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+                return (n / 1024 / 1024).toFixed(2) + ' MB';
+            }
+
+            /* 即将过期提示：距过期不足 1 小时 */
+            var expireNote = '';
+            if (expireAt && expireAt > 0) {
+                var left = expireAt - Date.now();
+                if (left > 0 && left < 3600 * 1000) expireNote = '<span class="cm-file-expire">即将过期</span>';
+                else if (left <= 0) expireNote = '<span class="cm-file-expire cm-file-expired">已过期</span>';
+            }
+
+            var safeUrl = /^https?:\/\//i.test(url) ? _e(url) : '';
+            return '<div class="cm-msg-file" data-file-id="' + _e(f.id) + '">' +
+                '<span class="cm-file-ic" aria-hidden="true">' + ic + '</span>' +
+                '<span class="cm-file-meta">' +
+                '<span class="cm-file-name" title="' + _e(name) + '">' + _e(name) + '</span>' +
+                '<span class="cm-file-size">' + _fmtSize(size) + expireNote + '</span>' +
+                '</span>' +
+                (safeUrl ? '<a class="cm-file-dl" href="' + safeUrl + '" download="' + _e(name) + '" target="_blank" rel="noopener noreferrer" title="下载">' +
+                    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' +
+                    '<span class="cm-file-dl-txt">下载</span></a>' : '') +
+            '</div>';
+        } catch (e) { return ''; }
+    };
+
     function _ccCanSend() {
         /* ★★★ 2026-11-08：fail-closed。
            旧逻辑拿不到权威状态时回退到 currentUser?shequ:none → 本地有缓存就判「能发」
@@ -3113,7 +3175,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     input.value = text;
                     showToast('消息最长 2000 字，已自动截断');
                 }
-                if (!text && !_cmPendingImages.length) return;
+                if (!text && !_cmPendingImages.length && !_cmPendingFile) return;
                 /* ★ 限流（客户端体验层）：冷却中不发送，显示跑马灯倒计时。
                    服务端同样有 2 秒权威限流，绕过前端也会被拒。 */
                 if (_cmInCooldown()) { _cmShowCooldown(); return; }
@@ -3133,10 +3195,16 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 /* ★ 本地先脱敏：与服务端显示一致，避免「原文 + ***」两条并存 */
                 var _maskedText = _ccLocalMask(text);
                 var _local = { id: 'local_' + Date.now() + '_' + Math.random().toString(36).substr(2,5), clientMessageId: _cmCmid, senderId: _selfM.id, senderName: _selfM.nickname || '我', senderAvatar: _myAv || _selfM.avatar || '', text: _maskedText, origText: text, time: Date.now(), isMine: true, _localTs: Date.now(), quote: _cmQuote || null };
+                /* ★ 纯文件消息允许无文字：把待发送文件挂到乐观气泡上，
+                   这样发出去立刻能看到卡片（服务端回传后按 clientMessageId 覆盖）。
+                   打 data-pending-file，被 send_rejected(file_*) 时由 handleWSMessage 清掉。 */
+                if (_cmPendingFile) _local.file = _cmPendingFile;
                 if (_activeDMUserId) {
                     _local.to = _activeDMUserId;
                     _addDMMessage(_local);
-                    sendDMMessage(_activeDMUserId, text, '', _cmQuote);
+                    sendDMMessage(_activeDMUserId, text, '', _cmQuote, _cmPendingFile);
+                    _cmPendingFile = null;
+                    _cmRenderPending();
                     input.value = '';
                     _cmGrowInput();
                     _cmSaveDraft(_cmDraftKey(), '');   // ★ 已发送，清掉草稿
@@ -3146,11 +3214,12 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     try { addMessage(_local); } catch(e) {}
                     try {
                         if (!_ccCanSend()) return;
-                        chrome.runtime.sendMessage({ type: 'send_chat', text: text, images: _cmPendingImages.slice(), quote: _cmQuote, fromPickcat: IS_PICKCAT, clientMessageId: _cmCmid, senderAvatar: _myAv || (currentUser && currentUser.avatar) || '' }, function(resp) {
+                        chrome.runtime.sendMessage({ type: 'send_chat', text: text, images: _cmPendingImages.slice(), file: _cmPendingFile ? { id: _cmPendingFile.id } : null, quote: _cmQuote, fromPickcat: IS_PICKCAT, clientMessageId: _cmCmid, senderAvatar: _myAv || (currentUser && currentUser.avatar) || '' }, function(resp) {
                             _cmClearQuote();
                             if (resp && resp.success) {
                                 input.value = '';
                                 _cmPendingImages = [];
+                                _cmPendingFile = null;
                                 _cmRenderPending();
                                 _cmStartCooldown();
                                 _cmGrowInput();
@@ -3186,6 +3255,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             if (imgItem) imgItem.onclick = function () { _cmClosePlus(); if (imageInput) imageInput.click(); };
         })();
         var _cmPendingImages = [];     /* 已上传待发送的 url */
+        /* ★ 2026-12-26 待发送的单个文件附件（与图片分开：一次只能带一个文件，
+           因为服务端一条消息只认一个 file 字段）。结构：
+           { id, name, size, mime, ext, url, expireAt } —— 全部来自服务端权威返回。 */
+        var _cmPendingFile = null;
 
         /* 待发送预览条 */
         function _cmRenderPending() {
@@ -3199,7 +3272,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     strip.style.cssText = 'display:none;flex-wrap:wrap;gap:6px;padding:6px 10px 0;';
                     area.parentNode.insertBefore(strip, area);
                 }
-                if (!_cmPendingImages.length) { strip.style.display = 'none'; strip.innerHTML = ''; return; }
+                if (!_cmPendingImages.length && !_cmPendingFile) { strip.style.display = 'none'; strip.innerHTML = ''; return; }
                 strip.style.display = 'flex';
                 var h = '';
                 for (var i = 0; i < _cmPendingImages.length; i++) {
@@ -3210,7 +3283,30 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         'border-radius:50%;border:0;background:rgba(0,0,0,.62);color:#fff;font-size:11px;line-height:18px;cursor:pointer;padding:0;">✕</button>' +
                         '</span>';
                 }
+                /* 待发送文件条：名字 + 大小 + 可移除。不用 emoji，图标沿用卡片里的 SVG。 */
+                if (_cmPendingFile) {
+                    var _f = _cmPendingFile;
+                    var _fname = String(_f.name || '文件')
+                        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+                    var _fsize = Number(_f.size) || 0;
+                    var _fszTxt = !_fsize ? '' : (_fsize < 1024 ? _fsize + ' B'
+                        : _fsize < 1048576 ? (_fsize / 1024).toFixed(1) + ' KB'
+                        : (_fsize / 1048576).toFixed(2) + ' MB');
+                    h += '<span class="cm-pending-file" style="position:relative;display:inline-flex;align-items:center;gap:7px;' +
+                        'max-width:260px;padding:6px 9px;border-radius:9px;border:1px solid #8e8e93;background:rgba(142,142,147,.10);">' +
+                        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+                        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:0 0 auto;">' +
+                        '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>' +
+                        '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;">' + _fname + '</span>' +
+                        (_fszTxt ? '<span style="flex:0 0 auto;font-size:11px;opacity:.62;">' + _fszTxt + '</span>' : '') +
+                        '<button type="button" data-rm-file="1" title="移除" style="flex:0 0 auto;width:18px;height:18px;' +
+                        'border-radius:50%;border:0;background:rgba(0,0,0,.62);color:#fff;font-size:11px;line-height:18px;cursor:pointer;padding:0;">✕</button>' +
+                        '</span>';
+                }
                 strip.innerHTML = h;
+                var _rmf = strip.querySelector('[data-rm-file]');
+                if (_rmf) _rmf.onclick = function () { _cmPendingFile = null; _cmRenderPending(); };
                 var btns = strip.querySelectorAll('[data-rm]');
                 for (var j = 0; j < btns.length; j++) {
                     (function (b) {
@@ -3234,6 +3330,53 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         return data.url || data.file.url;
                     }
                     throw new Error((data && data.msg) || '上传失败');
+                });
+        }
+
+        /* ══ 文件附件（与图片不同：独立接口、单文件、8MB、白名单）══
+           ★ 2026-12-26：接口与图片不一样，别混用：
+             · 路径是 CC_API + '/chat/upload'（图片是 /codemao/chat/upload）
+             · 返回字段在顶层：{ success, id, name, size, mime, ext, url, expireAt }
+               （图片才是 data.file.url）
+             · 下载域名是 codechat.com.cn，不是 api 子域 */
+        var _CM_FILE_EXTS = ['doc', 'docx', 'mp4', 'mp3', 'md', 'markdown', 'bcm4', 'bcm', 'txt'];
+        var _CM_FILE_MAX = 8 * 1024 * 1024;
+        function _cmFileExtOf(name) {
+            var n = String(name || '');
+            var i = n.lastIndexOf('.');
+            return i >= 0 ? n.slice(i + 1).toLowerCase() : '';
+        }
+        /* 后端错误码 → 人话。未知码回落服务端 msg，再回落通用文案。 */
+        function _cmFileErrText(code, fallback) {
+            var M = {
+                file_too_large: '文件超过 8MB 上限',
+                file_type_rejected: '不支持这种文件类型',
+                file_mime_rejected: '文件类型与内容不符',
+                file_content_rejected: '文件内容校验未通过（疑似可执行文件改名）',
+                file_invalid: '文件无效',
+                rate_limited: '上传太频繁，请稍候再试',
+                storage_quota_exceeded: '存储空间不足，请先清理',
+                unauthorized: '登录已失效，请重新登录',
+                file_already_used: '该文件已被发送过'
+            };
+            return M[String(code || '')] || fallback || '文件上传失败';
+        }
+        function _cmUploadFile(file) {
+            var fd = new FormData();
+            fd.append('file', file, file.name || ('file_' + Date.now()));
+            return fetch(CC_API + '/chat/upload', { method: 'POST', credentials: 'include', body: fd })
+                .then(function (r) {
+                    return r.json().then(
+                        function (d) { return { ok: r.ok, status: r.status, d: d || {} }; },
+                        function () { return { ok: r.ok, status: r.status, d: {} }; }
+                    );
+                })
+                .then(function (res) {
+                    var d = res.d || {};
+                    if (res.ok && d && d.success !== false && d.id) return d;
+                    var err = new Error(_cmFileErrText(d.code, d.msg || d.error));
+                    err.code = d.code || '';
+                    throw err;
                 });
         }
         // 统一的图片发送入口（选文件与粘贴图片共用）
@@ -3397,6 +3540,51 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 fileItem.onclick = function () {
                     _cmClosePlus();
                     fileInput.click();
+                };
+                /* ★ 2026-12-26 上传链路（此前只有 click()，选了文件什么都不发生）。
+                   前端先做白名单 + 8MB 预检，避免白传一趟；真正的拦截仍在服务端。 */
+                fileInput.onchange = function (e) {
+                    var f = (e.target.files && e.target.files[0]) || null;
+                    /* 立刻把 input 值留着直到处理完，但无论走哪条分支最终都要清空，
+                       否则同一个文件第二次选不会触发 change。 */
+                    if (!f) { fileInput.value = ''; return; }
+                    var _ext = _cmFileExtOf(f.name);
+                    if (_CM_FILE_EXTS.indexOf(_ext) < 0) {
+                        showToast('不支持这种文件类型，仅支持 doc/docx/mp4/mp3/md/markdown/bcm/bcm4/txt');
+                        fileInput.value = '';
+                        return;
+                    }
+                    if (f.size > _CM_FILE_MAX) {
+                        showToast('文件超过 8MB 上限');
+                        fileInput.value = '';
+                        return;
+                    }
+                    if (_cmMutedUntil && (_cmMutedUntil === 0 || _cmMutedUntil > Date.now())) {
+                        _cmSetMuted(_cmMutedUntil, _cmMuteReason, _cmMuteType);
+                        fileInput.value = '';
+                        return;
+                    }
+                    /* 上传中：只改 disabled + 透明度，绝不动 innerHTML（会清掉 SVG） */
+                    var _fi = document.querySelector('.cm-plus-item[data-plus="file"]');
+                    if (_fi) { _fi.style.opacity = '0.5'; _fi.style.pointerEvents = 'none'; }
+                    _cmUploadFile(f).then(function (d) {
+                        _cmPendingFile = {
+                            id: String(d.id),
+                            name: String(d.name || f.name || '文件'),
+                            size: Number(d.size) || f.size || 0,
+                            mime: String(d.mime || f.type || ''),
+                            ext: String(d.ext || _ext),
+                            url: String(d.url || ''),
+                            expireAt: Number(d.expireAt) || 0
+                        };
+                        _cmRenderPending();
+                        showToast('已添加文件，输入文字或直接发送');
+                    })['catch'](function (err) {
+                        showToast(err && err.message ? err.message : '文件上传失败');
+                    }).then(function () {
+                        if (_fi) { _fi.style.opacity = ''; _fi.style.pointerEvents = ''; }
+                        fileInput.value = '';
+                    });
                 };
             }
         })();
@@ -6565,12 +6753,12 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         return true;
     };
 
-    function sendDMMessage(toUserId, text, image, quote) {
+    function sendDMMessage(toUserId, text, image, quote, file) {
         if (!currentUser) return;
-        if (!text && !image) return;
+        if (!text && !image && !(file && file.id)) return;
         try {
             if (!_ccCanSend()) return;
-            chrome.runtime.sendMessage({ type: 'send_dm', text: text || '', image: image || '', to: toUserId, quote: quote || null, fromPickcat: IS_PICKCAT, senderAvatar: _ccMyAvatarNow() || (currentUser && currentUser.avatar) || '' }, function(resp) {
+            chrome.runtime.sendMessage({ type: 'send_dm', text: text || '', image: image || '', file: (file && file.id) ? { id: String(file.id) } : null, to: toUserId, quote: quote || null, fromPickcat: IS_PICKCAT, senderAvatar: _ccMyAvatarNow() || (currentUser && currentUser.avatar) || '' }, function(resp) {
                 if (resp && resp.success) {
                     if (resp.queued) showToast('网络断开，消息已加入队列');
                 } else {
@@ -6719,6 +6907,8 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         }
         // 图片（含多图网格）
         html += (window._cmImagesHtml || function () { return ''; })(msg);
+        // 文件附件卡片
+        html += (window._cmFilesHtml || function () { return ''; })(msg);
         // 作品卡片
         /* ★ 2026-11-08 一体化：卡片不再拼在气泡外，而是随文字一起在气泡内部。 */
         if (msg.workCard) {
@@ -6768,6 +6958,13 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         var d = document.createElement('div');
         d.className = 'cm-msg' + (isMine ? ' cm-msg-mine' : '');
         if (msg.id) d.setAttribute('data-mid', msg.id);
+        /* ★ 2026-12-26：本地乐观的纯文件消息，打标记供 send_rejected(file_*) 清理。
+           已由服务端确认的消息不带这个标记，所以不会被误删。 */
+        try {
+            if (msg.file && (String(msg.id || '').indexOf('local_') === 0)) {
+                d.setAttribute('data-pending-file', '1');
+            }
+        } catch (ePF) {}
 
         var av = msg.senderAvatar
             ? '<img src="'+_cmSafeImg(_ccAvatarUrl(msg.senderAvatar))+'" class="cm-msg-avatar">'
@@ -6881,6 +7078,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         tx = tx.replace(/@(\S+)/g, '<span class="cm-mention-highlight">@$1</span>');
         var textHtml = (msg.quote ? _cmQuoteHtml(msg.quote) : '') + (msg.block ? _cmBlockHtml(msg.block) : '') + '<div class="cm-msg-text">'+tx+'</div>';
         textHtml += (window._cmImagesHtml || function () { return ''; })(msg);
+        textHtml += (window._cmFilesHtml || function () { return ''; })(msg);
         if (msg.workCard) textHtml += '<div class="cm-card-slot">' + _cmWorkCardHtml(msg.workCard) + '</div>';
 
         // 组装：头像 + 气泡（含昵称+文本）
@@ -7226,7 +7424,29 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
            这是权威来源：绕过前端限流的请求也会被服务端拦，这里收到即反馈。 */
         try {
             if (msg && msg.type === 'send_rejected') {
-                _cmStartCooldown(Number(msg.retryAfter) > 0 ? msg.retryAfter * 1000 : 2000);
+                /* ★ 2026-12-26 文件附件被拒：与限流分开处理。
+                   code 以 file_ 开头时不是「发太快」，而是附件本身不可用
+                   （文件不存在/已过期/无权/已用过/字段不完整）。
+                   这时不该走冷却倒计时，而要明确告知原因 ——
+                   否则用户看到的是「发送太频繁」，完全误导。
+                   乐观气泡里若有该文件卡片，一并移除，别让人以为发出去了。 */
+                var _fcode = String((msg && msg.code) || '');
+                if (_fcode.indexOf('file_') === 0) {
+                    try { showToast(String(msg.msg || '文件发送失败')); } catch (eT) {}
+                    try {
+                        /* 移除尚未确认的附件气泡（按 data-file-id / data-pending 标记查找）。
+                           乐观气泡由 sendMessage 侧创建，这里只做清理，不新建 DOM。 */
+                        var _pend = document.querySelectorAll('#cm-chat-messages [data-pending-file="1"]');
+                        for (var _pi = 0; _pi < _pend.length; _pi++) {
+                            var _pe = _pend[_pi];
+                            var _row = _pe.closest ? _pe.closest('.cm-msg') : null;
+                            if (_row && _row.parentNode) _row.parentNode.removeChild(_row);
+                            else if (_pe.parentNode) _pe.parentNode.removeChild(_pe);
+                        }
+                    } catch (eD) {}
+                } else {
+                    _cmStartCooldown(Number(msg.retryAfter) > 0 ? msg.retryAfter * 1000 : 2000);
+                }
             }
         } catch (eSR) {}
         /* ★★★ 2026-11-16 面板自己的 HTTP 兜底同步：不依赖 WS→面板这一跳。

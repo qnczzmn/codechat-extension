@@ -2776,6 +2776,83 @@
 /* 待发送预览条里的图片可点查看 */
 .cm-pending-cell img { cursor: pointer; }
 
+/* ★ 2.7.2.3 文件附件卡片（QQ 风格）：左图标 + 中文件名/大小 + 右下载 */
+.cm-msg-file {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 260px;
+    margin-top: 6px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(127, 127, 127, .10);
+    border: 1px solid rgba(127, 127, 127, .16);
+    box-sizing: border-box;
+}
+.cm-msg-mine .cm-msg-file {
+    background: rgba(255, 255, 255, .18);
+    border-color: rgba(255, 255, 255, .28);
+}
+.cm-file-ic {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--theme-accent, #0d9b52);
+}
+.cm-file-meta {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.cm-file-name {
+    font-size: 13px;
+    font-weight: 500;
+    color: #1f2933;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.cm-msg-mine .cm-file-name { color: #fff; }
+.cm-file-size {
+    font-size: 11px;
+    color: #8a94a0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.cm-msg-mine .cm-file-size { color: rgba(255, 255, 255, .78); }
+.cm-file-expire {
+    margin-left: 6px;
+    color: #d97706;
+    font-weight: 600;
+}
+.cm-file-expired { color: #d64550; }
+.cm-file-dl {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    background: rgba(var(--theme-accent-rgb), 0.14);
+    color: var(--theme-accent, #0d9b52);
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 600;
+    transition: background .15s;
+}
+.cm-file-dl:hover { background: rgba(var(--theme-accent-rgb), 0.26); }
+.cm-file-dl:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 1px; }
+.cm-file-dl svg { flex-shrink: 0; }
+/* 窄屏隐藏文字，只留图标，避免撑破气泡 */
+@media (max-width: 360px) {
+    .cm-file-dl-txt { display: none; }
+    .cm-msg-file { max-width: 200px; gap: 8px; }
+}
+
 /* 减少动态：跑马灯退化为静态 */
 @media (prefers-reduced-motion: reduce) {
     #cm-cooldown-bar span { animation: none !important; }

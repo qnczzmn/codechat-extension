@@ -702,7 +702,8 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             var f = msg.file || null;
             if (!f || !f.id) return '';
             var ext = String(f.ext || '').toLowerCase().replace(/^\./, '');
-            var name = String(f.name || '文件');
+            /* ★ 后端读 multipart 中文名会 latin1 解码成乱码，这里统一兜底还原 */
+            var name = String((window._cmFixMojibake ? window._cmFixMojibake(f.name) : f.name) || '文件');
             var size = Number(f.size) || 0;
             var url = String(f.url || '');
             var expireAt = Number(f.expireAt) || 0;
@@ -739,7 +740,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
 
             var safeUrl = /^https?:\/\//i.test(url) ? _e(url) : '';
             return '<div class="cm-msg-file" data-file-id="' + _e(f.id) + '">' +
-                '<span class="cm-file-ic" aria-hidden="true">' + ic + '</span>' +
+                '<span class="cm-file-ic" data-ext="' + _e(ext) + '" aria-hidden="true">' + ic + '</span>' +
                 '<span class="cm-file-meta">' +
                 '<span class="cm-file-name" title="' + _e(name) + '">' + _e(name) + '</span>' +
                 '<span class="cm-file-size">' + _fmtSize(size) + expireNote + '</span>' +
@@ -2611,13 +2612,16 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             ' <input type="file" id="cm-image-input" accept="image/*" multiple style="display:none;">' +
             ' <input type="file" id="cm-file-input" style="display:none;">' +
             ' </div>' +
-            ' <div id="cm-plus-mask" class="cm-plus-mask" style="display:none;"></div>' +
-            ' <div id="cm-plus-drawer" class="cm-plus-drawer" style="display:none;">' +
-            ' <button type="button" class="cm-plus-item" data-plus="mention"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H7l-3 3V4z"></path><circle cx="9" cy="10" r="1.4"></circle><circle cx="15" cy="10" r="1.4"></circle></svg></span><span class="cm-plus-label">提某人</span></button>' +
-            ' <button type="button" class="cm-plus-item" data-plus="image"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg></span><span class="cm-plus-label">图片</span></button>' +
-            ' <button type="button" class="cm-plus-item" data-plus="file"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg></span><span class="cm-plus-label">文件</span></button>' +
-            ' <button type="button" class="cm-plus-item" data-plus="myblocks"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg></span><span class="cm-plus-label">积木</span></button>' +
-            ' <button type="button" class="cm-plus-item" data-plus="search"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line></svg></span><span class="cm-plus-label">全站搜索</span></button>' +
+            /* ★ 2026-12-26 用户要求：抽屉必须在输入框下方「上拉」把输入框顶起来，
+               不是浮在输入框上方盖住消息区。所以这里去掉遮罩，drawer 改为正常流内元素，
+               展开时 #cm-chat-input-area 自然变高，消息区被顶上去。 */
+            ' <div id="cm-plus-drawer" class="cm-plus-drawer">' +
+            ' <div class="cm-plus-grid">' +
+            ' <button type="button" class="cm-plus-item" data-plus="image"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg></span><span class="cm-plus-label">图片</span></button>' +
+            ' <button type="button" class="cm-plus-item" data-plus="file"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg></span><span class="cm-plus-label">文件</span></button>' +
+            ' <button type="button" class="cm-plus-item" data-plus="myblocks"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"></rect><rect x="13" y="3" width="8" height="8" rx="1.5"></rect><rect x="3" y="13" width="8" height="8" rx="1.5"></rect><rect x="13" y="13" width="8" height="8" rx="1.5"></rect></svg></span><span class="cm-plus-label">积木</span></button>' +
+            ' <button type="button" class="cm-plus-item" data-plus="search"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line></svg></span><span class="cm-plus-label">全站搜索</span></button>' +
+            ' </div>' +
             ' </div>' +
             ' <div id="cm-mention-panel">' +
             ' <div id="cm-mention-search-wrap"><input id="cm-mention-search" placeholder="搜索用户..."></div>' +
@@ -3237,14 +3241,15 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         };
         input.oninput = function() { _checkMention(); };
 
-        // @ 入口收进抽屉：点抽屉里的「提某人」等同原 @ 按钮
-        var mentionBtn = document.getElementById('cm-plus-btn');
-        if (mentionBtn) mentionBtn.onclick = function() { _cmTogglePlus(); };
-        // 抽屉里「提某人」选项 → 打开 @ 面板
-        (function () {
-            var mItem = document.querySelector('.cm-plus-item[data-plus="mention"]');
-            if (mItem) mItem.onclick = function () { _cmClosePlus(); _openMentionPanel('community', '', -1); };
-        })();
+        /* "+" 按钮 = 展开/收起下方抽屉。
+           ★ 2026-12-26 用户要求去掉「提某人」那一项：
+           在输入框里打 @ 本来就会自动弹出提及面板（见 _checkMention），
+           抽屉里再放一个入口纯属重复且让人困惑。 */
+        var plusBtn = document.getElementById('cm-plus-btn');
+        if (plusBtn) plusBtn.onclick = function (e) {
+            if (e) { try { e.preventDefault(); } catch (eX) {} }
+            _cmTogglePlus();
+        };
 
         // === 图片：多选 → 上传 → 待发送预览条 → 随文字一起发出 ===
         var imageBtn = document.getElementById('cm-image-btn'); // 已并入抽屉，保留引用做上传态（可能为 null）
@@ -3259,6 +3264,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
            因为服务端一条消息只认一个 file 字段）。结构：
            { id, name, size, mime, ext, url, expireAt } —— 全部来自服务端权威返回。 */
         var _cmPendingFile = null;
+        /* ★ 2026-12-26 上传中的文件（null = 空闲）。抽屉选完文件会立刻关闭，
+           上传态只能靠输入框上方的状态条体现，否则用户以为没反应。 */
+        var _cmFileUploading = null;
 
         /* 待发送预览条 */
         function _cmRenderPending() {
@@ -3272,9 +3280,22 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     strip.style.cssText = 'display:none;flex-wrap:wrap;gap:6px;padding:6px 10px 0;';
                     area.parentNode.insertBefore(strip, area);
                 }
-                if (!_cmPendingImages.length && !_cmPendingFile) { strip.style.display = 'none'; strip.innerHTML = ''; return; }
+                if (!_cmPendingImages.length && !_cmPendingFile && !_cmFileUploading) { strip.style.display = 'none'; strip.innerHTML = ''; return; }
                 strip.style.display = 'flex';
                 var h = '';
+                /* 上传中占位条：抽屉选完会立刻收起，这里必须给出可见进度，
+                   否则「选了文件什么都没发生」的观感跟没实现一样。 */
+                if (_cmFileUploading) {
+                    var _uname = String(_cmFileUploading.name || '文件')
+                        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+                    h += '<span class="cm-pending-file cm-pending-uploading" role="status" aria-live="polite">' +
+                        '<svg class="cm-spin" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">' +
+                        '<path d="M12 3a9 9 0 1 0 9 9"/></svg>' +
+                        '<span class="cm-pending-file-name">' + _uname + '</span>' +
+                        '<span class="cm-pending-file-size">正在上传</span>' +
+                        '</span>';
+                }
                 for (var i = 0; i < _cmPendingImages.length; i++) {
                     var u = _cmPendingImages[i];
                     h += '<span class="cm-pending-cell" style="position:relative;display:inline-block;">' +
@@ -3286,22 +3307,23 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 /* 待发送文件条：名字 + 大小 + 可移除。不用 emoji，图标沿用卡片里的 SVG。 */
                 if (_cmPendingFile) {
                     var _f = _cmPendingFile;
-                    var _fname = String(_f.name || '文件')
+                    var _fname = String((window._cmFixMojibake ? window._cmFixMojibake(_f.name) : _f.name) || '文件')
                         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
                         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
                     var _fsize = Number(_f.size) || 0;
                     var _fszTxt = !_fsize ? '' : (_fsize < 1024 ? _fsize + ' B'
                         : _fsize < 1048576 ? (_fsize / 1024).toFixed(1) + ' KB'
                         : (_fsize / 1048576).toFixed(2) + ' MB');
-                    h += '<span class="cm-pending-file" style="position:relative;display:inline-flex;align-items:center;gap:7px;' +
-                        'max-width:260px;padding:6px 9px;border-radius:9px;border:1px solid #8e8e93;background:rgba(142,142,147,.10);">' +
-                        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" ' +
-                        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:0 0 auto;">' +
+                    h += '<span class="cm-pending-file">' +
+                        '<svg class="cm-pending-file-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+                        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
                         '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>' +
-                        '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;">' + _fname + '</span>' +
-                        (_fszTxt ? '<span style="flex:0 0 auto;font-size:11px;opacity:.62;">' + _fszTxt + '</span>' : '') +
-                        '<button type="button" data-rm-file="1" title="移除" style="flex:0 0 auto;width:18px;height:18px;' +
-                        'border-radius:50%;border:0;background:rgba(0,0,0,.62);color:#fff;font-size:11px;line-height:18px;cursor:pointer;padding:0;">✕</button>' +
+                        '<span class="cm-pending-file-name">' + _fname + '</span>' +
+                        (_fszTxt ? '<span class="cm-pending-file-size">' + _fszTxt + '</span>' : '') +
+                        '<button type="button" class="cm-pending-file-rm" data-rm-file="1" title="移除文件" aria-label="移除文件">' +
+                        '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">' +
+                        '<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>' +
+                        '</button>' +
                         '</span>';
                 }
                 strip.innerHTML = h;
@@ -3341,6 +3363,30 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
              · 下载域名是 codechat.com.cn，不是 api 子域 */
         var _CM_FILE_EXTS = ['doc', 'docx', 'mp4', 'mp3', 'md', 'markdown', 'bcm4', 'bcm', 'txt'];
         var _CM_FILE_MAX = 8 * 1024 * 1024;
+        /* ★ 2026-12-26 用户实测「文件名直接乱码」：中文名显示成 ç□½é¹èµ…，
+           这是 UTF-8 字节被当成 latin1 解码的典型结果（后端读 multipart 文件名时
+           用 latin1 解了 Buffer）。前端兜底修复：把 Latin-1 码位序列按字节还原成
+           UTF-8 再解码一次；解不出来（非法序列）就原样返回，绝不弄坏本来就正常的名字。 */
+        function _cmFixMojibake(name) {
+            var s = String(name == null ? '' : name);
+            if (!s) return s;
+            /* 纯 ASCII 或本来就含中文/正常 Unicode 的直接放过 */
+            if (!/[^\x00-\x7F]/.test(s)) return s;
+            if (/[\u4e00-\u9fa5\u3040-\u30ff]/.test(s)) return s;
+            try {
+                /* 只在每个字符都落在 Latin-1 区间时才尝试还原 */
+                for (var i = 0; i < s.length; i++) {
+                    if (s.charCodeAt(i) > 0xFF) return s;
+                }
+                var bytes = new Uint8Array(s.length);
+                for (var j = 0; j < s.length; j++) bytes[j] = s.charCodeAt(j);
+                var fixed = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+                /* 还原后必须真的含非 Latin-1 字符，否则可能只是普通的西欧文件名 */
+                return /[^\x00-\xFF]/.test(fixed) ? fixed : s;
+            } catch (e) { return s; }
+        }
+        /* _cmRenderPending / _cmFilesHtml 在别的作用域，挂到 window 上共用 */
+        window._cmFixMojibake = _cmFixMojibake;
         function _cmFileExtOf(name) {
             var n = String(name || '');
             var i = n.lastIndexOf('.');
@@ -3374,8 +3420,19 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 .then(function (res) {
                     var d = res.d || {};
                     if (res.ok && d && d.success !== false && d.id) return d;
-                    var err = new Error(_cmFileErrText(d.code, d.msg || d.error));
+                    /* 413 有时被 nginx 直接拦（无 JSON 体），此时按状态码兜底 */
+                    var _code = d.code || (res.status === 413 ? 'file_too_large' : '');
+                    var err = new Error(_cmFileErrText(_code, d.msg || d.error));
                     err.code = d.code || '';
+                    throw err;
+                })
+                .catch(function (err) {
+                    /* 网络层失败（断网/CORS/超时）没有 code，给一句人话，别让用户看到 TypeError */
+                    if (err && err.code === undefined && !/[\u4e00-\u9fa5]/.test(String(err.message || ''))) {
+                        var e2 = new Error('网络异常，文件上传失败，请检查网络后重试');
+                        e2.code = '';
+                        throw e2;
+                    }
                     throw err;
                 });
         }
@@ -3500,36 +3557,47 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             }, true);
         }
 
-        // === "+" 抽屉：微信/QQ 风格，从输入栏上方升起，带遮罩，点遮罩或 Esc 关闭 ===
+        /* === "+" 抽屉：微信/QQ 输入栏样式 —— 面板在输入框**下方**展开，
+               把输入区整体撑高、消息区被顶上去，而不是浮层盖住消息。
+               ★ 2026-12-26 用户明确要求「上拉，把输入框顶起来」，去掉遮罩浮层方案。 === */
+        var _CM_PLUS_MS = 220;   /* 与 CSS 抽屉展开时长一致，用于收起后归位 */
         function _cmClosePlus() {
             var drawer = document.getElementById('cm-plus-drawer');
-            var mask = document.getElementById('cm-plus-mask');
             var btn = document.getElementById('cm-plus-btn');
-            if (drawer) drawer.style.display = 'none';
-            if (mask) mask.style.display = 'none';
-            if (btn) { btn.setAttribute('aria-expanded', 'false'); }
+            if (!drawer) return;
+            if (drawer.style.display === 'none' || !drawer.style.display) {
+                if (btn) btn.setAttribute('aria-expanded', 'false');
+                return;
+            }
+            drawer.style.display = 'none';
+            drawer.removeAttribute('data-open');
+            if (btn) btn.setAttribute('aria-expanded', 'false');
+            /* 面板收起后消息区可用高度变大，把视图拉回底部，别留一段空白 */
+            try {
+                var c = document.getElementById('cm-chat-messages');
+                if (c) setTimeout(function () { c.scrollTop = c.scrollHeight; }, _CM_PLUS_MS);
+            } catch (eS) {}
         }
         function _cmTogglePlus() {
             var drawer = document.getElementById('cm-plus-drawer');
-            var mask = document.getElementById('cm-plus-mask');
             var btn = document.getElementById('cm-plus-btn');
             if (!drawer) return;
-            var open = drawer.style.display !== 'none';
+            var open = !!drawer.style.display && drawer.style.display !== 'none';
             if (open) { _cmClosePlus(); return; }
-            drawer.style.display = 'flex';
-            if (mask) mask.style.display = 'block';
-            if (btn) { btn.setAttribute('aria-expanded', 'true'); }
+            drawer.style.display = 'block';
+            drawer.setAttribute('data-open', '1');
+            if (btn) btn.setAttribute('aria-expanded', 'true');
+            /* 展开后消息区被压缩，同样拉到底，保证最后一条消息可见 */
+            try {
+                var c = document.getElementById('cm-chat-messages');
+                if (c) setTimeout(function () { c.scrollTop = c.scrollHeight; }, _CM_PLUS_MS);
+            } catch (eS2) {}
         }
-        // 抽屉遮罩点击关闭
-        (function () {
-            var mask = document.getElementById('cm-plus-mask');
-            if (mask) mask.onclick = _cmClosePlus;
-        })();
-        // Esc 关闭抽屉
+        // Esc 收起抽屉（不再有遮罩，点击外部不关闭，符合微信/QQ 习惯）
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape') {
                 var drawer = document.getElementById('cm-plus-drawer');
-                if (drawer && drawer.style.display !== 'none') _cmClosePlus();
+                if (drawer && drawer.style.display && drawer.style.display !== 'none') _cmClosePlus();
             }
         });
         // 抽屉里「文件」选项 → 触发文件选择（允许的文件类型与大小由后端校验，前端先提示）
@@ -3538,6 +3606,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             var fileInput = document.getElementById('cm-file-input');
             if (fileItem && fileInput) {
                 fileItem.onclick = function () {
+                    if (_cmFileUploading) { showToast('文件正在上传，请稍候'); return; }
                     _cmClosePlus();
                     fileInput.click();
                 };
@@ -3548,9 +3617,15 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     /* 立刻把 input 值留着直到处理完，但无论走哪条分支最终都要清空，
                        否则同一个文件第二次选不会触发 change。 */
                     if (!f) { fileInput.value = ''; return; }
+                    if (_cmFileUploading) { showToast('文件正在上传，请稍候'); fileInput.value = ''; return; }
                     var _ext = _cmFileExtOf(f.name);
                     if (_CM_FILE_EXTS.indexOf(_ext) < 0) {
                         showToast('不支持这种文件类型，仅支持 doc/docx/mp4/mp3/md/markdown/bcm/bcm4/txt');
+                        fileInput.value = '';
+                        return;
+                    }
+                    if (!f.size) {
+                        showToast('空文件不能发送');
                         fileInput.value = '';
                         return;
                     }
@@ -3567,6 +3642,8 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     /* 上传中：只改 disabled + 透明度，绝不动 innerHTML（会清掉 SVG） */
                     var _fi = document.querySelector('.cm-plus-item[data-plus="file"]');
                     if (_fi) { _fi.style.opacity = '0.5'; _fi.style.pointerEvents = 'none'; }
+                    _cmFileUploading = { name: f.name || '文件' };
+                    _cmRenderPending();
                     _cmUploadFile(f).then(function (d) {
                         _cmPendingFile = {
                             id: String(d.id),
@@ -3577,12 +3654,14 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                             url: String(d.url || ''),
                             expireAt: Number(d.expireAt) || 0
                         };
-                        _cmRenderPending();
                         showToast('已添加文件，输入文字或直接发送');
                     })['catch'](function (err) {
-                        showToast(err && err.message ? err.message : '文件上传失败');
+                        var _msg = (err && err.message) ? err.message : '文件上传失败，请重试';
+                        showToast(_msg);
                     }).then(function () {
                         if (_fi) { _fi.style.opacity = ''; _fi.style.pointerEvents = ''; }
+                        _cmFileUploading = null;
+                        _cmRenderPending();
                         fileInput.value = '';
                     });
                 };
@@ -3593,38 +3672,34 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             var sItem = document.querySelector('.cm-plus-item[data-plus="search"]');
             if (sItem) sItem.onclick = function () { _cmClosePlus(); _cmOpenSearch(); };
         })();
-        // 抽屉里「积木」选项 → 打开我的积木选择器（MYB 异步加载，未就绪时轮询重试）
+        /* ★★★ 2026-12-26 修「点积木没反应、发不了积木」：
+            根因 —— MYB / toast / sendBlock 都定义在文件末尾的 IIFE（约 12830 行）里，
+            而这段抽屉代码在面板 IIFE 内，作用域里没有这三个名字。
+            onclick 一执行就抛 ReferenceError，被浏览器吞掉，所以点击毫无反应。
+            修法：这里只调用末尾 IIFE 暴露的 window._cmPickMyblocks，
+            picker / sendBlock 的真实逻辑留在有 MYB 的那个作用域。 */
         (function () {
             var bItem = document.querySelector('.cm-plus-item[data-plus="myblocks"]');
             if (!bItem) return;
-            var _mybTimer = null;
-            bItem.onclick = function () {
+            bItem.onclick = function (e) {
+                if (e) { try { e.preventDefault(); e.stopPropagation(); } catch (eX) {} }
                 _cmClosePlus();
-                if (MYB) { _cmPickMyblocks(); return; }
-                if (_mybTimer) return;
-                toast('积木组件加载中…');
-                _mybTimer = setInterval(function () {
-                    if (MYB) {
-                        clearInterval(_mybTimer); _mybTimer = null;
-                        _cmPickMyblocks();
+                if (typeof window._cmPickMyblocks === 'function') {
+                    try { window._cmPickMyblocks(); } catch (eP) {
+                        try { showToast('积木面板打开失败'); } catch (eT2) {}
                     }
-                }, 800);
-                setTimeout(function () { if (_mybTimer) { clearInterval(_mybTimer); _mybTimer = null; toast('组件未加载', true); } }, 20000);
+                    return;
+                }
+                /* 末尾 IIFE 尚未执行完（插件首次注入的很短时间内）→ 稍后重试一次 */
+                setTimeout(function () {
+                    if (typeof window._cmPickMyblocks === 'function') {
+                        try { window._cmPickMyblocks(); } catch (eR) {}
+                    } else {
+                        try { showToast('积木组件还没加载好，请稍后再试'); } catch (eT) {}
+                    }
+                }, 300);
             };
         })();
-        function _cmPickMyblocks() {
-            if (!MYB) { toast('组件未加载', true); return; }
-            MYB.picker({
-                title: '发送「我的积木」里的积木段',
-                onChoose: function (item) {
-                    var label = '【积木段】' + item.name + (item.source && item.source.kind === 'other' && item.source.nickname ? ' · 来自 ' + item.source.nickname : '');
-                    if (item.shareCode) {
-                        if (!window.confirm('该积木已有分享码（' + item.shareCode + '），可能是不会公开的。' + (window._ccDMOpen && window._ccDMOpen() ? '确定要发送给当前私聊对象吗？' : '确定要发送到社区公共频道吗？'))) return;
-                    }
-                    sendBlock(label, item);
-                }
-            });
-        }
 
         // 面板内搜索框
         var panelSearch = document.getElementById('cm-mention-search');
@@ -6909,6 +6984,11 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         html += (window._cmImagesHtml || function () { return ''; })(msg);
         // 文件附件卡片
         html += (window._cmFilesHtml || function () { return ''; })(msg);
+        /* ★ 2026-12-26 纯文件消息（无文字/图/卡片）：内容和存在感全靠文件卡片，
+           给气泡一个标记类，方便内边距与宽度按「只有卡片」处理。 */
+        if (msg.file && msg.file.id && !msg.text && !msg.image && !msg.workCard && !msg.block) {
+            html = '<div class="cm-msg-file-only">' + html + '</div>';
+        }
         // 作品卡片
         /* ★ 2026-11-08 一体化：卡片不再拼在气泡外，而是随文字一起在气泡内部。 */
         if (msg.workCard) {
@@ -6993,6 +7073,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         try {
             var _hb = d.querySelector('.cm-msg-bubble');
             if (_hb && _hb.querySelector('.cm-card-slot')) _hb.classList.add('has-card');
+            /* ★ 2026-12-26 含文件卡片的气泡也要放宽：气泡默认钉死 220px，
+               文件卡片在里面会被挤断，下载按钮换行。加 class 而不是改公共宽度规则。 */
+            if (_hb && _hb.querySelector('.cm-msg-file')) _hb.classList.add('cm-bubble-has-file');
         } catch (e) {}
 
         container.appendChild(d);
@@ -7076,7 +7159,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         // 消息文本（支持@高亮）
         var tx = escHtml(msg.text || '');
         tx = tx.replace(/@(\S+)/g, '<span class="cm-mention-highlight">@$1</span>');
-        var textHtml = (msg.quote ? _cmQuoteHtml(msg.quote) : '') + (msg.block ? _cmBlockHtml(msg.block) : '') + '<div class="cm-msg-text">'+tx+'</div>';
+        /* ★ 2026-12-26 纯文件私聊：没有文字时不要再塞一个空的 .cm-msg-text，
+           否则文件卡片上方会多出一截空行。 */
+        var _showText = !!(msg.text || msg.quote || msg.block);
+        var textHtml = (_showText ? ((msg.quote ? _cmQuoteHtml(msg.quote) : '') + (msg.block ? _cmBlockHtml(msg.block) : '') + '<div class="cm-msg-text">'+tx+'</div>') : '');
         textHtml += (window._cmImagesHtml || function () { return ''; })(msg);
         textHtml += (window._cmFilesHtml || function () { return ''; })(msg);
         if (msg.workCard) textHtml += '<div class="cm-card-slot">' + _cmWorkCardHtml(msg.workCard) + '</div>';
@@ -7084,7 +7170,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         // 组装：头像 + 气泡（含昵称+文本）
         var row = document.createElement('div');
         row.className = 'cm-msg-row';
-        row.innerHTML = avHtml + '<div class="cm-msg-bubble">'+nameHtml+textHtml+'</div>';
+        /* ★ 2026-12-26 文件卡片需要更宽的气泡；按内容直接加 class（同上，不用 :has()）。 */
+        var _bcls = 'cm-msg-bubble' + (msg.file && msg.file.id ? ' cm-bubble-has-file' : '');
+        row.innerHTML = avHtml + '<div class="' + _bcls + '">'+nameHtml+textHtml+'</div>';
         wrap.appendChild(row);
 
         // 底部：时间 + 撤回 + 已读
@@ -7191,7 +7279,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 var _lm = session.messages[_mi];
                 if (!_lm || String(_lm.id || '').indexOf('local_') !== 0) continue;
                 if (!_ccSamePerson(_lm.senderId, msg.senderId)) continue;   // ★ 认双 ID（ccUid↔legacy）
-                var _sameBody = ((_lm.text || '') === (msg.text || '')) && ((_lm.image || '') === (msg.image || ''));
+                /* ★ 2026-12-26 文件也要纳入同一条判定：只比 text/image 时，
+                   私聊发文件会在会话里留下本地条 + 回显条两份。 */
+                var _sameBody = ((_lm.text || '') === (msg.text || '')) && ((_lm.image || '') === (msg.image || ''))
+                    && (String((_lm.file && _lm.file.id) || '') === String((msg.file && msg.file.id) || ''));
                 if (!_sameBody) continue;
                 session.messages[_mi] = Object.assign({}, _lm, msg, { id: msg.id, time: msg.time || _lm.time, _mergedLocal: true });
                 _saveDMSessions();
@@ -7274,7 +7365,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             // ★ 2026-09-21：这个联系人被设为「免打扰」→ 页面气泡和系统通知都不弹（小红点照旧记）
             var _dmMuted = _dmIsMuted(otherId);
             if (!_dmMuted) {
-                var preview = msg.image ? '[图片]' : truncateText(msg.text || '');
+                /* ★ 2026-12-26 私聊通知预览：带文件时也要说清楚，别只显示文字（纯文件时会是空串）。 */
+                var preview = msg.image ? '[图片]'
+                    : (msg.file ? ('[文件] ' + String(msg.file.name || '') + (msg.text ? ' ' + truncateText(msg.text || '') : ''))
+                    : truncateText(msg.text || ''));
                 notifyIOS({
                     title: senderName + ' · 私聊',
                     desc: preview,
@@ -8494,7 +8588,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         if (mid.indexOf('local_') === 0 || mid.indexOf('tmp_') === 0) return;
         var body = String(msg.text || '');
         var img = String(msg.image || '');
-        if (!body && !img) return;
+        /* ★ 2026-12-26 纯文件消息（无文字无图）以前在这里直接 return，
+           导致乐观节点永远留着 → 发一个文件出现两条气泡。放行 file.id。 */
+        var fid = (msg.file && msg.file.id) ? String(msg.file.id) : '';
+        if (!body && !img && !fid) return;
         var mtime = Number(msg.time || 0);
         var nodes = container.querySelectorAll('.cm-msg');
         for (var i = nodes.length - 1; i >= 0; i--) {
@@ -8510,7 +8607,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             var nimg = n.getAttribute('data-oiimg') || n.getAttribute('data-oimg') || '';
             var sameText = !!(body && ntext && ntext.slice(0, 80) === body.slice(0, 80));
             var sameImg = !!(img && nimg && nimg === img);
-            if (sameText || sameImg) {
+            var nfid = n.getAttribute('data-ofid') || '';
+            var sameFile = !!(fid && nfid && nfid === fid);
+            if (sameText || sameImg || sameFile) {
                 try { n.remove(); } catch (e) {}
             }
         }
@@ -8608,6 +8707,20 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         return;
                     }
                 }
+                /* ★ 2026-12-26 文件匹配：按 file.id 匹配乐观节点。
+                   纯文件消息没有 text/image，上面两支都命中不了 → 会多出一条重复气泡。 */
+                if (msg.file && msg.file.id && _n.getAttribute('data-ofid') === String(msg.file.id)) {
+                    var _otime3 = Number(_n.getAttribute('data-otime') || 0);
+                    var _dtime3 = Math.abs((msg.time || Date.now()) - _otime3);
+                    if (_otime3 && _dtime3 < 60000) {
+                        var _tmpWrap3 = document.createElement('div');
+                        _tmpWrap3.setAttribute('data-tmp-replace', '1');
+                        renderMessage(msg, _tmpWrap3);
+                        var _newNode3 = _tmpWrap3.firstElementChild;
+                        if (_newNode3) { _n.replaceWith(_newNode3); }
+                        return;
+                    }
+                }
             }
         } catch(e) {}
         // 按 image url 去重（防乐观更新与 WS 回传重复）
@@ -8636,7 +8749,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
          * ══════════════════════════════════════════════════════════ */
         try {
             var _mineFlag = (typeof msg.fromMe === 'boolean') ? msg.fromMe : _ccIsMe(msg.senderId);
-            if (_mineFlag && !msg.to) {
+            /* ★ 2026-12-26 带附件的回显不走这条 6 秒兜底：它只比时间不比内容，
+               连发两个文件时会把后一条回显错安到前一条气泡上。附件按 file.id 精确匹配。 */
+            if (_mineFlag && !msg.to && !(msg.file && msg.file.id)) {
                 var _sent = window.__ccLastSent || [];
                 var _nowT = Date.now();
                 var _hitIdx = -1;
@@ -8706,6 +8821,20 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         _lastMsg2.setAttribute('data-sender', String(msg.senderId||''));
                         _lastMsg2.setAttribute('data-oiimg', msg.image);
                         _lastMsg2.setAttribute('data-otime', String(msg.time || msg._localTs || 0));
+                    }
+                }
+            } catch(e) {}
+        } else if (msg.file) {
+            /* ★ 2026-12-26 纯文件消息：没有 text 也没有 image，上面两支都不会给它打标记，
+               回显时按 file.id 就匹配不到 → 会多出一条重复气泡。 */
+            try {
+                var _lastMsg3 = c.lastElementChild;
+                if (_lastMsg3) {
+                    var _lmId3 = _lastMsg3.getAttribute('data-mid') || '';
+                    if (!_lmId3 || _lmId3.indexOf('local_') === 0 || _lmId3.indexOf('tmp_') === 0) {
+                        _lastMsg3.setAttribute('data-sender', String(msg.senderId||''));
+                        _lastMsg3.setAttribute('data-otime', String(msg.time || msg._localTs || 0));
+                        if (msg.file.id) _lastMsg3.setAttribute('data-ofid', String(msg.file.id));
                     }
                 }
             } catch(e) {}
@@ -9797,9 +9926,13 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 var _sm = _msgs[_si];
                 if (!_sm || String(_sm.id || '').indexOf('local_') === 0) continue;
                 if (String(_sm.senderId || '') !== String(_lm.senderId || '')) continue;
-                var _sameBody = ((_sm.text || '') === (_lm.text || '')) && ((_sm.image || '') === (_lm.image || ''));
+                /* ★ 2026-12-26 同上：把文件 id 计入同一条判定，否则纯文件私聊会一直留两条。 */
+                var _sameBody = ((_sm.text || '') === (_lm.text || '')) && ((_sm.image || '') === (_lm.image || ''))
+                    && (String((_sm.file && _sm.file.id) || '') === String((_lm.file && _lm.file.id) || ''));
                 // 敏感词打码后正文会变（***），长度一致时也视为同一条
                 var _maskedOk = !_sameBody && _sm.text && _lm.text && _sm.text.indexOf('***') >= 0 && _sm.text.length === _lm.text.length;
+                /* 打码兜底只对文本消息成立；带文件的不能靠长度猜，必须 file.id 对上。 */
+                if (_maskedOk && ((_sm.file && _sm.file.id) || (_lm.file && _lm.file.id))) _maskedOk = false;
                 if (!_sameBody && !_maskedOk) continue;
                 if (Math.abs((_sm.time || 0) - (_lm.time || 0)) > 15 * 60 * 1000) continue;
                 _msgs[_si] = Object.assign({}, _lm, _sm, { id: _sm.id, time: _sm.time || _lm.time, _mergedLocal: true });
@@ -12758,23 +12891,34 @@ try {
         } catch (e2) { toast('发送失败：' + (e2 && e2.message || e2), true); }
     }
 
-    function wireSendBtn() {
-        /* ★ 2.7.2.3：原 cm-myblocks-btn 已并入 "+" 抽屉，这里改为给抽屉里的
-           积木选项补绑 picker（主 IIFE 里已绑一次，这里做幂等兜底）。 */
-        var b = document.querySelector('.cm-plus-item[data-plus="myblocks"]');
-        if (!b || b.__ccWired) return;
-        b.__ccWired = true;
-        b.addEventListener('click', function (e) {
-            e.preventDefault(); e.stopPropagation();
-            _cmClosePlus();
-            _cmPickMyblocks();
-        }, true);
-    }
-    var _t = setInterval(function () {
-        wireSendBtn();
-        if (document.querySelector('.cm-plus-item[data-plus="myblocks"]')) { clearInterval(_t); _t = null; }
-    }, 800);
-    setTimeout(function () { if (_t) { clearInterval(_t); _t = null; } }, 60000);
+    /* ★★★ 2026-12-26 修「点积木没反应」的正式桥接：
+       旧版这里给抽屉按钮再绑一个 _cmPickMyblocks 点击——但本 IIFE 里没有
+       _cmClosePlus / _cmPickMyblocks / sendBlock 之外的那些名字，
+       而且面板里的 onclick 早已抛 ReferenceError。
+       现在只暴露一个 window._cmPickMyblocks 给面板侧调用，
+       picker 与 sendBlock 留在本作用域（MYB 在这里是真实的）。 */
+    window._cmPickMyblocks = function _cmPickMyblocks() {
+        if (!MYB) { toast('积木组件还没加载好，请稍后再试', true); return; }
+        try {
+            MYB.picker({
+                title: '发送「我的积木」里的积木段',
+                onChoose: function (item) {
+                    if (!item) return;
+                    var label = '【积木段】' + item.name
+                        + (item.source && item.source.kind === 'other' && item.source.nickname
+                            ? ' · 来自 ' + item.source.nickname : '');
+                    if (item.shareCode) {
+                        var _toDM = !!(window._ccDMOpen && window._ccDMOpen());
+                        if (!window.confirm('该积木已有分享码（' + item.shareCode + '），可能是不会公开的。'
+                            + (_toDM ? '确定要发送给当前私聊对象吗？' : '确定要发送到社区公共频道吗？'))) return;
+                    }
+                    sendBlock(label, item);
+                }
+            });
+        } catch (ePk) {
+            toast('积木面板打开失败：' + (ePk && ePk.message || ePk), true);
+        }
+    };
 
     var mounted = false;
     window.__ccCMountMyb = function () {

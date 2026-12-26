@@ -500,7 +500,10 @@
 }
 #cm-chat-input {
     width: 100%;
-    padding: 10px 14px;
+    /* ★ 2026-12-26 上下内边距由 10px 收成 8.4px：
+       行高 13.6×1.4≈19 + 8.4×2 + 边框 2×2 = 40px，
+       正好等于 --cc-input-h，与左侧 + 按钮严格同高。 */
+    padding: 8.4px 14px;
     border: 2px solid #e0e0e0;
     border-radius: 20px;
     font-size: 13.6px;
@@ -511,7 +514,9 @@
     font-family: inherit;
     line-height: 1.4;
     resize: none;
-    min-height: 38px;
+    /* ★ 2026-12-26 单行高度定为 40px，和左侧 + 按钮共用 --cc-input-h，
+       两者同高、同圆角半径，视觉上是一条基线（用户要求对齐）。 */
+    min-height: var(--cc-input-h, 40px);
     max-height: 132px;
     overflow-y: hidden;
     display: block;
@@ -676,6 +681,9 @@
     display: flex;
     align-items: flex-end;
     gap: 6px;
+    /* 单行输入框高度与左侧 + 按钮共用同一个数值，
+       两者尺寸和圆角半径才能严格一致（用户要求视觉对齐）。 */
+    --cc-input-h: 40px;
 }
 #cm-chat-input { flex: 1; }
 #cm-mention-btn {
@@ -1175,8 +1183,7 @@
 #cm-chat-window[data-custom-bg="1"] #k4-tab-bar { border-bottom-color: rgba(255,255,255,0.16) !important; }
 #cm-chat-window[data-custom-bg="1"] #k4-tab-bar .k4-tab:not(.k4-tab-active) { color: rgba(255,255,255,0.72) !important; border-bottom-color: transparent !important; }
 #cm-chat-window[data-custom-bg="1"] #k4-collab-list { border-bottom-color: rgba(255,255,255,0.16) !important; }
-#cm-chat-window[data-custom-bg="1"] #cm-mention-panel,
-#cm-chat-window[data-custom-bg="1"] .cm-plus-drawer,
+    #cm-chat-window[data-custom-bg="1"] #cm-mention-panel,
 #cm-chat-window[data-custom-bg="1"] #k4-search-overlay,
 #cm-chat-window[data-custom-bg="1"] #k4-log-modal,
 #cm-chat-window[data-custom-bg="1"] #k4-notice-modal,
@@ -1297,7 +1304,9 @@
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-online-users { background: rgba(244,247,251,0.6) !important; border-bottom: 1px solid rgba(15,23,42,0.10) !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-chat-input-area { background: rgba(244,247,251,0.72) !important; border-top: 1px solid rgba(15,23,42,0.10) !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-chat-input { background: rgba(255,255,255,0.95) !important; border-color: rgba(15,23,42,0.14) !important; color: #1f2733 !important; }
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-chat-input::placeholder { color: rgba(31,39,51,0.4) !important; }
+/* 占位文字原为 rgba(31,39,51,0.4)，叠在白底上约 #A8B0BA，对比度仅 2.1:1，
+   低于 WCAG 4.5:1 与 HIG 的可读下限。改成实色 #6B7581（≈4.5:1）。 */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-chat-input::placeholder { color: #6b7581 !important; }
 /* 别人的气泡：浅灰蓝 + 细描边（白底上也能看清），自己的气泡保持主题色 */
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg:not(.cm-msg-mine) .cm-msg-bubble {
     background: rgba(226,232,240,0.96) !important;
@@ -1323,12 +1332,58 @@
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-todo-assign { background: rgba(15,23,42,0.06) !important; color: #3c4450 !important; border-color: rgba(15,23,42,0.14) !important; }
 /* 亮底下的暗色面板样式（暗底那套）里，图片/背景模式仍要能看清引用块 */
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-quote-block { background: rgba(15,23,42,0.06) !important; border-left-color: rgba(15,23,42,0.2) !important; }
+/* ★ 2026-12-26 用户反馈「文字看不清楚」：
+   上面 1170 那条规则为了透出背景图，把输入区整块设成 transparent !important，
+   结果占位文字、+ 按钮和抽屉的四个标签全部直接压在照片上，对比度不到 2:1。
+   输入区属于「功能性浮层」，按 HIG materials / liquid-glass 的做法：
+   给它一层半透明磨砂材质（仍是同一主题的玻璃感，背景图透过约 20%），
+   文字与图标在这个材质上按实色取值，保证 ≥4.5:1。 */
 #cm-chat-window[data-custom-bg="1"] #cm-chat-input-area {
     border-top-color: rgba(255,255,255,0.18);
+    /* 采样失败（无 data-bg-tone）时按暗底处理，与 1239 的兜底思路一致 */
+    background: rgba(20, 24, 30, 0.72) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    backdrop-filter: blur(20px) saturate(140%);
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-chat-input-area {
+    background: rgba(20, 24, 30, 0.72) !important;
+    border-top-color: rgba(255,255,255,0.14) !important;
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-chat-input-area {
+    background: rgba(250, 251, 253, 0.86) !important;
+    border-top-color: rgba(15,23,42,0.10) !important;
 }
 #cm-chat-window[data-custom-bg="1"] #cm-chat-input {
     background: rgba(255,255,255,0.65);
 }
+/* 暗底/兜底：输入框用深色玻璃，文字与占位文字转白 */
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-chat-input,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-chat-input {
+    background: rgba(255,255,255,0.10) !important;
+    border-color: rgba(255,255,255,0.22) !important;
+    color: #ffffff !important;
+}
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-chat-input::placeholder,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-chat-input::placeholder {
+    color: rgba(255,255,255,0.88) !important;   /* 实测：0.72→3.85:1，0.82→4.46:1，0.88 ≈4.9:1 */
+}
+/* 抽屉与 + 按钮同属这块材质：暗底下标签转白、图标底色提到 0.18 保证可见 */
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) .cm-plus-item,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-plus-item {
+    color: rgba(255,255,255,0.88) !important;   /* 深底上 ≈10:1 */
+}
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) .cm-plus-drawer,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-plus-drawer {
+    border-top-color: rgba(255,255,255,0.14);
+}
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) .cm-plus-ic,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-plus-ic {
+    background: rgba(255,255,255,0.16);
+    color: #ffffff;
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-plus-item { color: #3c4450; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-plus-drawer { border-top-color: rgba(15,23,42,0.10); }
+
 
 /* ===== 举报闭环样式 ===== */
 .cm-report-btn{font-size:9.92px;color:#f87171;margin-left:8px;cursor:pointer;user-select:none;opacity:.85;}
@@ -1741,66 +1796,68 @@
 /* ★ 2.7.2.3："+" 按钮 —— 与原四个按钮同款圆形主题色，收拢四个入口 */
 #cm-plus-btn {
     flex-shrink: 0;
-    width: 34px; height: 34px;
+    /* ★ 2026-12-26 用户要求：加号按钮的尺寸/圆角必须和输入框对齐。
+       输入框单行高 = var(--cc-input-h) = 40px、border-radius:20px。
+       这里用同一个变量取宽高、同一个半径，两者必然严格同高同圆角。 */
+    width: var(--cc-input-h, 40px);
+    height: var(--cc-input-h, 40px);
     border: none;
-    border-radius: 50%;
+    border-radius: 20px;   /* 与输入框 radius 写成同一个值，视觉半径才会完全一致 */
     background: rgba(var(--theme-accent-rgb), 0.12);
     color: var(--theme-accent);
     cursor: pointer;
     display: inline-flex; align-items: center; justify-content: center;
     transition: background .15s, transform .15s;
     padding: 0;
+    align-self: flex-end;   /* 输入框长高到多行时，按钮仍贴底边对齐 */
+    box-sizing: border-box;
 }
 #cm-plus-btn:hover { background: rgba(var(--theme-accent-rgb), 0.22); }
 #cm-plus-btn:active { transform: scale(.94); }
 #cm-plus-btn[aria-expanded="true"] { background: rgba(var(--theme-accent-rgb), 0.3); }
 #cm-plus-btn:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 2px; }
 
-/* "+" 抽屉遮罩 */
-.cm-plus-mask {
-    position: absolute;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.35);
-    z-index: 100000;
-    animation: cmPlusMaskIn .18s ease both;
-}
-@keyframes cmPlusMaskIn { from { opacity: 0; } to { opacity: 1; } }
-
-/* "+" 抽屉：从输入栏上方升起 */
+/* ★★★ 2026-12-26 用户要求：抽屉在**输入框下方**展开（上拉抽屉），
+   把输入框顶起来、消息区被压缩，而不是浮层盖住聊天内容。
+   所以去掉遮罩，drawer 变成输入区内的普通块级元素，参与正常布局。 */
 .cm-plus-drawer {
-    position: absolute;
-    left: 8px; right: 8px;
-    bottom: calc(100% + 6px);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 6px;
-    background: #fff;
-    border-radius: 14px;
-    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.22);
-    border: 1px solid rgba(0, 0, 0, 0.06);
-    z-index: 100001;
-    animation: cmPlusDrawerIn .2s cubic-bezier(.16, 1, .3, 1) both;
+    display: none;              /* 默认收起，JS 置为 block */
+    margin-top: 8px;
+    padding: 12px 2px 2px;
+    border-top: 1px solid rgba(15, 23, 42, 0.07);
+    box-sizing: border-box;
+}
+.cm-plus-drawer[data-open] {
+    animation: cmPlusDrawerIn .22s cubic-bezier(.16, 1, .3, 1) both;
 }
 @keyframes cmPlusDrawerIn {
-    from { opacity: 0; transform: translateY(8px) scale(.98); }
+    from { opacity: 0; transform: translateY(-6px); }
     to   { opacity: 1; transform: none; }
+}
+/* 四宫格：图片 / 文件 / 积木 / 全站搜索，等宽等距，图标在上文字在下 */
+.cm-plus-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
 }
 .cm-plus-item {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 12px;
+    justify-content: center;
+    gap: 6px;
     width: 100%;
-    padding: 10px 12px;
+    padding: 10px 4px;
     border: none;
     background: none;
-    border-radius: 10px;
+    border-radius: 12px;
     cursor: pointer;
     font-family: inherit;
-    font-size: 14px;
+    font-size: 11.5px;
     font-weight: 500;
-    color: #1f2933;
-    text-align: left;
+    color: #4a5563;
+    box-sizing: border-box;
+    text-align: center;
     transition: background .12s;
 }
 .cm-plus-item:hover { background: rgba(var(--theme-accent-rgb), 0.10); }
@@ -1808,17 +1865,58 @@
 .cm-plus-item:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: -2px; }
 .cm-plus-ic {
     flex-shrink: 0;
-    width: 36px; height: 36px;
-    border-radius: 9px;
+    width: 42px; height: 42px;
+    border-radius: 12px;
     display: inline-flex; align-items: center; justify-content: center;
     background: rgba(var(--theme-accent-rgb), 0.12);
     color: var(--theme-accent);
+    transition: background .12s;
 }
-.cm-plus-label { flex: 1; }
+.cm-plus-item:hover .cm-plus-ic { background: rgba(var(--theme-accent-rgb), 0.2); }
+.cm-plus-label {
+    display: block;
+    white-space: nowrap;
+    line-height: 1.2;
+}
 @media (prefers-reduced-motion: reduce) {
-    .cm-plus-mask, .cm-plus-drawer { animation: none; }
-    #cm-plus-btn, .cm-plus-item { transition: none; }
+    .cm-plus-drawer, .cm-plus-drawer[data-open] { animation: none !important; }
+    #cm-plus-btn, .cm-plus-item, .cm-plus-ic { transition: none !important; }
 }
+
+/* ★ 2026-12-26 自定义背景图下的 + 按钮与抽屉图标对比度
+   必须写在上面 1813 的 #cm-plus-btn 基础规则「之后」，否则同优先级会被它覆盖
+   （实测放前面时按钮仍是 2.07:1，达不到图形 3:1 下限）。 */
+/* 亮底材质（浅灰蓝）：+ 按钮改主题色实底 + 白色加号，≈4.9:1 */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-plus-btn {
+    background: var(--theme-accent);
+    color: #ffffff;
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-plus-btn:hover { background: var(--theme-accent); filter: brightness(0.94); }
+/* 亮底上抽屉图标：0.16 alpha 的主题绿叠在浅灰底上只有 2.4:1（低于 3:1），
+   直接改主题色实底 + 白色描边，和文件卡片的徽章语言一致。 */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-plus-ic {
+    background: var(--theme-accent);
+    color: #ffffff;
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-plus-item:hover .cm-plus-ic {
+    background: var(--theme-accent);
+    filter: brightness(0.94);
+}
+/* 深底上白线叠 0.16 白底只有 3.37:1，再提一档 */
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) .cm-plus-ic,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-plus-ic {
+    background: rgba(255,255,255,0.22);
+}
+/* 深底/兜底：白色玻璃底 + 白色加号 */
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-plus-btn,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-plus-btn {
+    background: rgba(255,255,255,0.16);
+    color: #ffffff;
+}
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-plus-btn:hover,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-plus-btn:hover { background: rgba(255,255,255,0.26); }
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-plus-btn[aria-expanded="true"],
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-plus-btn[aria-expanded="true"] { background: rgba(255,255,255,0.32); }
 .cc-bp-note { display: none !important; }
 /* ============================================================
    iOS 27 风格通知（Notification - Collapsed 规格还原）
@@ -2795,11 +2893,33 @@
 }
 .cm-file-ic {
     flex-shrink: 0;
+    /* ★ 2026-12-26 用户反馈「文件卡片的图标对比度不足，颜色没有一眼认出来」：
+       原来图标是细线描边 + 主题绿，压在气泡的半透明底上只有 2:1 左右。
+       改成「实心色块徽章 + 白色描边图标」，每种文件类型一个固定色相，
+       颜色和形状同时编码类型（HIG：不要只靠颜色传达信息）。 */
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--theme-accent, #0d9b52);
+    width: 34px; height: 34px;
+    border-radius: 9px;
+    color: #fff;
+    background: #6b7581;                 /* 兜底中性灰 */
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.18);
 }
+/* 文档类：冷静的蓝，白字（对比度 4.8:1 以上） */
+.cm-file-ic[data-ext="doc"],
+.cm-file-ic[data-ext="docx"] { background: #2f6fd0; }
+/* 纯文本/Markdown：石板灰蓝 */
+.cm-file-ic[data-ext="txt"] { background: #5b6774; }
+.cm-file-ic[data-ext="md"],
+.cm-file-ic[data-ext="markdown"] { background: #3d4a5c; }
+/* 视频：洋红，和音频明确区分 */
+.cm-file-ic[data-ext="mp4"] { background: #c0396d; }
+/* 音频：橙 */
+.cm-file-ic[data-ext="mp3"] { background: #ab5c12; }
+/* 积木工程：主题绿 */
+.cm-file-ic[data-ext="bcm"],
+.cm-file-ic[data-ext="bcm4"] { background: #12874a; }
 .cm-file-meta {
     flex: 1 1 auto;
     min-width: 0;
@@ -2818,12 +2938,22 @@
 .cm-msg-mine .cm-file-name { color: #fff; }
 .cm-file-size {
     font-size: 11px;
-    color: #8a94a0;
+    /* ★ 2026-12-26 原 #8a94a0 在卡片浅底上只有 2.6:1，属于 WCAG 失败值；
+       压到 #5c6672（≈5.1:1），11px 小字也看得清。 */
+    color: #5c6672;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.cm-msg-mine .cm-file-size { color: rgba(255, 255, 255, .78); }
+/* 自己的气泡是主题色实底，白字要提到 0.9 才够 4.5:1 */
+.cm-msg-mine .cm-file-size { color: rgba(255, 255, 255, .92); }
+/* 自定义背景图 + 亮底时，别人的气泡是浅灰蓝，文件名再压深一档保证可读 */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg:not(.cm-msg-mine) .cm-file-name { color: #16202b; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg:not(.cm-msg-mine) .cm-file-size { color: #47525f; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg:not(.cm-msg-mine) .cm-msg-file {
+    background: rgba(255,255,255,.72);
+    border-color: rgba(15,23,42,.14);
+}
 .cm-file-expire {
     margin-left: 6px;
     color: #d97706;
@@ -2837,20 +2967,146 @@
     gap: 4px;
     padding: 5px 8px;
     border-radius: 8px;
-    background: rgba(var(--theme-accent-rgb), 0.14);
-    color: var(--theme-accent, #0d9b52);
+    /* ★ 2026-12-26 原为主题色 0.14 薄底 + 主题色字，实拍几乎看不见（尤其在自己的
+       主题色气泡里，绿底绿字）。改成实色主题底 + 白字，对比度 4.6:1 以上。 */
+    background: var(--theme-accent, #0d9b52);
+    color: #ffffff;
     text-decoration: none;
     font-size: 12px;
     font-weight: 600;
     transition: background .15s;
 }
-.cm-file-dl:hover { background: rgba(var(--theme-accent-rgb), 0.26); }
+#cm-chat-window .cm-file-dl:hover { background: var(--theme-accent, #0d9b52); filter: brightness(0.92); }
+/* 自己的气泡本身就是主题色实底：按钮反过来用白底 + 主题色字，才跟气泡分得开 */
+.cm-msg-mine .cm-file-dl {
+    background: #ffffff;
+    color: #14663c;
+}
+#cm-chat-window .cm-msg-mine .cm-file-dl:hover { background: #ffffff; filter: none; }
 .cm-file-dl:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 1px; }
 .cm-file-dl svg { flex-shrink: 0; }
 /* 窄屏隐藏文字，只留图标，避免撑破气泡 */
 @media (max-width: 360px) {
     .cm-file-dl-txt { display: none; }
     .cm-msg-file { max-width: 200px; gap: 8px; }
+}
+
+/* ★ 2026-12-26 含文件卡片的气泡放宽宽度。
+   原因：#cm-chat-window .cm-msg-bubble 把气泡钉死在 max-width:220px，
+   文件卡片（max-width:260px）在里面会被截断/挤压，文件名和下载按钮都挤变形。
+   这里只在「确实含文件卡片」的气泡上放宽，其余消息保持原宽度规则不变。 */
+#cm-chat-window .cm-msg-bubble.cm-bubble-has-file {
+    max-width: 300px !important;
+}
+#cm-chat-window .cm-msg-bubble.cm-bubble-has-file .cm-msg-file {
+    width: 100%;
+    max-width: 100%;
+}
+@media (max-width: 360px) {
+    #cm-chat-window .cm-msg-bubble.cm-bubble-has-file { max-width: 244px !important; }
+}
+
+/* 纯文件气泡：里面只有一张卡片，去掉多余的首行空白 */
+.cm-bubble-has-file .cm-msg-file-only > .cm-msg-file:first-child { margin-top: 0; }
+
+/* ★ 2026-12-26 输入框上方的待发送文件条 / 上传中状态条。
+   与图片缩略图条共用 #cm-pending-strip 容器，横向排列、可换行。 */
+#cm-pending-strip .cm-pending-file {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 260px;
+    padding: 6px 8px 6px 9px;
+    border-radius: 9px;
+    border: 1px solid rgba(127, 127, 127, .28);
+    background: rgba(127, 127, 127, .10);
+    box-sizing: border-box;
+    animation: ccPendingAdd 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+#cm-pending-strip .cm-pending-file-ic {
+    flex: 0 0 auto;
+    color: var(--theme-accent, #0d9b52);
+}
+#cm-pending-strip .cm-pending-file-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.3;
+    color: #1f2933;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#cm-pending-strip .cm-pending-file-size {
+    flex: 0 0 auto;
+    font-size: 11px;
+    line-height: 1.3;
+    color: #8a94a0;
+    white-space: nowrap;
+}
+/* 移除按钮：18px 圆形点击区，图标用 SVG 叉，不用字符 */
+#cm-pending-strip .cm-pending-file-rm {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, .55);
+    color: #fff;
+    cursor: pointer;
+    transition: background-color .15s;
+}
+#cm-pending-strip .cm-pending-file-rm:hover { background: rgba(0, 0, 0, .78); }
+#cm-pending-strip .cm-pending-file-rm:focus-visible {
+    outline: 2px solid var(--theme-accent, #0d9b52);
+    outline-offset: 1px;
+}
+
+/* 上传中：弱化边框、加一点脉动，让人明确知道在等 */
+#cm-pending-strip .cm-pending-uploading {
+    border-style: dashed;
+    border-color: rgba(var(--theme-accent-rgb), .55);
+    background: rgba(var(--theme-accent-rgb), .08);
+    animation: ccUploadPulse 1.6s ease-in-out infinite;
+}
+#cm-pending-strip .cm-pending-uploading .cm-pending-file-size {
+    color: var(--theme-accent, #0d9b52);
+    font-weight: 600;
+}
+/* 上传转圈：单色描边弧，无渐变、无 emoji */
+#cm-pending-strip .cm-spin {
+    flex: 0 0 auto;
+    color: var(--theme-accent, #0d9b52);
+    animation: ccSpin 800ms linear infinite;
+}
+@keyframes ccSpin {
+    to { transform: rotate(360deg); }
+}
+@keyframes ccUploadPulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: .72; }
+}
+
+/* 减少动效偏好：转圈改为静态（配合文字「正在上传」，信息不丢） */
+@media (prefers-reduced-motion: reduce) {
+    #cm-pending-strip .cm-pending-file,
+    #cm-pending-strip .cm-pending-uploading {
+        animation: none !important;
+    }
+    #cm-pending-strip .cm-spin {
+        animation: none !important;
+    }
+    #cm-pending-strip .cm-pending-file-rm,
+    #cm-pending-strip .cm-pending-file-rm:hover,
+    .cm-file-dl,
+    .cm-file-dl:hover {
+        transition: none !important;
+    }
 }
 
 /* 减少动态：跑马灯退化为静态 */

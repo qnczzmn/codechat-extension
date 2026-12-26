@@ -7117,6 +7117,19 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     function renderMessage(msg, container) {
         if (!container) container = document.getElementById('cm-chat-messages');
         if (!container) return;
+        /* ★ 2026-12-26 消息对象登记：只要这条消息画到了公共频道，就把原对象存下来。
+           原来只在 WS 新消息分支里登记，导致 HTTP 批量加载的历史消息拿不到对象，
+           点表情时做不了乐观更新（要等服务端广播才显示），多选/转发也拿不到原文。 */
+        try {
+            if (msg && msg.id && !msg.recalled) {
+                window._cmLastChatMsgs = window._cmLastChatMsgs || [];
+                var _rm = window._cmLastChatMsgs, _rf = false;
+                for (var _ri = 0; _ri < _rm.length; _ri++) {
+                    if (_rm[_ri] && String(_rm[_ri].id) === String(msg.id)) { _rm[_ri] = msg; _rf = true; break; }
+                }
+                if (!_rf) { _rm.push(msg); if (_rm.length > 400) _rm.splice(0, _rm.length - 400); }
+            }
+        } catch (eReg) {}
         if (container.querySelector('.cm-welcome')) container.innerHTML = '';
         // 去重检查
         if (msg.id) { try { if (container.querySelector('[data-mid="'+msg.id.replace(/"/g,'')+'"]')) return; } catch(e) {} }
@@ -7260,18 +7273,80 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
          下行 { type:'msg_reaction_update', scope, messageId, reactions }
        react 走 background → WS，与发消息同一条管道。
        ══════════════════════════════════════════════════════════════ */
+    /* ★ 2026-12-26 乐观更新：点完表情必须立刻有回应。
+       等服务端广播再显示的话，弱网下最长要等一个往返，用户会以为没点上，反复点 → 触发限流。
+       策略：先本地把「我」加/减进 reactions 并重绘胶囊行，广播到达时用服务端全量覆盖（_cmApplyReactions），
+       被拒时（reaction_rejected）回滚成服务端之前的快照。 */
+    var _cmRxPending = {};   /* messageId+emoji → 本地快照，用于失败回滚 */
+
+    function _cmReactionSnapshot(scope, messageId) {
+        try {
+            var list = (scope === 'dm') ? _dmLastRenderedForReaction() : (window._cmLastChatMsgs || null);
+            if (!list) return null;
+            for (var i = 0; i < list.length; i++) {
+                if (list[i] && String(list[i].id) === String(messageId)) {
+                    return { list: list, item: list[i], reactions: list[i].reactions };
+                }
+            }
+        } catch (eSnap) {}
+        return null;
+    }
+
     function _cmSendReaction(scope, messageId, emoji, remove) {
         if (!messageId || !emoji) return;
         var action = remove ? 'remove' : 'add';
+        var sc = String(scope || 'chat');
+
+        /* ---- 乐观更新 ---- */
+        var snap = _cmReactionSnapshot(sc, messageId);
+        var key = String(messageId) + '|' + String(emoji);
+        if (snap && snap.item) {
+            try {
+                var prev = {};
+                var base = snap.item.reactions;
+                if (base && typeof base === 'object') {
+                    for (var k in base) { if (Object.prototype.hasOwnProperty.call(base, k)) prev[k] = base[k].slice(); }
+                }
+                _cmRxPending[key] = prev;
+                var myUid = '';
+                try { myUid = String(currentUser && currentUser.id || _cc2faMyUid() || ''); } catch (eU) {}
+                var cur = prev[String(emoji)];
+                if (!cur) cur = prev[String(emoji)] = [];
+                if (action === 'add') { if (cur.indexOf(myUid) < 0) cur.push(myUid); }
+                else { var at = cur.indexOf(myUid); if (at >= 0) cur.splice(at, 1); }
+                snap.item.reactions = prev;
+                _cmApplyReactions(sc, messageId, prev);
+            } catch (eOpt) {}
+        }
+
         try {
             chrome.runtime.sendMessage({
                 type: 'msg_reaction',
-                scope: String(scope || 'chat'),
+                scope: sc,
                 messageId: String(messageId),
                 emoji: String(emoji),
                 action: action
-            }, function () { /* 回执走 WS 广播，这里不处理 */ });
+            }, function (resp) {
+                /* 扩展侧就知道失败的（未连上 WS / 后台拒绝）立刻回滚，不用等服务端 */
+                if (resp && resp.success === false && _cmRxPending[key]) {
+                    var s0 = _cmRxPending[key];
+                    try {
+                        if (snap && snap.item) snap.item.reactions = s0;
+                        _cmApplyReactions(sc, messageId, s0);
+                    } catch (eR0) {}
+                    delete _cmRxPending[key];
+                }
+            });
         } catch (e) {
+            /* 连 chrome.runtime 都不可用：把乐观更新撤回，否则界面会停在一个假状态 */
+            if (_cmRxPending[key]) {
+                try {
+                    var s1 = _cmRxPending[key];
+                    if (snap && snap.item) snap.item.reactions = s1;
+                    _cmApplyReactions(sc, messageId, s1);
+                } catch (eR1) {}
+                delete _cmRxPending[key];
+            }
             showToast('表情发送失败，请检查连接');
         }
     }
@@ -7281,6 +7356,14 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     function _cmApplyReactions(scope, messageId, reactions) {
         var mid = String(messageId || '').replace(/"/g, '');
         if (!mid) return;
+        /* 服务端权威帧到达：这条消息的本地乐观快照作废，后续不再回滚 */
+        try {
+            for (var _pk in _cmRxPending) {
+                if (Object.prototype.hasOwnProperty.call(_cmRxPending, _pk) && _pk.indexOf(mid + '|') === 0) {
+                    delete _cmRxPending[_pk];
+                }
+            }
+        } catch (ePC) {}
         var el = document.querySelector('.cm-msg[data-mid="' + mid + '"]');
         if (!el) return;   /* 不在当前视图（别的频道/会话），忽略即可 */
         /* 同步到消息对象，后续重渲染才有正确数据 */
@@ -7958,6 +8041,18 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     rate_limited: '操作太频繁，请稍后再试'
                 };
                 showToast(_rMap[String(msg.code || '')] || String(msg.msg || '表情操作失败'));
+                /* ★ 乐观更新失败 → 回滚到服务端之前的本地快照，不能让界面停在假状态。
+                   带 messageId 就只回滚那一条；没带就全部回滚。 */
+                try {
+                    var _rbId = msg.messageId ? String(msg.messageId) : '';
+                    for (var _rk in _cmRxPending) {
+                        if (!Object.prototype.hasOwnProperty.call(_cmRxPending, _rk)) continue;
+                        if (_rbId && _rk.indexOf(_rbId + '|') !== 0) continue;
+                        var _sp = _rk.split('|');
+                        _cmApplyReactions(msg.scope || 'chat', _sp[0], _cmRxPending[_rk]);
+                        delete _cmRxPending[_rk];
+                    }
+                } catch (eRb) {}
             } catch (eRj) {}
             return;
         }
@@ -10367,7 +10462,14 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         session.messages = out;
     }
     function truncateText(s, len) { if (!s) return ''; len = len || 30; return s.length > len ? s.substring(0,len)+'...' : s; }
-    function formatTime(ts) { return window.CCShared.formatTime(ts); }
+    /* ★ 2026-12-26：CCShared 加载失败时兜底，不能因为一个工具函数把整条消息渲染打掉 */
+    function formatTime(ts) {
+        try { if (window.CCShared && window.CCShared.formatTime) return window.CCShared.formatTime(ts); } catch (eFT) {}
+        if (!ts) return '';
+        var d = new Date(ts);
+        if (isNaN(d.getTime())) return '';
+        return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    }
 
     // ===== 图片预览（带×关闭 + 真下载按钮 + ESC 关闭）=====
     function showImagePreview(src) {

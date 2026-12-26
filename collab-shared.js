@@ -1521,9 +1521,7 @@
         blockVarsOf: blockVarsOf,
         blockPreviewOpen: blockPreviewOpen,
         blockPreviewClose: blockPreviewClose,
-        input: input,
-        select: select,
-        action: action
+        notifLink: notifLink
     };
 })();
 

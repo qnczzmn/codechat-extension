@@ -3867,7 +3867,14 @@ _k4CheckPunishment();
     // ===== 工具 =====
     // ★ 2026-09-23：实现在 collab-shared.js（与 content.js 共用一份）
     function escHtml(s) { return window.CCShared.escHtml(s); }
-    function formatTime(ts) { return window.CCShared.formatTime(ts); }
+    /* ★ 2026-12-26：CCShared 加载失败时兜底，不能因为一个工具函数把整条消息渲染打掉 */
+    function formatTime(ts) {
+        try { if (window.CCShared && window.CCShared.formatTime) return window.CCShared.formatTime(ts); } catch (eFT) {}
+        if (!ts) return '';
+        var d = new Date(ts);
+        if (isNaN(d.getTime())) return '';
+        return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    }
     function shouldAutoScroll(el) { return !el || (el.scrollTop + el.clientHeight >= el.scrollHeight - 40); }
     function scrollToBottom(el) { if (el && shouldAutoScroll(el)) { el.scrollTop = el.scrollHeight; } }
     // ★ 2026-09-23：消息列表增量渲染 + DOM 上限。
@@ -3967,11 +3974,49 @@ _k4CheckPunishment();
        ★ 2026-12-26 表情互动 / 多选 / 批量删除（K4 侧）
        WS 契约与社区端完全一致（docs/SPEC-msgsuite.md 第 2 节）。
        ══════════════════════════════════════════════════════════════ */
+    /* ★ 2026-12-26 乐观更新：与服务端同一套策略，点完立刻显示，广播覆盖，被拒回滚 */
+    var _k4RxPending = {};
+
+    function _k4RxSnapshot(messageId) {
+        var lists = [];
+        try { if (_lastRenderedMessages) lists.push(_lastRenderedMessages); } catch (e1) {}
+        try { if (_lastRenderedDmMessages) lists.push(_lastRenderedDmMessages); } catch (e2) {}
+        try { if (_lastCommunityMsgs) lists.push(_lastCommunityMsgs); } catch (e3) {}
+        for (var j = 0; j < lists.length; j++) {
+            for (var i = 0; i < lists[j].length; i++) {
+                if (lists[j][i] && String(lists[j][i].id) === String(messageId)) {
+                    return { item: lists[j][i] };
+                }
+            }
+        }
+        return null;
+    }
+
     function _k4SendReaction(scope, messageId, emoji, remove) {
         if (!messageId || !emoji) return;
+        var sc = String(scope || 'k4');
+        var snap = _k4RxSnapshot(messageId);
+        var key = String(messageId) + '|' + String(emoji);
+        if (snap && snap.item) {
+            try {
+                var prev = {};
+                var base = snap.item.reactions;
+                if (base && typeof base === 'object') {
+                    for (var k in base) { if (Object.prototype.hasOwnProperty.call(base, k)) prev[k] = base[k].slice(); }
+                }
+                _k4RxPending[key] = prev;
+                var myUid = String((_currentUser && _currentUser.id) || '');
+                var cur = prev[String(emoji)];
+                if (!cur) cur = prev[String(emoji)] = [];
+                if (remove) { var at = cur.indexOf(myUid); if (at >= 0) cur.splice(at, 1); }
+                else { if (cur.indexOf(myUid) < 0) cur.push(myUid); }
+                snap.item.reactions = prev;
+                _k4ApplyReactions(sc, messageId, prev);
+            } catch (eOpt) {}
+        }
         sendBg({
             type: 'msg_reaction',
-            scope: String(scope || 'k4'),
+            scope: sc,
             messageId: String(messageId),
             emoji: String(emoji),
             action: remove ? 'remove' : 'add'
@@ -3983,6 +4028,14 @@ _k4CheckPunishment();
     function _k4ApplyReactions(scope, messageId, reactions) {
         var mid = String(messageId || '').replace(/"/g, '');
         if (!mid) return;
+        /* 服务端权威帧到达：本地乐观快照作废 */
+        try {
+            for (var _pk in _k4RxPending) {
+                if (Object.prototype.hasOwnProperty.call(_k4RxPending, _pk) && _pk.indexOf(mid + '|') === 0) {
+                    delete _k4RxPending[_pk];
+                }
+            }
+        } catch (ePC) {}
         /* 同步进三份内存表，重渲染才有正确数据 */
         try {
             [_lastRenderedMessages, _lastRenderedDmMessages, _lastCommunityMsgs].forEach(function(list) {
@@ -4738,6 +4791,16 @@ _k4CheckPunishment();
                     rate_limited: '操作太频繁，请稍后再试'
                 };
                 showToast(_k4RMap[String(msg.code || '')] || String(msg.msg || '表情操作失败'));
+                /* ★ 乐观更新失败 → 回滚到服务端之前的快照 */
+                try {
+                    var _k4RbId = msg.messageId ? String(msg.messageId) : '';
+                    for (var _k4Rk in _k4RxPending) {
+                        if (!Object.prototype.hasOwnProperty.call(_k4RxPending, _k4Rk)) continue;
+                        if (_k4RbId && _k4Rk.indexOf(_k4RbId + '|') !== 0) continue;
+                        _k4ApplyReactions(msg.scope || 'k4', _k4Rk.split('|')[0], _k4RxPending[_k4Rk]);
+                        delete _k4RxPending[_k4Rk];
+                    }
+                } catch (eRb) {}
             } catch (eRj) {}
             return;
         }

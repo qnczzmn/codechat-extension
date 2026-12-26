@@ -3808,6 +3808,19 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
            同时透传 clientMessageId 供服务端幂等去重与 ack 对账。 */
         if (msg.file && msg.file.id) payload.file = { id: String(msg.file.id) };
         if (msg.clientMessageId) payload.clientMessageId = String(msg.clientMessageId);
+        /* ★★★ 2026-12-26 转发快照（SPEC-msgsuite §3.2）：这里曾把 forwardOf 整块丢掉，
+           导致前端带了 forwardOf 也到不了后端，服务端永远收不到转发请求
+           —— 表现就是「转发出去什么都没有、也查不到任何 forward 记录」。
+           只透传 { messageId, scope } 两个字段：正文一律服务端按 id 从原消息取，
+           绝不允许客户端随转发携带 text/image/blocks 等可伪造内容。 */
+        try {
+            if (msg.forwardOf && (msg.forwardOf.messageId || msg.forwardOf.id)) {
+                payload.forwardOf = {
+                    messageId: String(msg.forwardOf.messageId || msg.forwardOf.id || '').slice(0, 120),
+                    scope: String(msg.forwardOf.scope || 'chat')
+                };
+            }
+        } catch (eFwd) {}
         // ★ 2026-11-01 CC 层：从 pickcat 页面发起的发送 → 打 pickcat 脸（服务端验签后生效）
         //   令牌丢失（SW 冷启动竞态）时先即时从 storage 补一次，再发送——绝不让 pickcat 消息错挂 shequ 脸
         /* ★★ 2026-11-07 根治「没登编程猫却以编程猫身份发出」：
@@ -3862,6 +3875,15 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
         /* ★ 2026-12-26 文件附件：同 send_chat，只透传 id；clientMessageId 用于幂等对账 */
         if (msg.file && msg.file.id) dmPayload.file = { id: String(msg.file.id) };
         if (msg.clientMessageId) dmPayload.clientMessageId = String(msg.clientMessageId);
+        /* ★★★ 2026-12-26 转发快照：同 send_chat，只透传 { messageId, scope } */
+        try {
+            if (msg.forwardOf && (msg.forwardOf.messageId || msg.forwardOf.id)) {
+                dmPayload.forwardOf = {
+                    messageId: String(msg.forwardOf.messageId || msg.forwardOf.id || '').slice(0, 120),
+                    scope: String(msg.forwardOf.scope || 'chat')
+                };
+            }
+        } catch (eFwdD) {}
         // ★ CC 层 v2：同 send_chat——令牌丢失时即时从 storage 补（SW 冷启动竞态兜底）
         /* ★★ 2026-11-07 同 send_chat：pickcat 页私聊也绝不静默降级成 shequ */
         var _senderUrlPcDm = (sender && ((sender.tab && sender.tab.url) || sender.url)) || '';

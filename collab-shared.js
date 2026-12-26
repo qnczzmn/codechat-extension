@@ -19,6 +19,81 @@
 
     var SITE = CC_SERVER + '';
 
+    /* ══════════════════════════════════════════════════════════════
+       ★ 2026-12-26 文件附件白名单 + 上传（社区端与 K4 端共用一份）
+
+       为什么搬到这里：K4 输入区也要能发文件，而 K4 的 content script 与社区端
+       是两个独立注入条目，作用域互不相通 —— content.js 里的 _CM_FILE_EXTS 在
+       kitten4-collab.js 里根本读不到。各抄一份必然漂移（改一处漏一处，
+       白名单一旦两边不一致，用户会看到「社区能发、K4 说类型不支持」）。
+
+       安全底线不放宽：exe/ps1/sh/bat 等可执行仍禁止；前端只是预检，
+       真正的魔数校验与 8MB 上限在服务端。
+       ══════════════════════════════════════════════════════════════ */
+    var FILE_DOC = ['doc', 'docx', 'pdf', 'xls', 'xlsx', 'csv', 'ppt', 'pptx'];
+    var FILE_CODE = ['js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'java', 'c', 'h', 'cpp',
+        'cc', 'hpp', 'cs', 'go', 'rs', 'rb', 'php', 'swift', 'kt', 'lua',
+        'html', 'htm', 'css', 'scss', 'less', 'json', 'yml', 'yaml', 'toml', 'xml', 'sql',
+        'vue', 'svelte'];
+    var FILE_MEDIA = ['mp4', 'mp3', 'md', 'markdown', 'bcm', 'bcm4', 'txt'];
+    var FILE_EXTS = [].concat(FILE_DOC, FILE_CODE, FILE_MEDIA);
+    var FILE_MAX = 8 * 1024 * 1024;
+
+    function fileAcceptAttr() {
+        var p = [];
+        for (var i = 0; i < FILE_EXTS.length; i++) p.push('.' + FILE_EXTS[i]);
+        return p.join(',');
+    }
+    function fileExtOf(name) {
+        var n = String(name || '');
+        var i = n.lastIndexOf('.');
+        return i >= 0 ? n.slice(i + 1).toLowerCase() : '';
+    }
+    /* 后端错误码 → 人话。未知码回落服务端 msg，再回落通用文案。 */
+    function fileErrText(code, fallback) {
+        var M = {
+            file_too_large: '文件超过 8MB 上限',
+            file_type_rejected: '不支持这种文件类型',
+            file_mime_rejected: '文件类型与内容不符',
+            file_content_rejected: '文件内容校验未通过（疑似可执行文件改名）',
+            file_invalid: '文件无效',
+            rate_limited: '上传太频繁，请稍候再试',
+            storage_quota_exceeded: '存储空间不足，请先清理',
+            unauthorized: '登录已失效，请重新登录',
+            file_already_used: '该文件已被发送过'
+        };
+        return M[String(code || '')] || fallback || '文件上传失败';
+    }
+    /* 上传单文件 → { id, name, size, mime, ext, url, expireAt }
+       路径是 /chat/upload（图片走 /codemao/chat/upload，两者别混）。 */
+    function uploadFile(file) {
+        var fd = new FormData();
+        fd.append('file', file, file.name || ('file_' + Date.now()));
+        return fetch(CC_API + '/chat/upload', { method: 'POST', credentials: 'include', body: fd })
+            .then(function (r) {
+                return r.json().then(
+                    function (d) {
+                        if (d && (d.success === false || (d.code && !d.id))) {
+                            throw new Error(fileErrText(d.code, d.msg));
+                        }
+                        if (!d || !d.id) throw new Error((d && d.msg) || '上传失败');
+                        return d;
+                    },
+                    function () { throw new Error('上传失败（服务端返回异常）'); }
+                );
+            });
+    }
+    /* 前端预检（白名单 / 空文件 / 8MB）。返回 '' 表示通过，否则是人话原因。
+       服务端仍会独立校验，这里只为省一次白传与即时反馈。 */
+    function filePrecheck(file) {
+        if (!file) return '没有选择文件';
+        var ext = fileExtOf(file.name);
+        if (FILE_EXTS.indexOf(ext) < 0) return '不支持这种文件类型';
+        if (!file.size) return '空文件不能发送';
+        if (file.size > FILE_MAX) return '文件超过 8MB 上限';
+        return '';
+    }
+
     /* ★★★ dev324 修 CSP：本文件此前有 2 处 <img onerror="this.style.display='none'">，
        被页面 CSP（script-src 'self'，无 unsafe-inline）拒绝执行并刷错误。
        现在统一用 data-cc-imgfb="hide" 标记 + 捕获阶段 error 监听（addEventListener 合规）。 */
@@ -774,6 +849,9 @@
             '<div class="cm-msg-bubble"><div class="cm-msg-name">' + (o.name || '') + '</div>' +
             _body + '</div></div>' +
             '<div class="cm-msg-foot">' + (o.foot || '') + '</div>' +
+            /* ★ 2026-12-26 表情胶囊：与 foot 同一契约，必须在 .cm-msg-bubble **外面**。
+               由调用方算好 HTML 传进来（o.rx），共享层只管插在正确位置。 */
+            (o.rx || '') +
             '</div>';
     }
 
@@ -844,6 +922,95 @@
     }
 
     /* ══════════════════════════════════════════════════════════════
+       ★★★ 2026-12-26 表情互动（三端共用：公共频道 / 私聊 / 协作）
+
+       素材：assets/emoji/ 共 361 个 QQ 官方动图（本地打包，不走外网 CDN），
+       索引用 assets/emoji/index.json（id / f / kb / anim）。
+       必须已在 manifest 的 web_accessible_resources 放行
+       "assets/emoji/*.gif" 与 "assets/emoji/index.json"，否则页面里 <img>
+       会被静默拦截 —— 图不显示、控制台还可能不报错，这个坑很难查。
+
+       数据形状（与 SPEC-msgsuite.md 2.1 一致）：
+         msg.reactions = { "e100": ["<uid1>", "<uid2>"], ... }
+       键是表情 id，值是该表情的 uid 数组（每人每表情最多一个）。
+       ══════════════════════════════════════════════════════════════ */
+    var EMOJI_DIR = 'assets/emoji/';
+    /* 右键菜单默认露出的 8 个常用表情（按 id 数字序取的常用集合）:
+       微笑 / 呲牙 / 偷笑 / 赞 / 鼓掌 / 握手 / 爱心 / 疑问 */
+    var EMOJI_QUICK = ['e100', 'e103', 'e109', 'e179', 'e182', 'e190', 'e201', 'e212'];
+    var _emojiIndex = null;        /* [{id,f,kb,anim}] 全量索引，懒加载一次 */
+    var _emojiIndexLoading = false;
+    var _emojiIndexCbs = [];
+
+    function emojiUrl(id) {
+        var s = String(id || '').replace(/[^a-zA-Z0-9]/g, '');
+        if (!s) return '';
+        try { return chrome.runtime.getURL(EMOJI_DIR + s + '.gif'); } catch (e) { return ''; }
+    }
+    /* 懒加载索引：右键菜单第一次要「+」展开时才需要全量 361 个，
+       日常只渲染快捷 8 个 + 已有胶囊，不必一进页面就拉 JSON。 */
+    function loadEmojiIndex(cb) {
+        if (_emojiIndex) { try { cb(_emojiIndex); } catch (e) {} return; }
+        if (typeof cb === 'function') _emojiIndexCbs.push(cb);
+        if (_emojiIndexLoading) return;
+        _emojiIndexLoading = true;
+        function done(list) {
+            _emojiIndex = list || [];
+            _emojiIndexLoading = false;
+            var cbs = _emojiIndexCbs.slice();
+            _emojiIndexCbs.length = 0;
+            for (var i = 0; i < cbs.length; i++) { try { cbs[i](_emojiIndex); } catch (e) {} }
+        }
+        try {
+            var url = chrome.runtime.getURL(EMOJI_DIR + 'index.json');
+            fetch(url).then(function (r) { return r.json(); })
+                .then(function (j) { done(Array.isArray(j) ? j : []); })
+                ['catch'](function () { done([]); });
+        } catch (e) { done([]); }
+    }
+    /* 表情胶囊行：渲染在 .cm-msg-bubble **外面**（现有气泡契约，别塞进去）。
+       myUid 用于高亮「我点过」。返回 '' 表示这条消息没有任何表情。 */
+    function reactionsHtml(msg, myUid) {
+        try {
+            var r = msg && msg.reactions;
+            if (!r || typeof r !== 'object') return '';
+            var keys = [];
+            for (var k in r) {
+                if (!Object.prototype.hasOwnProperty.call(r, k)) continue;
+                var arr = r[k];
+                if (!arr || !arr.length) continue;
+                keys.push({ id: k, n: arr.length, mine: myUid != null && arr.indexOf(myUid) >= 0 });
+            }
+            if (!keys.length) return '';
+            /* 数量多的排前面，稳定：数量相同按 id 序 */
+            keys.sort(function (a, b) { return b.n - a.n || (a.id < b.id ? -1 : 1); });
+            var h = '<div class="cm-rx-row">';
+            for (var i = 0; i < keys.length; i++) {
+                var it = keys[i];
+                h += '<button type="button" class="cm-rx' + (it.mine ? ' cm-rx-mine' : '') + '"' +
+                    ' data-rx="' + escHtml(it.id) + '" title="' + escHtml(it.n + ' 人') + '">' +
+                    '<img class="cm-rx-ic" src="' + escHtml(emojiUrl(it.id)) + '" alt="" loading="lazy" decoding="async" width="16" height="16">' +
+                    '<span class="cm-rx-n">' + escHtml(String(it.n)) + '</span></button>';
+            }
+            return h + '</div>';
+        } catch (e) { return ''; }
+    }
+    /* 右键菜单顶部的表情条（8 个常用 + 「+」展开全量）。
+       onPick(emojiId) 由调用方接 WS。 */
+    function emojiBarHtml() {
+        var h = '<div class="cm-rx-bar"><div class="cm-rx-bar-list">';
+        for (var i = 0; i < EMOJI_QUICK.length; i++) {
+            var id = EMOJI_QUICK[i];
+            h += '<button type="button" class="cm-rx-pick" data-emoji="' + escHtml(id) + '" title="添加表情">' +
+                '<img src="' + escHtml(emojiUrl(id)) + '" alt="" loading="lazy" decoding="async" width="20" height="20"></button>';
+        }
+        h += '<button type="button" class="cm-rx-more" data-emoji-more="1" title="更多表情" aria-label="更多表情">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+            '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>';
+        return h + '</div><div class="cm-rx-more-panel" hidden></div></div>';
+    }
+
+    /* ══════════════════════════════════════════════════════════════
        ★★★ dev329 消息右键菜单（全端统一：content.js / kitten4-collab.js）
        黑色浮层 · SVG 线性图标 · 入场动画 · hover 只做亮度不变色。
        openMsgCtxMenu(e, msg, actions) —— actions: { mine, canRecall,
@@ -866,7 +1033,10 @@
             quote: '<path d="M10 11H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v6a4 4 0 0 1-4 4"/><path d="M20 11h-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v6a4 4 0 0 1-4 4"/>',
             recall: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
             report: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/>',
-            copy: '<rect width="13" height="13" x="9" y="9" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'
+            copy: '<rect width="13" height="13" x="9" y="9" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+            multi: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
+            del: '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>',
+            forward: '<polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/>'
         }[name] || '';
         return '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
     }
@@ -881,7 +1051,66 @@
         var _recall = actions.canRecall && msg.id;
         var _report = actions.canReport && msg.id;
         var _copy = actions.onCopy !== false;   // 默认给复制
-        if (!_quote && !_recall && !_report && !_copy) return;
+        /* 2026-12-26 新增两项：表情互动条（顶部）与「多选」 */
+        var _rx = !!(actions.onReaction && msg.id);
+        var _multi = !!(actions.onMultiSelect && msg.id);
+        if (!_quote && !_recall && !_report && !_copy && !_rx && !_multi) return;
+
+        /* ---- 顶部表情条（QQ 样式：8 个常用 + 「+」展开全量） ---- */
+        if (_rx) {
+            var barWrap = document.createElement('div');
+            barWrap.className = 'cm-ctx-rx';
+            barWrap.innerHTML = emojiBarHtml();
+            menu.appendChild(barWrap);
+            var listEl = barWrap.querySelector('.cm-rx-bar-list');
+            var moreBtn = barWrap.querySelector('.cm-rx-more');
+            var morePanel = barWrap.querySelector('.cm-rx-more-panel');
+            if (listEl) {
+                listEl.addEventListener('click', function (ev) {
+                    var b = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+                    if (!b) return;
+                    ev.preventDefault(); ev.stopPropagation();
+                    if (b.hasAttribute('data-emoji-more')) { _toggleMore(); return; }
+                    var id = b.getAttribute('data-emoji');
+                    if (!id) return;
+                    _ctxClose();
+                    try { actions.onReaction(msg, id); } catch (e5) {}
+                });
+            }
+            function _toggleMore() {
+                if (!morePanel) return;
+                if (!morePanel.hidden) { morePanel.hidden = true; if (moreBtn) moreBtn.classList.remove('cm-rx-more-on'); return; }
+                morePanel.hidden = false;
+                if (moreBtn) moreBtn.classList.add('cm-rx-more-on');
+                /* 全量 361 个懒加载，只在这一刻拉 JSON */
+                loadEmojiIndex(function (list) {
+                    if (!list.length) { morePanel.innerHTML = '<div class="cm-rx-empty">表情素材未加载</div>'; return; }
+                    var h = '';
+                    for (var i = 0; i < list.length; i++) {
+                        var it = list[i];
+                        if (!it || !it.id) continue;
+                        h += '<button type="button" class="cm-rx-pick" data-emoji="' + escHtml(it.id) + '" title="' + escHtml(it.id) + '">' +
+                            '<img src="' + escHtml(emojiUrl(it.id)) + '" alt="" loading="lazy" decoding="async" width="20" height="20"></button>';
+                    }
+                    morePanel.innerHTML = h;
+                    /* 展开后菜单变高，可能超出视口底部 —— 重新贴边 */
+                    _reposition();
+                });
+                _reposition();
+            }
+            if (morePanel) {
+                morePanel.addEventListener('click', function (ev) {
+                    var b = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+                    if (!b) return;
+                    var id = b.getAttribute('data-emoji');
+                    if (!id) return;
+                    ev.preventDefault(); ev.stopPropagation();
+                    _ctxClose();
+                    try { actions.onReaction(msg, id); } catch (e6) {}
+                });
+            }
+        }
+
         function _item(label, svgName, danger, fn, done) {
             var b = document.createElement('button');
             b.type = 'button';
@@ -908,17 +1137,24 @@
                 }
             } catch (e4) {}
         });
+        if (_multi) _item('多选', 'multi', false, function () { actions.onMultiSelect(msg); });
         if (_recall || _report) { var sep = document.createElement('div'); sep.className = 'cm-ctx-sep'; menu.appendChild(sep); }
         if (_recall) _item('撤回', 'recall', false, function () { actions.onRecall(msg); });
         if (_report) _item('举报', 'report', true, function () { actions.onReport(msg); });
         document.body.appendChild(menu);
-        /* 定位：优先鼠标右下方，右/下越界则翻转（菜单纯尺寸自算，不占布局） */
-        var mw = menu.offsetWidth || 128, mh = menu.offsetHeight || 40;
-        var x = (e && e.clientX) || 0, y = (e && e.clientY) || 0;
-        if (x + mw + 8 > window.innerWidth) x = Math.max(4, window.innerWidth - mw - 8);
-        if (y + mh + 8 > window.innerHeight) y = Math.max(4, window.innerHeight - mh - 8);
-        menu.style.left = x + 'px';
-        menu.style.top = y + 'px';
+        /* 定位：优先鼠标右下方，右/下越界则翻转（菜单纯尺寸自算，不占布局）。
+           抽成 _reposition 是因为表情「+」展开面板后菜单会变高，
+           必须重新贴边，否则「更多表情」一展开就顶出视口底部。 */
+        var _ax = (e && e.clientX) || 0, _ay = (e && e.clientY) || 0;
+        function _reposition() {
+            var mw = menu.offsetWidth || 128, mh = menu.offsetHeight || 40;
+            var x = _ax, y = _ay;
+            if (x + mw + 8 > window.innerWidth) x = Math.max(4, window.innerWidth - mw - 8);
+            if (y + mh + 8 > window.innerHeight) y = Math.max(4, window.innerHeight - mh - 8);
+            menu.style.left = x + 'px';
+            menu.style.top = y + 'px';
+        }
+        _reposition();
         _msgCtxEl = menu;
         /* 关闭时机：下一次点击（捕获阶段先于菜单内部 onclick 执行？
            不会 —— contains(e.target) 命中菜单内部时直接返回） */
@@ -926,6 +1162,325 @@
             document.addEventListener('click', _ctxOnDocClick, true);
             window.addEventListener('blur', _ctxClose);
         }, 0);
+    }
+
+    /* ══════════════════════════════════════════════════════════════
+       ★★★ 2026-12-26 多选模式（三端共用）
+
+       进入方式：右键菜单「多选」。进去之后每条消息左侧出现勾选框、
+       顶部「已选 N 条 / 取消」、底部功能抽屉浮出（批量删除 / 批量转发 / 复制）。
+
+       设计取舍：
+       · 用 body.cm-multi-on 这个 class 做全局开关，勾选框由 CSS 绝对定位生成，
+         不给每条消息插 DOM —— 消息列表会整块重渲染（新消息、轮询），
+         插进去的节点一刷新就没了，而 class 驱动的样式天然跟着新节点走。
+       · 选中状态存在 _multiSel（id → msg），重渲染后由 apply() 重新贴 class。
+       · 三端各自调用 attach()，把该端「拿当前可见消息」「发 WS」这两个动作注入进来，
+         共享层只管选择集与 UI，不认识 WS 协议细节。
+       ══════════════════════════════════════════════════════════════ */
+    var _multi = {
+        on: false,
+        sel: {},          /* messageId -> msg 对象 */
+        opts: null,       /* { getMessages, getScope, deleteMany, forwardMany, container } */
+        bar: null,
+        drawer: null
+    };
+
+    function _multiCount() {
+        var n = 0;
+        for (var k in _multi.sel) { if (Object.prototype.hasOwnProperty.call(_multi.sel, k)) n++; }
+        return n;
+    }
+    /* 把选中状态贴到 DOM 上。消息列表重渲染后必须重调一次。 */
+    function multiApply() {
+        var b = document.body;
+        if (b) {
+            if (_multi.on) b.classList.add('cm-multi-on');
+            else b.classList.remove('cm-multi-on');
+        }
+        var nodes = document.querySelectorAll('.cm-msg[data-mid]');
+        for (var i = 0; i < nodes.length; i++) {
+            var el = nodes[i];
+            var id = el.getAttribute('data-mid');
+            var on = !!(_multi.on && id && Object.prototype.hasOwnProperty.call(_multi.sel, id));
+            if (on) el.classList.add('cm-msg-checked');
+            else el.classList.remove('cm-msg-checked');
+            /* 勾选框节点按需补，不靠 CSS 生成（CSS 无法画 SVG 勾） */
+            var box = el.querySelector('.cm-msg-check');
+            if (_multi.on) {
+                if (!box) {
+                    box = document.createElement('span');
+                    box.className = 'cm-msg-check';
+                    box.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+                    el.appendChild(box);
+                }
+            } else if (box) {
+                try { box.remove(); } catch (e) {}
+            }
+        }
+        _multiSyncUI();
+    }
+
+    function _multiSyncUI() {
+        var n = _multiCount();
+        if (_multi.bar) {
+            var c = _multi.bar.querySelector('.cm-multi-count');
+            if (c) c.innerHTML = '已选 <b>' + n + '</b> 条';
+        }
+        if (_multi.drawer) {
+            var btns = _multi.drawer.querySelectorAll('.cm-bulk-btn');
+            for (var i = 0; i < btns.length; i++) {
+                if (n > 0) { btns[i].removeAttribute('aria-disabled'); btns[i].disabled = false; }
+                else { btns[i].setAttribute('aria-disabled', 'true'); btns[i].disabled = true; }
+            }
+        }
+    }
+
+    function _multiBuildUI(container) {
+        if (_multi.bar || !container) return;
+        /* 顶部工具条：插在消息容器之前（父节点里），跟着面板走 */
+        var bar = document.createElement('div');
+        bar.id = 'cm-multi-bar';
+        bar.innerHTML = '<span class="cm-multi-count">已选 <b>0</b> 条</span>' +
+            '<button type="button" class="cm-multi-cancel">取消</button>';
+        var cancel = bar.querySelector('.cm-multi-cancel');
+        if (cancel) cancel.onclick = function (ev) { ev.stopPropagation(); multiExit(); };
+        if (container.parentNode) container.parentNode.insertBefore(bar, container);
+        _multi.bar = bar;
+
+        /* 底部抽屉：消息容器之后，一排 SVG 按钮 */
+        var dr = document.createElement('div');
+        dr.id = 'cm-bulk-drawer';
+        dr.innerHTML =
+            '<button type="button" class="cm-bulk-btn" data-bulk="delete" aria-disabled="true" disabled>' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>' +
+            '<span>批量删除</span></button>' +
+            '<button type="button" class="cm-bulk-btn" data-bulk="forward" aria-disabled="true" disabled>' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></svg>' +
+            '<span>批量转发</span></button>' +
+            '<button type="button" class="cm-bulk-btn" data-bulk="copy" aria-disabled="true" disabled>' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="13" height="13" x="9" y="9" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>' +
+            '<span>复制</span></button>';
+        if (container.parentNode) container.parentNode.insertBefore(dr, container.nextSibling);
+        _multi.drawer = dr;
+
+        dr.addEventListener('click', function (ev) {
+            var b = ev.target && ev.target.closest ? ev.target.closest('.cm-bulk-btn') : null;
+            if (!b || b.disabled) return;
+            ev.preventDefault(); ev.stopPropagation();
+            var act = b.getAttribute('data-bulk');
+            if (act === 'copy') multiCopy();
+            else if (act === 'delete') multiDelete();
+            else if (act === 'forward') multiForward();
+        });
+    }
+
+    /* 点消息本体 = 切换选中（多选态下）。用捕获阶段，避免被气泡内的
+       链接/按钮/图片预览抢走；真正的交互元素上一律放过。 */
+    function _multiOnClick(ev) {
+        if (!_multi.on) return;
+        var t = ev.target;
+        if (!t || !t.closest) return;
+        /* 抽屉/工具条/浮层内部不处理 */
+        if (t.closest('#cm-bulk-drawer') || t.closest('#cm-multi-bar') || t.closest('#cm-fwd-picker')) return;
+        var el = t.closest('.cm-msg[data-mid]');
+        if (!el) return;
+        /* 图片查看器、下载按钮、链接这类明确要点的，多选态下也让它照常工作 */
+        if (t.closest('a[href]') || t.closest('.cm-file-dl') || t.closest('video') || t.closest('audio')) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        var id = el.getAttribute('data-mid');
+        if (!id) return;
+        if (Object.prototype.hasOwnProperty.call(_multi.sel, id)) delete _multi.sel[id];
+        else {
+            /* 从该端提供的消息表里找回原始 msg，供复制/转发取正文 */
+            var m = _multiLookup(id);
+            if (m) _multi.sel[id] = m;
+        }
+        multiApply();
+    }
+
+    function _multiLookup(id) {
+        try {
+            if (_multi.opts && typeof _multi.opts.getMessages === 'function') {
+                var list = _multi.opts.getMessages() || [];
+                for (var i = 0; i < list.length; i++) {
+                    if (list[i] && String(list[i].id) === String(id)) return list[i];
+                }
+            }
+        } catch (e) {}
+        /* 兜底：从 DOM 里取可见文本（拿不到原对象时至少能复制） */
+        var el = document.querySelector('.cm-msg[data-mid="' + String(id).replace(/"/g, '\\"') + '"]');
+        var txt = '';
+        if (el) {
+            var bub = el.querySelector('.cm-msg-bubble');
+            if (bub) txt = String(bub.textContent || '').trim();
+        }
+        return { id: String(id), text: txt };
+    }
+
+    function multiEnter(opts) {
+        if (!opts || !opts.container) return;
+        _multi.opts = opts;
+        _multi.sel = {};
+        _multi.on = true;
+        _multiBuildUI(opts.container);
+        if (_multi.bar) _multi.bar.setAttribute('data-open', '1');
+        if (_multi.drawer) _multi.drawer.setAttribute('data-open', '1');
+        document.addEventListener('click', _multiOnClick, true);
+        multiApply();
+    }
+    function multiExit() {
+        _multi.on = false;
+        _multi.sel = {};
+        try { document.removeEventListener('click', _multiOnClick, true); } catch (e) {}
+        if (_multi.bar) _multi.bar.removeAttribute('data-open');
+        if (_multi.drawer) _multi.drawer.removeAttribute('data-open');
+        multiApply();
+    }
+    function multiToggle(opts) {
+        if (_multi.on) multiExit();
+        else multiEnter(opts);
+    }
+    function _multiSortedSel() {
+        var arr = [];
+        for (var k in _multi.sel) {
+            if (Object.prototype.hasOwnProperty.call(_multi.sel, k)) arr.push(_multi.sel[k]);
+        }
+        /* 按时间序（老 → 新），复制与转发都要求这个顺序 */
+        arr.sort(function (a, b) {
+            return (Number(a && a.time) || 0) - (Number(b && b.time) || 0);
+        });
+        return arr;
+    }
+
+    /* ---- 复制：纯文本按时间序拼接 ---- */
+    function multiCopy() {
+        var arr = _multiSortedSel();
+        if (!arr.length) return;
+        var lines = [];
+        for (var i = 0; i < arr.length; i++) {
+            var m = arr[i] || {};
+            var who = String(m.senderName || m.senderNickname || m.nickname || '');
+            var txt = String(m.text || m.origText || '');
+            if (!txt && m.file && m.file.name) txt = '[文件] ' + m.file.name;
+            if (!txt && m.forward && m.forward.text) txt = String(m.forward.text);
+            lines.push(who ? (who + '：' + txt) : txt);
+        }
+        var out = lines.join('\n');
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(out);
+            else {
+                var ta = document.createElement('textarea');
+                ta.value = out;
+                ta.style.cssText = 'position:fixed;opacity:0;';
+                document.body.appendChild(ta); ta.select();
+                try { document.execCommand('copy'); } catch (e3) {}
+                ta.remove();
+            }
+        } catch (e4) {}
+        if (_multi.opts && typeof _multi.opts.toast === 'function') {
+            try { _multi.opts.toast('已复制 ' + arr.length + ' 条消息'); } catch (e5) {}
+        }
+    }
+
+    /* ---- 批量删除：交回该端发 WS（语义是「从我的视图删除」，不是撤回） ---- */
+    function multiDelete() {
+        var arr = _multiSortedSel();
+        if (!arr.length) return;
+        if (!_multi.opts || typeof _multi.opts.deleteMany !== 'function') return;
+        var ids = [];
+        for (var i = 0; i < arr.length; i++) ids.push(String(arr[i].id));
+        try { _multi.opts.deleteMany(ids); } catch (e) {}
+        multiExit();
+    }
+
+    /* ---- 批量转发：先选会话，再逐条发 ---- */
+    function multiForward() {
+        var arr = _multiSortedSel();
+        if (!arr.length) return;
+        if (!_multi.opts || typeof _multi.opts.forwardMany !== 'function') return;
+        if (!_multi.opts.listTargets) return;
+        var targets = [];
+        try { targets = _multi.opts.listTargets() || []; } catch (e) { targets = []; }
+        _openFwdPicker(targets, function (t) {
+            if (!t) return;
+            try { _multi.opts.forwardMany(arr, t); } catch (e2) {}
+            multiExit();
+        });
+    }
+
+    /* 转发的会话选择器（公共频道 / 各私聊 / 当前协作） */
+    function _openFwdPicker(targets, cb) {
+        var old = document.getElementById('cm-fwd-picker');
+        if (old) { try { old.remove(); } catch (e) {} }
+        var wrap = document.createElement('div');
+        wrap.id = 'cm-fwd-picker';
+        var box = document.createElement('div');
+        box.className = 'cm-fwd-box';
+        var head = document.createElement('div');
+        head.className = 'cm-fwd-head';
+        head.textContent = '转发到';
+        box.appendChild(head);
+        var list = document.createElement('div');
+        list.className = 'cm-fwd-list';
+        if (!targets.length) {
+            list.innerHTML = '<div class="cm-fwd-empty">没有可转发的会话</div>';
+        } else {
+            for (var i = 0; i < targets.length; i++) {
+                (function (t) {
+                    var b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'cm-fwd-item';
+                    var ic = t.kind === 'dm'
+                        ? '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'
+                        : (t.kind === 'k4'
+                            ? '<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>'
+                            : '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.9-.9L3 21l1.9-4.9A8.4 8.4 0 0 1 3 11.5 8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"/>');
+                    b.innerHTML = '<span class="cm-fwd-ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ic + '</svg></span>' +
+                        '<span class="cm-fwd-name">' + escHtml(t.name || '未命名') + '</span>';
+                    b.onclick = function (ev) {
+                        ev.stopPropagation();
+                        try { wrap.remove(); } catch (e3) {}
+                        cb(t);
+                    };
+                    list.appendChild(b);
+                })(targets[i]);
+            }
+        }
+        box.appendChild(list);
+        var foot = document.createElement('div');
+        foot.className = 'cm-fwd-foot';
+        var cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'cm-fwd-cancel';
+        cancel.textContent = '取消';
+        cancel.onclick = function (ev) {
+            ev.stopPropagation();
+            try { wrap.remove(); } catch (e4) {}
+            cb(null);
+        };
+        foot.appendChild(cancel);
+        box.appendChild(foot);
+        wrap.appendChild(box);
+        wrap.addEventListener('click', function (ev) {
+            if (ev.target !== wrap) return;
+            try { wrap.remove(); } catch (e5) {}
+            cb(null);
+        });
+        document.body.appendChild(wrap);
+        var first = list.querySelector('.cm-fwd-item');
+        if (first && first.focus) { try { first.focus(); } catch (e6) {} }
+    }
+
+    /* 转发气泡顶部来源行。text 已由调用方 escHtml 处理前先传原始值即可。 */
+    function forwardHeadHtml(fwd) {
+        if (!fwd) return '';
+        var from = String(fwd.fromName || '未知');
+        return '<div class="cm-fwd-head">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+            '<polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></svg>' +
+            '<span class="cm-fwd-from">转发 · 来自 ' + escHtml(from) + '</span></div>';
     }
 
     window.CCShared = {
@@ -944,13 +1499,31 @@
         blockBubbleHtml: blockBubbleHtml,
         setInsertEnabled: setInsertEnabled,
         insertEnabled: insertEnabled,
+        FILE_EXTS: FILE_EXTS,
+        FILE_MAX: FILE_MAX,
+        fileAcceptAttr: fileAcceptAttr,
+        fileExtOf: fileExtOf,
+        fileErrText: fileErrText,
+        uploadFile: uploadFile,
+        filePrecheck: filePrecheck,
+        emojiUrl: emojiUrl,
+        loadEmojiIndex: loadEmojiIndex,
+        reactionsHtml: reactionsHtml,
+        forwardHeadHtml: forwardHeadHtml,
+        multiEnter: multiEnter,
+        multiExit: multiExit,
+        multiToggle: multiToggle,
+        multiApply: multiApply,
+        multiIsOn: function () { return _multi.on; },
         _fixLocalRefs: _fixLocalRefs,
         _fixDupIds: _fixDupIds,
         blockXmlOf: blockXmlOf,
         blockVarsOf: blockVarsOf,
         blockPreviewOpen: blockPreviewOpen,
         blockPreviewClose: blockPreviewClose,
-        notifLink: notifLink
+        input: input,
+        select: select,
+        action: action
     };
 })();
 

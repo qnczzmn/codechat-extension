@@ -443,6 +443,10 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
         var textHtml = (msg.quote ? _cmQuoteHtml(msg.quote) : '') + '<div class="cm-msg-text">'+tx+'</div>';
         // ★ 2026-09-24：私聊页之前**根本没渲染 block**（公共/项目两条路都渲染了，就私聊漏了）
         if (msg.block) { try { textHtml = window.CCShared.blockBubbleHtml(msg.block) + textHtml; } catch (e) {} }
+        /* ★ 2026-12-26 转发消息：气泡内顶部一行淡色「转发 · 来自 XXX」（三端统一） */
+        if (msg.forward && window.CCShared && window.CCShared.forwardHeadHtml) {
+            textHtml = window.CCShared.forwardHeadHtml(msg.forward) + textHtml;
+        }
         if (msg.image) textHtml += '<div class="cm-msg-image-wrap"><img src="'+_cmSafeImg(msg.image)+'" class="cm-msg-image k4-img" loading="lazy"></div>';
         if (msg.workCard) textHtml += _k4CardHtml(msg.workCard);
         var nameHtml = '<div class="cm-msg-name">'+escHtml(msg.senderName || '?')+( msg.senderProvider === 'pickcat' ? _k4PcBadgeHtml(msg) : ( _showBadge ? badgeHtml(bi.level) : ''))+(_ccSrcIconHtml ? _ccSrcIconHtml(msg.senderProvider) : '')+'</div>';
@@ -460,6 +464,13 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
             }
         }
         wrap.appendChild(foot);
+        /* ★ 2026-12-26 表情胶囊（气泡外面，与 foot 同一契约） */
+        try {
+            if (msg.reactions && window.CCShared && window.CCShared.reactionsHtml) {
+                var _dmRxH = window.CCShared.reactionsHtml(msg, String(myId || ''));
+                if (_dmRxH) wrap.insertAdjacentHTML('beforeend', _dmRxH);
+            }
+        } catch (eRxH) {}
         /* ★ dev329：右键 → 统一消息菜单 */
         try {
             if (msg.id) {
@@ -480,11 +491,29 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
                         },
                         onReport: function (m) { openK4ReportPanel(m.id); },
                         onQuote: function (m) { _cmSetQuote(_cmQuoteStore[String(m.id)] || { id: String(m.id), name: msg.senderName || '', text: String(m.origText || m.text || ''), image: !!m.image }); },
-                        copyText: String(msg.origText || msg.text || '')
+                        copyText: String(msg.origText || msg.text || ''),
+                        onReaction: function (m, emoji) {
+                            _k4SendReaction('dm', m.id, emoji, !!(m.reactions && m.reactions[emoji] && m.reactions[emoji].length));
+                        },
+                        onMultiSelect: function () { _k4EnterMultiMode('cm-dm-messages', 'dm'); }
                     });
                 });
             }
         } catch (eCtx) {}
+        /* 表情胶囊点击 = toggle */
+        try {
+            var _k4RxRow = wrap.querySelector('.cm-rx-row');
+            if (_k4RxRow) {
+                _k4RxRow.addEventListener('click', function (ev) {
+                    var b = ev.target && ev.target.closest ? ev.target.closest('.cm-rx') : null;
+                    if (!b) return;
+                    ev.preventDefault(); ev.stopPropagation();
+                    var id = b.getAttribute('data-rx');
+                    if (!id) return;
+                    _k4SendReaction('dm', msg.id, id, b.classList.contains('cm-rx-mine'));
+                });
+            }
+        } catch (eK4Rx) {}
         return wrap;
     }
     var _todoPollCount = 0; // 待办轮询计数器
@@ -928,12 +957,23 @@ _k4CheckPunishment();
             '<div id="k4-myb-panel" style="display:none;flex:1;overflow-y:auto;padding:0;" class="myb-panel-host"></div>' +
             '<div id="cm-community-messages" style="display:none;flex:1;overflow-y:auto;padding:10px 12px;"></div>' +
             '<div id="cm-chat-input-area"><div id="cm-quote-bar"><span class="cm-quote-bar-title">引用</span><span id="cm-quote-bar-text"></span><span id="cm-quote-bar-cancel" title="取消引用">&times;</span></div><div id="cm-chat-input-wrap">' +
-                '<button id="cm-search-btn" type="button" title="搜索消息（协作 / 私聊 / 社区）"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line></svg></button>' +
-                '<button id="cm-mention-btn" type="button" title="提及协作者 @">@</button>' +
-                '<button id="cm-image-btn" type="button" title="发送图片"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg></button>' +
-                '<button id="cm-myblocks-btn" type="button" title="发送「我的积木」里的积木段"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg></button>' +
+                /* ★ 2026-12-26 用户要求：K4 输入区四个并列按钮（搜索 / @ / 图片 / 积木）
+                   合并成一个「+」按钮，点开是上拉抽屉 —— 与社区端 content.js 完全同构，
+                   复用 chat.css 里已有的 cm-plus-* 规则，绝不另写一套（两套必然漂移）。
+                   K4 端抽屉四项：图片 / 文件 / 积木 / 全站搜索。
+                   ★ 刻意不含「提某人」：用户 12-26 明确说过 K4 端不要这项。 */
+                '<button id="cm-plus-btn" type="button" title="更多功能" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></button>' +
                 '<textarea id="cm-chat-input" rows="1" placeholder="按Enter发送消息（最长2000字）" title="Enter 发送，Shift+Enter 换行（最长 2000 字）" maxlength="2000"></textarea>' +
                 '<input type="file" id="cm-image-input" accept="image/*" style="display:none;">' +
+                '<input type="file" id="cm-file-input" style="display:none;">' +
+                '</div>' +
+                '<div id="cm-plus-drawer" class="cm-plus-drawer">' +
+                ' <div class="cm-plus-grid">' +
+                '  <button type="button" class="cm-plus-item" data-plus="image"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg></span><span class="cm-plus-label">图片</span></button>' +
+                '  <button type="button" class="cm-plus-item" data-plus="file"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg></span><span class="cm-plus-label">文件</span></button>' +
+                '  <button type="button" class="cm-plus-item" data-plus="myblocks"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.5V6.5A3 3 0 0 1 6.5 3.5h11a3 3 0 0 1 3 3v3z"></path><path d="M3.5 12.5h5v2h7v-2h5v5A3 3 0 0 1 17.5 20.5h-11a3 3 0 0 1-3-3z"></path></svg></span><span class="cm-plus-label">积木</span></button>' +
+                '  <button type="button" class="cm-plus-item" data-plus="search"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line></svg></span><span class="cm-plus-label">全站搜索</span></button>' +
+                ' </div>' +
                 '</div>' +
                 '<div id="cm-mention-panel">' +
                 ' <div id="cm-mention-search-wrap"><input id="cm-mention-search" placeholder="搜索协作者..."></div>' +
@@ -1090,10 +1130,80 @@ _k4CheckPunishment();
         window._k4GrowInput = _k4GrowInput;
         if (inp) { inp.addEventListener('input', _k4GrowInput); inp.addEventListener('focus', _k4GrowInput); }
         _k4GrowInput();
+        /* ══════════════════════════════════════════════════════════════
+           ★ 2026-12-26「+」抽屉（与社区端 content.js 的 _cmTogglePlus 同构）
+           状态用 data-open 判定，不用 display —— 收起动画播放期间 display
+           仍是 block（等动画跑完才置 none），用 display 会把「收起中再点一次」
+           误判成「已打开」而再关一次，结果是快速双击永远打不开。
+           ══════════════════════════════════════════════════════════════ */
+        var _K4_PLUS_MS = 260;      /* 展开动画时长，与 chat.css 的 cmPlusDrawerIn 对齐 */
+        var _K4_PLUS_OUT_MS = 180;  /* 收起动画更快，避免拖沓 */
+        var _k4PlusHideTimer = null; /* 收起动画结束才 display:none；必须可取消，
+                                        否则「快速收起又打开」时旧定时器会把刚展开的抽屉关掉 */
+        function _k4PlusEls() {
+            return {
+                drawer: document.getElementById('cm-plus-drawer'),
+                btn: document.getElementById('cm-plus-btn')
+            };
+        }
+        function _k4ClosePlus() {
+            var e = _k4PlusEls();
+            var drawer = e.drawer, btn = e.btn;
+            if (!drawer) return;
+            if (drawer.style.display === 'none' || !drawer.style.display) {
+                if (btn) btn.setAttribute('aria-expanded', 'false');
+                return;
+            }
+            drawer.removeAttribute('data-open');
+            drawer.setAttribute('data-closing', '1');
+            if (btn) btn.setAttribute('aria-expanded', 'false');
+            if (_k4PlusHideTimer) clearTimeout(_k4PlusHideTimer);
+            _k4PlusHideTimer = setTimeout(function() {
+                _k4PlusHideTimer = null;
+                /* 期间若已被重新打开（data-open 回来了），就不要隐藏 */
+                if (drawer.hasAttribute('data-open')) { drawer.removeAttribute('data-closing'); return; }
+                drawer.style.display = 'none';
+                drawer.removeAttribute('data-closing');
+            }, _K4_PLUS_OUT_MS);
+            /* 面板收起后消息区可用高度变大，把视图拉回底部，别留空白 */
+            try {
+                var pane = _k4ActiveMsgPane();
+                if (pane) setTimeout(function() { pane.scrollTop = pane.scrollHeight; }, _K4_PLUS_OUT_MS);
+            } catch (eS) {}
+        }
+        function _k4TogglePlus() {
+            var e = _k4PlusEls();
+            var drawer = e.drawer, btn = e.btn;
+            if (!drawer) return;
+            var open = drawer.hasAttribute('data-open');
+            if (open) { _k4ClosePlus(); return; }
+            /* 收起动画还没跑完就重新点开：先撤掉 closing，别让两个动画打架 */
+            if (_k4PlusHideTimer) { clearTimeout(_k4PlusHideTimer); _k4PlusHideTimer = null; }
+            drawer.removeAttribute('data-closing');
+            drawer.style.display = 'block';
+            drawer.setAttribute('data-open', '1');
+            if (btn) btn.setAttribute('aria-expanded', 'true');
+            /* 展开会压缩消息区，等动画跑完再滚到底，否则 max-height 还在动，滚到的不是最终位置 */
+            try {
+                var pane = _k4ActiveMsgPane();
+                if (pane) setTimeout(function() { pane.scrollTop = pane.scrollHeight; }, _K4_PLUS_MS);
+            } catch (eS2) {}
+        }
+        window._k4TogglePlus = _k4TogglePlus;
+        window._k4ClosePlus = _k4ClosePlus;
+        /* 当前可见的消息容器（协作 / 私聊 / 社区三个 pane 轮换），滚底要用对的那一个 */
+        function _k4ActiveMsgPane() {
+            var ids = ['cm-chat-messages', 'cm-dm-messages', 'cm-community-messages'];
+            for (var i = 0; i < ids.length; i++) {
+                var el = document.getElementById(ids[i]);
+                if (!el) continue;
+                var cs = getComputedStyle(el);
+                if (cs.display !== 'none' && el.offsetParent !== null) return el;
+            }
+            return document.getElementById('cm-chat-messages');
+        }
         // ★ 2026-09-19：私聊置顶 / 免打扰 + 搜索 / 日志入口
         (function initK4Extras() {
-            var sBtn = document.getElementById('cm-search-btn');
-            if (sBtn) sBtn.onclick = _k4OpenSearch;
             var sClose = document.getElementById('k4-search-close');
             if (sClose) sClose.onclick = _k4CloseSearch;
             var sInp = document.getElementById('k4-search-input');
@@ -1169,6 +1279,11 @@ _k4CheckPunishment();
                 if (e.key === 'Escape') { _closeMentionPanel(); return; }
             }
             if (e.key==='Enter'&&!e.shiftKey) {
+                /* ★ 2026-12-26 抽屉展开时按 Enter 绝不能发消息（社区端同款 bug 一起修）。
+                   判定用 data-open（与 _k4TogglePlus 同一权威状态），不用 display ——
+                   收起动画期间 display 仍是 block，会误判成打开。 */
+                var _pEl = document.getElementById('cm-plus-drawer');
+                if (_pEl && _pEl.hasAttribute('data-open')) { e.preventDefault(); return; }
                 e.preventDefault();
                 if (_mentionOpen) { _selectMention(); return; }
                 if(_activeTab==='todo'){ createTodo(); return; }
@@ -1177,12 +1292,13 @@ _k4CheckPunishment();
             }
         };
         inp.oninput = function() { _checkMention(); };
-        // @ 按钮：手动打开面板（协作者名单）
-        var k4MentionBtn = document.getElementById('cm-mention-btn');
-        if (k4MentionBtn) k4MentionBtn.onclick = function() { _openMentionPanel('collab', '', -1); };
+        // @ 按钮已并入「+」抽屉；K4 端抽屉刻意不含「提某人」（用户 12-26 明确要求），
+        // 但输入框里手打 @ 仍会弹协作者面板（_checkMention），这条能力保留。
 
         // 图片：选图 / 粘贴 → 上传 → send_chat / send_dm 带 image
-        var k4ImageBtn = document.getElementById('cm-image-btn');
+        // ★ 2026-12-26 原 #cm-image-btn 已并入「+」抽屉，改成抽屉项；
+        //   变量名保留 k4ImageBtn 语义（现在指向抽屉项），上传中变灰仍走它。
+        var k4ImageBtn = document.querySelector('#cm-plus-drawer .cm-plus-item[data-plus="image"]');
         var k4ImageInput = document.getElementById('cm-image-input');
         function _sendK4ImageFile(file) {
             if (!file) return;
@@ -1228,7 +1344,8 @@ _k4CheckPunishment();
         }
         _k4SendImageFile = _sendK4ImageFile;   // ★ 2026-09-23：暴露给「把积木拖到按钮」功能复用（自动按当前 tab 路由社区/私聊/协作）
         if (k4ImageBtn && k4ImageInput) {
-            k4ImageBtn.onclick = function() { k4ImageInput.click(); };
+            /* 抽屉项：先收起抽屉再开系统选择框，否则选择框关掉后抽屉还挂着，看着像卡住 */
+            k4ImageBtn.onclick = function() { _k4ClosePlus(); k4ImageInput.click(); };
             k4ImageInput.onchange = function(e) {
                 var file = e.target.files && e.target.files[0];
                 if (file) _sendK4ImageFile(file);
@@ -1255,6 +1372,120 @@ _k4CheckPunishment();
             }, true);
         }
 
+        /* ══════════════════════════════════════════════════════════════
+           ★ 2026-12-26「+」抽屉：文件项 / 积木项 / 全站搜索项 / 加号按钮
+           文件是 K4 端新增能力（此前 K4 只能发图片和积木）。
+           白名单与上传走 CCShared（与社区端同一份，避免两边漂移）。
+           ══════════════════════════════════════════════════════════════ */
+        (function initK4PlusDrawer() {
+            var drawer = document.getElementById('cm-plus-drawer');
+            var plusBtn = document.getElementById('cm-plus-btn');
+            if (!drawer || !plusBtn) return;
+            plusBtn.onclick = function(ev) {
+                if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+                _k4TogglePlus();
+            };
+            /* Esc 关闭。用捕获阶段并在打开时吞掉，避免同时触发别的 Esc 逻辑（如搜索框） */
+            document.addEventListener('keydown', function(ev) {
+                if (ev.key !== 'Escape') return;
+                if (!drawer.hasAttribute('data-open')) return;
+                ev.stopPropagation();
+                _k4ClosePlus();
+            }, true);
+
+            /* ---- 全站搜索 ---- */
+            var searchItem = drawer.querySelector('.cm-plus-item[data-plus="search"]');
+            if (searchItem) searchItem.onclick = function() { _k4ClosePlus(); _k4OpenSearch(); };
+
+            /* ---- 积木 ---- */
+            var mbItem = drawer.querySelector('.cm-plus-item[data-plus="myblocks"]');
+            if (mbItem) mbItem.onclick = function() {
+                _k4ClosePlus();
+                /* 选发逻辑在模块作用域（openMyBlocksPicker 挂在 window 上），
+                   抽屉这里跨作用域，只调入口，不重复实现一份。 */
+                if (typeof window._k4OpenMyBlocksPicker === 'function') window._k4OpenMyBlocksPicker();
+                else showToast('积木库还没准备好，请稍后再试');
+            };
+
+            /* ---- 文件 ---- */
+            var fileItem = drawer.querySelector('.cm-plus-item[data-plus="file"]');
+            var fileInput = document.getElementById('cm-file-input');
+            if (!fileItem || !fileInput) return;
+            var S = window.CCShared;
+            /* 让系统文件对话框直接灰掉不支持的类型 —— 用户要求「在文件窗口内就做限制」 */
+            try { if (S && S.fileAcceptAttr) fileInput.setAttribute('accept', S.fileAcceptAttr()); } catch (eA) {}
+            fileItem.onclick = function() {
+                if (fileInput.__k4Busy) { showToast('文件正在上传，请稍候'); return; }
+                _k4ClosePlus();
+                fileInput.click();
+            };
+            fileInput.onchange = function(ev) {
+                var f = (ev.target.files && ev.target.files[0]) || null;
+                if (!f) { fileInput.value = ''; return; }
+                if (fileInput.__k4Busy) { showToast('文件正在上传，请稍候'); fileInput.value = ''; return; }
+                if (!S || !S.uploadFile) { showToast('文件发送组件未加载，请刷新页面'); fileInput.value = ''; return; }
+                /* 前端预检：白名单 / 空文件 / 8MB。服务端仍会独立校验（含魔数） */
+                var bad = S.filePrecheck ? S.filePrecheck(f) : '';
+                if (bad) { showToast(bad); fileInput.value = ''; return; }
+                if (_k4MutedUntil && (_k4MutedUntil === 0 || _k4MutedUntil > Date.now())) {
+                    _k4SetMuted(_k4MutedUntil, _k4MuteReason, _k4MuteType);
+                    fileInput.value = '';
+                    return;
+                }
+                fileInput.__k4Busy = true;
+                fileItem.style.opacity = '0.5';
+                fileItem.style.pointerEvents = 'none';
+                showToast('正在上传 ' + (f.name || '文件') + ' …');
+                S.uploadFile(f).then(function(d) {
+                    _k4SendFileMeta({
+                        id: String(d.id),
+                        name: String(d.name || f.name || '文件'),
+                        size: Number(d.size) || f.size || 0,
+                        mime: String(d.mime || f.type || ''),
+                        ext: String(d.ext || (S.fileExtOf ? S.fileExtOf(f.name) : '')),
+                        url: String(d.url || ''),
+                        expireAt: Number(d.expireAt) || 0
+                    });
+                })['catch'](function(err) {
+                    showToast((err && err.message) ? err.message : '文件上传失败，请重试');
+                }).then(function() {
+                    fileInput.__k4Busy = false;
+                    fileItem.style.opacity = '';
+                    fileItem.style.pointerEvents = '';
+                    fileInput.value = '';
+                });
+            };
+        })();
+
+        /* 按当前所在面板（社区 / 私聊 / 协作）把文件附件发出去。
+           与图片同一套路由，只是字段换成 file（服务端只认 file.id，其余权威取库）。 */
+        function _k4SendFileMeta(meta) {
+            if (!meta || !meta.id) { showToast('文件上传结果异常'); return; }
+            var _cmq = _cmQuote; _cmClearQuote();
+            var payload = { id: meta.id };
+            if (_activeTab === 'community') {
+                sendBg({ type: 'send_chat', text: '', file: payload, quote: _cmq }, function(d) {
+                    if (d && d.success) { setTimeout(loadCommunityMessages, 500); showToast('文件已发送'); }
+                    else showToast('发送失败');
+                });
+            } else if (_dmActiveUserId) {
+                sendBg({ type: 'send_dm', text: '', file: payload, to: _dmActiveUserId, quote: _cmq }, function(d) {
+                    if (d && d.success) showToast('文件已发送');
+                    else showToast('发送失败');
+                });
+            } else {
+                /* 协作聊天（项目群聊）走 kitten4_send_message —— 与图片同一条路由，
+                   别误用 send_chat，否则会跑到社区公共频道去。 */
+                var _cu2 = _currentUser || { id: '', nickname: '我', avatar: '' };
+                sendBg({ type: 'kitten4_send_message', projectId: _projectId,
+                    senderId: _cu2.id, senderName: _cu2.nickname, senderAvatar: _cu2.avatar,
+                    text: '', file: payload, quote: _cmq }, function(d) {
+                    if (d && d.success) { setTimeout(function() { try { loadMessages(); } catch(e) {} }, 500); showToast('文件已发送'); }
+                    else showToast('发送失败');
+                });
+            }
+        }
+
         // 面板内搜索框
         var k4PanelSearch = document.getElementById('cm-mention-search');
         if (k4PanelSearch) k4PanelSearch.oninput = function() { _renderMentionPanel(); };
@@ -1262,7 +1493,10 @@ _k4CheckPunishment();
         document.addEventListener('click', function(e) {
             if (!_mentionOpen) return;
             var panel = document.getElementById('cm-mention-panel');
-            if (panel && !panel.contains(e.target) && e.target.id !== 'cm-mention-btn') _closeMentionPanel();
+            /* 原判定要排除 @ 按钮本身（点它不该关面板）；该按钮已并入「+」抽屉，
+               #cm-plus-btn 同理排除，否则点加号会先把 @ 面板关掉再开抽屉，看着像闪一下。 */
+            if (panel && !panel.contains(e.target) &&
+                e.target.id !== 'cm-plus-btn' && !(e.target.closest && e.target.closest('#cm-plus-btn'))) _closeMentionPanel();
         });
         // 待办独立输入框
         var todoInp = document.getElementById('k4-todo-input');
@@ -2536,8 +2770,15 @@ _k4CheckPunishment();
             if (ks.length > 400) { for (var i = 0; i < 200; i++) delete _cmQuoteStore[ks[i]]; }
         } catch(e) {}
     }
-    function _cmQuoteHtml(q) { return window.CCShared.quoteHtml(q); }
-    function _cmQuoteBtnHtml(msg) { return window.CCShared.quoteBtnHtml(msg); }
+    /* ★ 2026-12-26 防御：CCShared 未就绪时不能抛错（会让整条消息渲染失败） */
+    function _cmQuoteHtml(q) {
+        try { return (window.CCShared && window.CCShared.quoteHtml) ? window.CCShared.quoteHtml(q) : ''; }
+        catch (e) { return ''; }
+    }
+    function _cmQuoteBtnHtml(msg) {
+        try { return (window.CCShared && window.CCShared.quoteBtnHtml) ? window.CCShared.quoteBtnHtml(msg) : ''; }
+        catch (e) { return ''; }
+    }
     function _cmSetQuote(q) {
         _cmQuote = { id: String((q && q.id) || ''), name: String((q && q.name) || ''), text: _cmQuoteSummary(q), image: !!(q && q.image) };
         var bar = document.getElementById('cm-quote-bar');
@@ -2679,12 +2920,17 @@ _k4CheckPunishment();
                 tx += '<div class="cm-msg-image-wrap"><img src="'+_cmSafeImg(msg.image)+'" class="cm-msg-image k4-img" loading="lazy"></div>';
             }
             if (msg.workCard) tx += _k4CardHtml(msg.workCard);
+            /* ★ 2026-12-26 转发气泡来源行（协作端） */
+            if (msg.forward && window.CCShared && window.CCShared.forwardHeadHtml) {
+                tx = window.CCShared.forwardHeadHtml(msg.forward) + tx;
+            }
             /* ★ dev329：撤回/引用/举报移入右键菜单，底栏只留时间 */
             h += window.CCShared.msgBlockHtml({
                 mine: mine, avatar: av, block: msg.block,
                 name: escHtml(msg.senderName)+(showMsgBadge?badgeHtml(bi.level):''),
                 body: '<div class="cm-msg-text">'+tx+'</div>',
                 foot: '<span class="cm-msg-time">'+formatTime(msg.time)+'</span>',
+                rx: (window.CCShared.reactionsHtml ? window.CCShared.reactionsHtml(msg, String(myId || '')) : ''),
                 ctx: { mine: mine, canRecall: mine && msg.id && (Date.now() - msg.time < 120000), canReport: !mine && msg.id, msg: msg }
             });
         });
@@ -3037,6 +3283,10 @@ _k4CheckPunishment();
             var tx = (msg.quote ? _cmQuoteHtml(msg.quote) : '') + escHtml(msg.text||'');
             if (msg.image) tx += '<div class="cm-msg-image-wrap"><img src="'+_cmSafeImg(msg.image)+'" class="cm-msg-image k4-img" loading="lazy"></div>';
             if (msg.workCard) tx += _k4CardHtml(msg.workCard);
+            /* ★ 2026-12-26 转发气泡来源行（三端统一） */
+            if (msg.forward && window.CCShared && window.CCShared.forwardHeadHtml) {
+                tx = window.CCShared.forwardHeadHtml(msg.forward) + tx;
+            }
             if (msg.recalled) { h += '<div class="cm-msg-recalled"><span class="cm-recalled-text">消息已撤回</span></div>'; return; }
             // DM消息过滤（带 to 字段的是私聊，绝不能进公共频道）
             if (msg.to) return;
@@ -3048,6 +3298,7 @@ _k4CheckPunishment();
                 name: escHtml(msg.senderName||'?') + (_showBadge ? badgeHtml(bi.level) : ''),
                 body: '<div class="cm-msg-text">'+tx+'</div>',
                 foot: '<span class="cm-msg-time">'+formatTime(msg.time)+'</span>',
+                rx: (window.CCShared.reactionsHtml ? window.CCShared.reactionsHtml(msg, String(myId || '')) : ''),
                 ctx: { mine: mine, canRecall: mine && msg.id && (Date.now() - (msg.time || Date.now()) < 120000), canReport: !mine && msg.id, msg: msg }
             });
         });
@@ -3681,10 +3932,147 @@ _k4CheckPunishment();
                 },
                 onReport: function (m) { openK4ReportPanel(m.id); },
                 onQuote: function (m) { _cmSetQuote(_cmQuoteStore[String(m.id)] || { id: String(m.id), name: msg.senderName || '', text: String(m.origText || m.text || ''), image: !!m.image }); },
-                copyText: String(msg.origText || msg.text || '')
+                copyText: String(msg.origText || msg.text || ''),
+                /* ★ 2026-12-26 表情互动 + 多选（按容器判断作用域：协作 / 社区 / 私聊） */
+                onReaction: function (m, emoji) {
+                    _k4SendReaction(_k4ScopeOfContainer(container), m.id, emoji,
+                        !!(m.reactions && m.reactions[emoji] && m.reactions[emoji].length));
+                },
+                onMultiSelect: function () { _k4EnterMultiMode(container.id, _k4ScopeOfContainer(container)); }
             });
         });
+        /* 表情胶囊点击 = toggle（容器级委托，重渲染无需重绑） */
+        container.addEventListener('click', function (e) {
+            var b = e.target && e.target.closest ? e.target.closest('.cm-rx') : null;
+            if (!b) return;
+            var row = b.closest('.cm-msg[data-mid]');
+            if (!row) return;
+            e.preventDefault(); e.stopPropagation();
+            var id = b.getAttribute('data-rx');
+            if (!id) return;
+            _k4SendReaction(_k4ScopeOfContainer(container), row.getAttribute('data-mid'), id,
+                b.classList.contains('cm-rx-mine'));
+        });
     }
+
+    /* 容器 → WS 作用域。协作频道是项目群聊，走 kitten4_send_message 那套。 */
+    function _k4ScopeOfContainer(container) {
+        var id = (container && container.id) || '';
+        if (id === 'cm-community-messages') return 'chat';
+        if (id === 'cm-dm-messages') return 'dm';
+        return 'k4';
+    }
+
+    /* ══════════════════════════════════════════════════════════════
+       ★ 2026-12-26 表情互动 / 多选 / 批量删除（K4 侧）
+       WS 契约与社区端完全一致（docs/SPEC-msgsuite.md 第 2 节）。
+       ══════════════════════════════════════════════════════════════ */
+    function _k4SendReaction(scope, messageId, emoji, remove) {
+        if (!messageId || !emoji) return;
+        sendBg({
+            type: 'msg_reaction',
+            scope: String(scope || 'k4'),
+            messageId: String(messageId),
+            emoji: String(emoji),
+            action: remove ? 'remove' : 'add'
+        }, function () { /* 结果走 WS 广播 */ });
+    }
+    window._k4SendReaction = _k4SendReaction;
+
+    /* 下行：全量替换 reactions 并就地重绘该条表情行（不整条重渲染，保住滚动位置） */
+    function _k4ApplyReactions(scope, messageId, reactions) {
+        var mid = String(messageId || '').replace(/"/g, '');
+        if (!mid) return;
+        /* 同步进三份内存表，重渲染才有正确数据 */
+        try {
+            [_lastRenderedMessages, _lastRenderedDmMessages, _lastCommunityMsgs].forEach(function(list) {
+                if (!list) return;
+                for (var i = 0; i < list.length; i++) {
+                    if (list[i] && String(list[i].id) === mid) list[i].reactions = reactions;
+                }
+            });
+        } catch (e) {}
+        var el = document.querySelector('.cm-msg[data-mid="' + mid + '"]');
+        if (!el) return;
+        var myUid = String((_currentUser && _currentUser.id) || '');
+        var old = el.querySelector('.cm-rx-row');
+        var html = '';
+        try { html = window.CCShared.reactionsHtml({ reactions: reactions }, myUid); } catch (eH) {}
+        if (old) { try { old.remove(); } catch (eR) {} }
+        if (html) { try { el.insertAdjacentHTML('beforeend', html); } catch (eI) {} }
+    }
+    window._k4ApplyReactions = _k4ApplyReactions;
+
+    /* 批量删除回执：从我的视图移除（不是撤回，别人照旧看得到） */
+    function _k4ApplyDeleted(ids, failed) {
+        var n = 0;
+        (ids || []).forEach(function(id) {
+            var mid = String(id || '').replace(/"/g, '');
+            if (!mid) return;
+            var el = document.querySelector('.cm-msg[data-mid="' + mid + '"]');
+            if (el && el.parentNode) { el.parentNode.removeChild(el); n++; }
+        });
+        if (n > 0) { try { showToast('已删除 ' + n + ' 条消息（仅自己可见）'); } catch (e) {} }
+        if (failed && failed.length) { try { showToast(failed.length + ' 条无权删除，已跳过'); } catch (e2) {} }
+    }
+    window._k4ApplyDeleted = _k4ApplyDeleted;
+
+    /* 多选：K4 三个容器共用一套（协作 / 社区 / 私聊），scope 决定 WS 路由 */
+    function _k4EnterMultiMode(containerId, scope) {
+        var container = document.getElementById(containerId || 'cm-chat-messages');
+        if (!container || !window.CCShared) return;
+        function _msgs() {
+            if (scope === 'dm') return _lastRenderedDmMessages || [];
+            if (scope === 'chat') return _lastCommunityMsgs || [];
+            return _lastRenderedMessages || [];
+        }
+        window.CCShared.multiToggle({
+            container: container,
+            getMessages: _msgs,
+            toast: function (t) { try { showToast(t); } catch (e) {} },
+            deleteMany: function (ids) {
+                if (!ids || !ids.length) return;
+                if (ids.length > 100) { showToast('一次最多删除 100 条'); return; }
+                sendBg({ type: 'delete_message', scope: scope, messageIds: ids }, function () {});
+            },
+            listTargets: function () {
+                var out = [{ kind: 'chat', id: 'chat', name: '社区公共频道' }];
+                out.push({ kind: 'k4', id: _projectId || 'k4', name: '当前协作聊天' });
+                try {
+                    for (var k in _dmSessions) {
+                        if (!Object.prototype.hasOwnProperty.call(_dmSessions, k)) continue;
+                        var s = _dmSessions[k];
+                        out.push({ kind: 'dm', id: k, name: (s && (s.nickname || s.name)) || ('私聊 ' + k) });
+                    }
+                } catch (e) {}
+                return out;
+            },
+            forwardMany: function (msgs, target) {
+                if (!msgs || !msgs.length || !target) return;
+                if (msgs.length > 10) { showToast('一次最多转发 10 条，请分批'); return; }
+                var i = 0;
+                function next() {
+                    if (i >= msgs.length) { try { showToast('已转发 ' + msgs.length + ' 条'); } catch (e) {} return; }
+                    var m = msgs[i++];
+                    var fo = { messageId: String(m.id), scope: scope };
+                    var cu = _currentUser || { id: '', nickname: '我', avatar: '' };
+                    var payload;
+                    if (target.kind === 'dm') {
+                        payload = { type: 'send_dm', text: '', to: target.id, forwardOf: fo };
+                    } else if (target.kind === 'k4') {
+                        payload = { type: 'kitten4_send_message', projectId: _projectId,
+                            senderId: cu.id, senderName: cu.nickname, senderAvatar: cu.avatar,
+                            text: '', forwardOf: fo };
+                    } else {
+                        payload = { type: 'send_chat', text: '', forwardOf: fo };
+                    }
+                    sendBg(payload, function () { setTimeout(next, 620); });
+                }
+                next();
+            }
+        });
+    }
+    window._k4EnterMultiMode = _k4EnterMultiMode;
 
     function _cmBindRecall(container) {
         if (!container) return;
@@ -4331,6 +4719,30 @@ _k4CheckPunishment();
         }
         if (msg.type === 'msg_moderated') {
             showToast('消息包含敏感词，已自动处理为 ***');
+            return;
+        }
+        /* ★ 2026-12-26 表情互动 / 批量删除下行（与社区端同一套 WS 契约） */
+        if (msg.type === 'msg_reaction_update') {
+            try { _k4ApplyReactions(msg.scope || 'k4', msg.messageId, msg.reactions || {}); } catch (eRxU) {}
+            return;
+        }
+        if (msg.type === 'reaction_rejected') {
+            try {
+                var _k4RMap = {
+                    unauthorized: '登录已失效，请重新登录',
+                    message_not_found: '这条消息已经不在了',
+                    message_forbidden: '无权对这条消息添加表情',
+                    emoji_invalid: '表情不存在',
+                    too_many_kinds: '这条消息的表情种类已达上限',
+                    too_many_people: '这个表情参与的人太多了',
+                    rate_limited: '操作太频繁，请稍后再试'
+                };
+                showToast(_k4RMap[String(msg.code || '')] || String(msg.msg || '表情操作失败'));
+            } catch (eRj) {}
+            return;
+        }
+        if (msg.type === 'message_deleted') {
+            try { _k4ApplyDeleted(msg.messageIds || [], msg.failed || []); } catch (eDel) {}
             return;
         }
         if (msg.type === 'punish_blocked') {
@@ -6567,12 +6979,10 @@ try {
     }
 
     // ---------- </> 选发 ----------
-    function wireSendBtn() {
-        var b = document.getElementById('cm-myblocks-btn');
-        if (!b || b.__ccWired) return;
-        b.__ccWired = true;
-        b.addEventListener('click', function (e) {
-            e.preventDefault(); e.stopPropagation();
+    /* ★ 2026-12-26 输入区四个按钮已并入「+」抽屉，#cm-myblocks-btn 不复存在。
+       原逻辑（点按钮 → 打开积木选择器 → 按当前面板路由发送）整段保留，
+       改成模块级入口，由抽屉的「积木」项调用（跨作用域，挂到 window 上）。 */
+    function openMyBlocksPicker() {
             if (!MYB) { toast('组件未加载', true); return; }
             MYB.picker({
                 title: '发送「我的积木」里的积木段',
@@ -6614,14 +7024,8 @@ try {
                 var db = document.getElementById('ccm-drag-btn');
                 if (db) db.addEventListener('click', function () { var o = document.querySelector('.myb-ov'); if (o) o.remove(); toast('把积木拖到聊天按钮上即可加入待发'); });
             }, 60);
-        }, true);
     }
-    // 面板出现后自动补按钮（聊天窗口是后创建的）
-    var _wireT = setInterval(function () {
-        wireSendBtn();
-        if (document.getElementById('cm-myblocks-btn')) { clearInterval(_wireT); _wireT = null; }
-    }, 800);
-    setTimeout(function () { if (_wireT) { clearInterval(_wireT); _wireT = null; } }, 60000);
+    window._k4OpenMyBlocksPicker = openMyBlocksPicker;
 
     // ---------- 面板第 4 栏「积木」（我的积木 + 积木分享码 子页） ----------
     var _mybMounted = false;

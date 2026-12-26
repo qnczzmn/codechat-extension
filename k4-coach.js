@@ -29,8 +29,10 @@
         },
         {
             id: 'search',
-            /* 锚点：搜索按钮 */
-            anchor: '#cm-search-btn',
+            /* 锚点：搜索项（2026-12-26 起四个按钮并入「+」抽屉，
+               旧的 #cm-search-btn 已不存在；直接指抽屉项，抽屉收起时
+               这个锚点不可见，show() 会先打开抽屉再定位）。 */
+            anchor: '#cm-plus-drawer .cm-plus-item[data-plus="search"]',
             title: '一个框搜三处消息',
             body: '这个放大镜同时搜协作聊天、私聊和社区公共频道，不用切来切去。',
             place: 'below'

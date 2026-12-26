@@ -6747,7 +6747,14 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             if (ks.length > 400) { for (var i = 0; i < 200; i++) delete _cmQuoteStore[ks[i]]; }
         } catch(e) {}
     }
-    function _cmQuoteHtml(q) { return window.CCShared.quoteHtml(q); }
+    /* ★ 2026-12-26 防御：CCShared 尚未就绪（或该页面未注入 collab-shared.js）时
+       这里会抛 TypeError，而调用方是整条消息的渲染 —— 一条引用就把整条消息
+       连带后面所有消息都渲染不出来（实测报错「Cannot read properties of
+       undefined (reading 'quoteHtml')」）。降级成空串，宁可少一行引用。 */
+    function _cmQuoteHtml(q) {
+        try { return (window.CCShared && window.CCShared.quoteHtml) ? window.CCShared.quoteHtml(q) : ''; }
+        catch (e) { return ''; }
+    }
     function _cmQuoteBtnHtml(msg) { return window.CCShared.quoteBtnHtml(msg); }
     function _cmSetQuote(q) {
         _cmQuote = { id: String((q && q.id) || ''), name: String((q && q.name) || ''), text: _cmQuoteSummary(q), image: !!(q && q.image) };
@@ -7074,6 +7081,11 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     function _renderContent(msg) {
         var html = '';
         _cmRegisterQuote(msg);
+        /* ★ 2026-12-26 转发消息：顶部一行淡色「转发 · 来自 XXX」+ 分隔线（QQ 样式）。
+           来源名由服务端权威生成（forward.fromName），绝不取客户端传的名字。 */
+        if (msg.forward && window.CCShared && window.CCShared.forwardHeadHtml) {
+            html += window.CCShared.forwardHeadHtml(msg.forward);
+        }
         if (msg.quote) html += _cmQuoteHtml(msg.quote);
         if (msg.block) html += _cmBlockHtml(msg.block);
         // 文本（高亮 @提及）
@@ -7171,6 +7183,17 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         // 契约：foot（时间/已读）必须在 .cm-msg-bubble 外面（标准结构见 collab-shared.js 的 msgBlockHtml）
         d.innerHTML += '<div class="cm-msg-foot">'+footHtml+'</div>';
 
+        /* ★ 2026-12-26 表情胶囊：同样在 .cm-msg-bubble **外面**（与 foot 同一契约）。
+           reactions 是服务端下发的 { emojiId: [uid...] }，全量覆盖式更新。 */
+        try {
+            if (msg.reactions && window.CCShared && window.CCShared.reactionsHtml) {
+                var _myUidRx = '';
+                try { _myUidRx = String(currentUser && currentUser.id || _cc2faMyUid() || ''); } catch (eRu) {}
+                var _rxHtml = window.CCShared.reactionsHtml(msg, _myUidRx);
+                if (_rxHtml) d.innerHTML += _rxHtml;
+            }
+        } catch (eRx) {}
+
         /* ★ 2026-11-08：含卡片的气泡放宽（不用 :has()，兼容性更稳） */
         try {
             var _hb = d.querySelector('.cm-msg-bubble');
@@ -7202,12 +7225,233 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         },
                         onReport: function (m) { openReportPanel(m.id, msg.senderName || '', String(msg.senderId), 'chat'); },
                         onQuote: function (m) { _cmSetQuote(_cmQuoteStore[m.id] || { id: m.id, name: msg.senderName || '', text: String(m.origText || m.text || ''), image: !!m.image }); },
-                        copyText: String(msg.origText || msg.text || '')
+                        copyText: String(msg.origText || msg.text || ''),
+                        /* ★ 2026-12-26 表情互动 + 多选 */
+                        onReaction: function (m, emoji) {
+                            _cmSendReaction('chat', m.id, emoji, !!(m.reactions && m.reactions[emoji] && m.reactions[emoji].length));
+                        },
+                        onMultiSelect: function () { _cmEnterMultiMode(); }
                     });
                 });
             }
         } catch (eCtx) {}
+
+        /* 表情胶囊点击 = 快速 toggle（点过就取消，没点过就加上），与右键菜单走同一条 WS */
+        try {
+            var _rxRow = d.querySelector('.cm-rx-row');
+            if (_rxRow) {
+                _rxRow.addEventListener('click', function (ev) {
+                    var b = ev.target && ev.target.closest ? ev.target.closest('.cm-rx') : null;
+                    if (!b) return;
+                    ev.preventDefault(); ev.stopPropagation();
+                    var id = b.getAttribute('data-rx');
+                    if (!id) return;
+                    _cmSendReaction('chat', msg.id, id, b.classList.contains('cm-rx-mine'));
+                });
+            }
+        } catch (eRxRow) {}
     }
+
+    /* ══════════════════════════════════════════════════════════════
+       ★ 2026-12-26 表情互动 / 多选 / 批量删除（公共频道侧）
+
+       WS 契约见 docs/SPEC-msgsuite.md：
+         上行 { type:'msg_reaction', scope, messageId, emoji, action }
+         下行 { type:'msg_reaction_update', scope, messageId, reactions }
+       react 走 background → WS，与发消息同一条管道。
+       ══════════════════════════════════════════════════════════════ */
+    function _cmSendReaction(scope, messageId, emoji, remove) {
+        if (!messageId || !emoji) return;
+        var action = remove ? 'remove' : 'add';
+        try {
+            chrome.runtime.sendMessage({
+                type: 'msg_reaction',
+                scope: String(scope || 'chat'),
+                messageId: String(messageId),
+                emoji: String(emoji),
+                action: action
+            }, function () { /* 回执走 WS 广播，这里不处理 */ });
+        } catch (e) {
+            showToast('表情发送失败，请检查连接');
+        }
+    }
+
+    /* 下行：把 reactions 全量贴回消息对象并重绘该条的胶囊行。
+       只换 .cm-rx-row，不整条重渲染 —— 整条重渲染会打断动画、丢失滚动位置。 */
+    function _cmApplyReactions(scope, messageId, reactions) {
+        var mid = String(messageId || '').replace(/"/g, '');
+        if (!mid) return;
+        var el = document.querySelector('.cm-msg[data-mid="' + mid + '"]');
+        if (!el) return;   /* 不在当前视图（别的频道/会话），忽略即可 */
+        /* 同步到消息对象，后续重渲染才有正确数据 */
+        try {
+            var list = (scope === 'dm') ? _dmLastRenderedForReaction() : (window._cmLastChatMsgs || null);
+            if (list && list.length) {
+                for (var i = 0; i < list.length; i++) {
+                    if (list[i] && String(list[i].id) === mid) { list[i].reactions = reactions; break; }
+                }
+            }
+        } catch (eS) {}
+        /* 重建胶囊行 */
+        var myUid = '';
+        try { myUid = String(currentUser && currentUser.id || _cc2faMyUid() || ''); } catch (eU) {}
+        var old = el.querySelector('.cm-rx-row');
+        var html = '';
+        try { html = window.CCShared.reactionsHtml({ reactions: reactions }, myUid); } catch (eH) {}
+        if (old) { try { old.remove(); } catch (eR) {} }
+        if (html) {
+            try { el.insertAdjacentHTML('beforeend', html); } catch (eI) {}
+            /* 重新绑点击（新节点不会有旧监听） */
+            try {
+                var row = el.querySelector('.cm-rx-row');
+                if (row) {
+                    row.addEventListener('click', function (ev) {
+                        var b = ev.target && ev.target.closest ? ev.target.closest('.cm-rx') : null;
+                        if (!b) return;
+                        ev.preventDefault(); ev.stopPropagation();
+                        var id = b.getAttribute('data-rx');
+                        if (!id) return;
+                        _cmSendReaction(scope, mid, id, b.classList.contains('cm-rx-mine'));
+                    });
+                }
+            } catch (eB) {}
+        }
+    }
+
+    /* 从我的视图移除被删除的消息。
+       注意：只影响自己的 DOM，服务端只是把 uid 记进 deletedFor，别人照旧看得到。 */
+    function _cmApplyDeleted(scope, ids, failed) {
+        var n = 0;
+        for (var i = 0; i < ids.length; i++) {
+            var mid = String(ids[i] || '').replace(/"/g, '');
+            if (!mid) continue;
+            var el = document.querySelector('.cm-msg[data-mid="' + mid + '"]');
+            if (el && el.parentNode) { el.parentNode.removeChild(el); n++; }
+        }
+        if (n > 0) { try { showToast('已删除 ' + n + ' 条消息（仅自己可见）'); } catch (e) {} }
+        if (failed && failed.length) {
+            try { showToast(failed.length + ' 条无权删除，已跳过'); } catch (e2) {}
+        }
+    }
+    /* 私聊渲染后的消息表（由 _renderDMMessage 侧维护，取不到就返回 null） */
+    function _dmLastRenderedForReaction() {
+        try {
+            if (_activeDMUserId && _dmSessions && _dmSessions[_activeDMUserId]) {
+                return _dmSessions[_activeDMUserId].messages;
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    /* ---- 多选模式：把共享层接上公共频道的能力 ---- */
+    function _cmEnterMultiMode() {
+        var container = document.getElementById('cm-chat-messages');
+        if (!container || !window.CCShared) return;
+        window.CCShared.multiToggle({
+            container: container,
+            getMessages: function () { return window._cmLastChatMsgs || []; },
+            toast: function (t) { try { showToast(t); } catch (e) {} },
+            /* 批量删除：一次 WS 带全部 id，服务端限 100 条 */
+            deleteMany: function (ids) {
+                if (!ids || !ids.length) return;
+                if (ids.length > 100) { showToast('一次最多删除 100 条'); return; }
+                try {
+                    chrome.runtime.sendMessage({
+                        type: 'delete_message', scope: 'chat', messageIds: ids
+                    }, function () {});
+                } catch (e) { showToast('删除失败，请检查连接'); }
+            },
+            /* 可转发的会话：公共频道 + 我参与的各私聊 */
+            listTargets: function () {
+                var out = [{ kind: 'chat', id: 'chat', name: '公共频道' }];
+                try {
+                    for (var k in _dmSessions) {
+                        if (!Object.prototype.hasOwnProperty.call(_dmSessions, k)) continue;
+                        var s = _dmSessions[k];
+                        var nm = (s && (s.nickname || s.name)) || '';
+                        if (!nm) { try { nm = _cmNickOfUid(k) || ''; } catch (eN) {} }
+                        out.push({ kind: 'dm', id: k, name: nm || ('私聊 ' + k) });
+                    }
+                } catch (e) {}
+                return out;
+            },
+            /* 批量转发：逐条带 forwardOf 发送。限流由服务端对 forwardOf 单独开桶，
+               前端不做排队（SPEC 4.4）。这里按 620ms 间隔保守发出，双保险。 */
+            forwardMany: function (msgs, target) {
+                if (!msgs || !msgs.length || !target) return;
+                if (msgs.length > 10) { showToast('一次最多转发 10 条，请分批'); return; }
+                var i = 0;
+                function next() {
+                    if (i >= msgs.length) { try { showToast('已转发 ' + msgs.length + ' 条'); } catch (e) {} return; }
+                    var m = msgs[i++];
+                    var payload;
+                    if (target.kind === 'dm') {
+                        payload = { type: 'send_dm', text: '', to: target.id,
+                            forwardOf: { messageId: String(m.id), scope: 'chat' } };
+                    } else {
+                        payload = { type: 'send_chat', text: '',
+                            forwardOf: { messageId: String(m.id), scope: 'chat' } };
+                    }
+                    try {
+                        chrome.runtime.sendMessage(payload, function () {
+                            setTimeout(next, 620);
+                        });
+                    } catch (e) { setTimeout(next, 620); }
+                }
+                next();
+            }
+        });
+    }
+    window._cmEnterMultiMode = _cmEnterMultiMode;
+
+    /* 私聊侧多选：容器是 #cm-dm-messages，scope 固定 'dm' */
+    function _cmEnterMultiModeDM() {
+        var container = document.getElementById('cm-dm-messages');
+        if (!container || !window.CCShared) return;
+        window.CCShared.multiToggle({
+            container: container,
+            getMessages: function () { return _dmLastRenderedForReaction() || []; },
+            toast: function (t) { try { showToast(t); } catch (e) {} },
+            deleteMany: function (ids) {
+                if (!ids || !ids.length) return;
+                if (ids.length > 100) { showToast('一次最多删除 100 条'); return; }
+                try {
+                    chrome.runtime.sendMessage({
+                        type: 'delete_message', scope: 'dm', messageIds: ids
+                    }, function () {});
+                } catch (e) { showToast('删除失败，请检查连接'); }
+            },
+            listTargets: function () {
+                var out = [{ kind: 'chat', id: 'chat', name: '公共频道' }];
+                try {
+                    for (var k in _dmSessions) {
+                        if (!Object.prototype.hasOwnProperty.call(_dmSessions, k)) continue;
+                        var s = _dmSessions[k];
+                        var nm = (s && (s.nickname || s.name)) || ('私聊 ' + k);
+                        out.push({ kind: 'dm', id: k, name: nm });
+                    }
+                } catch (e) {}
+                return out;
+            },
+            forwardMany: function (msgs, target) {
+                if (!msgs || !msgs.length || !target) return;
+                if (msgs.length > 10) { showToast('一次最多转发 10 条，请分批'); return; }
+                var i = 0;
+                function next() {
+                    if (i >= msgs.length) { try { showToast('已转发 ' + msgs.length + ' 条'); } catch (e) {} return; }
+                    var m = msgs[i++];
+                    var payload = (target.kind === 'dm')
+                        ? { type: 'send_dm', text: '', to: target.id, forwardOf: { messageId: String(m.id), scope: 'dm' } }
+                        : { type: 'send_chat', text: '', forwardOf: { messageId: String(m.id), scope: 'dm' } };
+                    try {
+                        chrome.runtime.sendMessage(payload, function () { setTimeout(next, 620); });
+                    } catch (e) { setTimeout(next, 620); }
+                }
+                next();
+            }
+        });
+    }
+    window._cmEnterMultiModeDM = _cmEnterMultiModeDM;
 
     function _renderDMMessage(msg, container) {
         if (!container) container = document.getElementById('cm-dm-messages');
@@ -7263,8 +7507,11 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         tx = tx.replace(/@(\S+)/g, '<span class="cm-mention-highlight">@$1</span>');
         /* ★ 2026-12-26 纯文件私聊：没有文字时不要再塞一个空的 .cm-msg-text，
            否则文件卡片上方会多出一截空行。 */
-        var _showText = !!(msg.text || msg.quote || msg.block);
-        var textHtml = (_showText ? ((msg.quote ? _cmQuoteHtml(msg.quote) : '') + (msg.block ? _cmBlockHtml(msg.block) : '') + '<div class="cm-msg-text">'+tx+'</div>') : '');
+        var _showText = !!(msg.text || msg.quote || msg.block || msg.forward);
+        /* ★ 2026-12-26 转发消息：气泡内顶部一行淡色「转发 · 来自 XXX」（三端统一） */
+        var _fwdHtml = (msg.forward && window.CCShared && window.CCShared.forwardHeadHtml)
+            ? window.CCShared.forwardHeadHtml(msg.forward) : '';
+        var textHtml = (_showText ? (_fwdHtml + (msg.quote ? _cmQuoteHtml(msg.quote) : '') + (msg.block ? _cmBlockHtml(msg.block) : '') + (msg.text ? '<div class="cm-msg-text">'+tx+'</div>' : '')) : '');
         textHtml += (window._cmImagesHtml || function () { return ''; })(msg);
         textHtml += (window._cmFilesHtml || function () { return ''; })(msg);
         if (msg.workCard) textHtml += '<div class="cm-card-slot">' + _cmWorkCardHtml(msg.workCard) + '</div>';
@@ -7301,6 +7548,16 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         }
         wrap.appendChild(foot);
 
+        /* ★ 2026-12-26 表情胶囊（气泡外面，与 foot 同一契约） */
+        try {
+            if (msg.reactions && window.CCShared && window.CCShared.reactionsHtml) {
+                var _dmMyUid = '';
+                try { _dmMyUid = String(currentUser && currentUser.id || _cc2faMyUid() || ''); } catch (eDu) {}
+                var _dmRx = window.CCShared.reactionsHtml(msg, _dmMyUid);
+                if (_dmRx) wrap.insertAdjacentHTML('beforeend', _dmRx);
+            }
+        } catch (eDmRx) {}
+
         container.appendChild(wrap);
 
         /* ★ dev329：私聊气泡右键 → 统一消息菜单（底栏只留时间/已读） */
@@ -7316,11 +7573,30 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         },
                         onReport: function (m) { openReportPanel(m.id, msg.senderName || '', String(msg.senderId), 'dm'); },
                         onQuote: function (m) { _cmSetQuote(_cmQuoteStore[m.id] || { id: m.id, name: msg.senderName || '', text: String(m.origText || m.text || ''), image: !!m.image }); },
-                        copyText: String(msg.origText || msg.text || '')
+                        copyText: String(msg.origText || msg.text || ''),
+                        onReaction: function (m, emoji) {
+                            _cmSendReaction('dm', m.id, emoji, !!(m.reactions && m.reactions[emoji] && m.reactions[emoji].length));
+                        },
+                        onMultiSelect: function () { _cmEnterMultiModeDM(); }
                     });
                 });
             }
         } catch (eCtx) {}
+
+        /* 私聊表情胶囊点击 = toggle */
+        try {
+            var _dmRow = wrap.querySelector('.cm-rx-row');
+            if (_dmRow) {
+                _dmRow.addEventListener('click', function (ev) {
+                    var b = ev.target && ev.target.closest ? ev.target.closest('.cm-rx') : null;
+                    if (!b) return;
+                    ev.preventDefault(); ev.stopPropagation();
+                    var id = b.getAttribute('data-rx');
+                    if (!id) return;
+                    _cmSendReaction('dm', msg.id, id, b.classList.contains('cm-rx-mine'));
+                });
+            }
+        } catch (eDmRow) {}
     }
 
     /* ★ CC 层 v2：清理 ccUid 切换窗口期产生的脏会话——
@@ -7663,6 +7939,34 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             }
         } catch (e) {}
         if (msg && msg.replay) _silentMode = true;   /* ★ 断线补发：静默补齐，不重复响铃/通知 */
+        /* ★ 2026-12-26 表情互动下行：全量覆盖 reactions 后重绘该消息的表情行。
+           服务端只广播给对该消息可见的人，前端不做额外权限判断。 */
+        if (msg.type === 'msg_reaction_update') {
+            try { _cmApplyReactions(msg.scope || 'chat', msg.messageId, msg.reactions || {}); } catch (eRxU) {}
+            return;
+        }
+        /* 表情操作被拒：给出人话原因（越权/非法表情/太频繁），不静默 */
+        if (msg.type === 'reaction_rejected') {
+            try {
+                var _rMap = {
+                    unauthorized: '登录已失效，请重新登录',
+                    message_not_found: '这条消息已经不在了',
+                    message_forbidden: '无权对这条消息添加表情',
+                    emoji_invalid: '表情不存在',
+                    too_many_kinds: '这条消息的表情种类已达上限',
+                    too_many_people: '这个表情参与的人太多了',
+                    rate_limited: '操作太频繁，请稍后再试'
+                };
+                showToast(_rMap[String(msg.code || '')] || String(msg.msg || '表情操作失败'));
+            } catch (eRj) {}
+            return;
+        }
+        /* 批量删除的回执：只回给发起者，从我的视图里移除，失败的给出提示。
+           注意语义是「删除」不是「撤回」——别人那边照旧看得到。 */
+        if (msg.type === 'message_deleted') {
+            try { _cmApplyDeleted(msg.scope || 'chat', msg.messageIds || [], msg.failed || []); } catch (eDel) {}
+            return;
+        }
         if (msg.type === 'workcard_update' && msg.msgId) {
             // 作品卡片补发：找到对应消息气泡插入卡片
             try {
@@ -8895,6 +9199,18 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         } catch (eDed) {}
 
         renderMessage(msg, c);
+        /* ★ 2026-12-26 多选/复制/转发要拿原始消息对象（正文、发送者、时间），
+           从 DOM 里反解既不可靠又会丢字段。这里维护一份最近渲染过的列表。 */
+        try {
+            window._cmLastChatMsgs = window._cmLastChatMsgs || [];
+            var _lm = window._cmLastChatMsgs;
+            var _found = false;
+            for (var _lx = 0; _lx < _lm.length; _lx++) {
+                if (_lm[_lx] && String(_lm[_lx].id) === String(msg.id)) { _lm[_lx] = msg; _found = true; break; }
+            }
+            if (!_found) _lm.push(msg);
+            if (_lm.length > 400) _lm.splice(0, _lm.length - 400);
+        } catch (eLc) {}
         /* 服务端回显落地后，清掉没替换成功的乐观节点（根治「发一条显示两条」） */
         try { _cmDropEchoDuplicates(c, msg); } catch (eDD) {}
         // 标记 data-tmp（用于去重）

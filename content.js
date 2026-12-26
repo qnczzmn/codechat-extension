@@ -3210,6 +3210,16 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 if (e.key === 'Escape') { _closeMentionPanel(); return; }
             }
             if (e.key === 'Enter' && !e.shiftKey) {
+                /* ★ 2026-12-26 修 bug（tabbit 实测 A/B）：抽屉打开时按 Enter 会把消息发出去。
+                   原先只挡了 @ 面板（_mentionOpen），完全没判断「+」抽屉是否展开。
+                   判定用 data-open（与 _cmTogglePlus 同一权威状态），
+                   不能用 display —— 收起动画期间 display 仍是 block，会误判成打开。
+                   这里直接查 DOM，不依赖跨作用域的状态变量。 */
+                var _plusOpenEl = document.getElementById('cm-plus-drawer');
+                if (_plusOpenEl && _plusOpenEl.hasAttribute('data-open')) {
+                    e.preventDefault();
+                    return;
+                }
                 e.preventDefault();
                 if (_mentionOpen) { _selectMention(); return; }
                 /* ★ dev331：消息上限 200 → 2000（客户端与服务端同步放宽）。

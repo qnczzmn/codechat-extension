@@ -2544,12 +2544,18 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             '<div id="cm-chat-input-area">' +
             ' <div id="cm-quote-bar"><span class="cm-quote-bar-title">引用</span><span id="cm-quote-bar-text"></span><span id="cm-quote-bar-cancel" title="取消引用">&times;</span></div>' +
             ' <div id="cm-chat-input-wrap">' +
-            ' <button id="cm-mention-btn" type="button" title="提及某人 @">@</button>' +
-            ' <button id="cm-image-btn" type="button" title="发送图片"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg></button>' +
-            ' <button id="cm-search-btn" type="button" title="搜索消息"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line></svg></button>' +
-            ' <button id="cm-myblocks-btn" type="button" title="发送「我的积木」里的积木段"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg></button>' +
+            ' <button id="cm-plus-btn" type="button" title="更多功能" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></button>' +
             ' <textarea id="cm-chat-input" rows="1" placeholder="按Enter发送消息（最长2000字）" title="Enter 发送，Shift+Enter 换行（最长 2000 字）" maxlength="2000"></textarea>' +
             ' <input type="file" id="cm-image-input" accept="image/*" multiple style="display:none;">' +
+            ' <input type="file" id="cm-file-input" style="display:none;">' +
+            ' </div>' +
+            ' <div id="cm-plus-mask" class="cm-plus-mask" style="display:none;"></div>' +
+            ' <div id="cm-plus-drawer" class="cm-plus-drawer" style="display:none;">' +
+            ' <button type="button" class="cm-plus-item" data-plus="mention"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H7l-3 3V4z"></path><circle cx="9" cy="10" r="1.4"></circle><circle cx="15" cy="10" r="1.4"></circle></svg></span><span class="cm-plus-label">提某人</span></button>' +
+            ' <button type="button" class="cm-plus-item" data-plus="image"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg></span><span class="cm-plus-label">图片</span></button>' +
+            ' <button type="button" class="cm-plus-item" data-plus="file"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg></span><span class="cm-plus-label">文件</span></button>' +
+            ' <button type="button" class="cm-plus-item" data-plus="myblocks"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg></span><span class="cm-plus-label">积木</span></button>' +
+            ' <button type="button" class="cm-plus-item" data-plus="search"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line></svg></span><span class="cm-plus-label">全站搜索</span></button>' +
             ' </div>' +
             ' <div id="cm-mention-panel">' +
             ' <div id="cm-mention-search-wrap"><input id="cm-mention-search" placeholder="搜索用户..."></div>' +
@@ -3162,13 +3168,23 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         };
         input.oninput = function() { _checkMention(); };
 
-        // @ 按钮：手动打开面板（无 @ 前缀，列出全部用户 + 最近@）
-        var mentionBtn = document.getElementById('cm-mention-btn');
-        if (mentionBtn) mentionBtn.onclick = function() { _openMentionPanel('community', '', -1); };
+        // @ 入口收进抽屉：点抽屉里的「提某人」等同原 @ 按钮
+        var mentionBtn = document.getElementById('cm-plus-btn');
+        if (mentionBtn) mentionBtn.onclick = function() { _cmTogglePlus(); };
+        // 抽屉里「提某人」选项 → 打开 @ 面板
+        (function () {
+            var mItem = document.querySelector('.cm-plus-item[data-plus="mention"]');
+            if (mItem) mItem.onclick = function () { _cmClosePlus(); _openMentionPanel('community', '', -1); };
+        })();
 
         // === 图片：多选 → 上传 → 待发送预览条 → 随文字一起发出 ===
-        var imageBtn = document.getElementById('cm-image-btn');
+        var imageBtn = document.getElementById('cm-image-btn'); // 已并入抽屉，保留引用做上传态（可能为 null）
         var imageInput = document.getElementById('cm-image-input');
+        // 抽屉里「图片」选项 → 触发图片选择
+        (function () {
+            var imgItem = document.querySelector('.cm-plus-item[data-plus="image"]');
+            if (imgItem) imgItem.onclick = function () { _cmClosePlus(); if (imageInput) imageInput.click(); };
+        })();
         var _cmPendingImages = [];     /* 已上传待发送的 url */
 
         /* 待发送预览条 */
@@ -3288,8 +3304,8 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     }
                 });
         }
-        if (imageBtn && imageInput) {
-            imageBtn.onclick = function() { imageInput.click(); };
+        // 图片输入：多选上传（按钮已并入抽屉，onclick 由抽屉项触发）
+        if (imageInput) {
             imageInput.onchange = function(e) {
                 /* ★ 多选：全部上传进待发送条，随下一条文字消息一起发出 */
                 var files = (e.target.files && e.target.files.length) ? Array.prototype.slice.call(e.target.files) : [];
@@ -3339,6 +3355,87 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 e.stopPropagation();
                 _sendImageFile(f);
             }, true);
+        }
+
+        // === "+" 抽屉：微信/QQ 风格，从输入栏上方升起，带遮罩，点遮罩或 Esc 关闭 ===
+        function _cmClosePlus() {
+            var drawer = document.getElementById('cm-plus-drawer');
+            var mask = document.getElementById('cm-plus-mask');
+            var btn = document.getElementById('cm-plus-btn');
+            if (drawer) drawer.style.display = 'none';
+            if (mask) mask.style.display = 'none';
+            if (btn) { btn.setAttribute('aria-expanded', 'false'); }
+        }
+        function _cmTogglePlus() {
+            var drawer = document.getElementById('cm-plus-drawer');
+            var mask = document.getElementById('cm-plus-mask');
+            var btn = document.getElementById('cm-plus-btn');
+            if (!drawer) return;
+            var open = drawer.style.display !== 'none';
+            if (open) { _cmClosePlus(); return; }
+            drawer.style.display = 'flex';
+            if (mask) mask.style.display = 'block';
+            if (btn) { btn.setAttribute('aria-expanded', 'true'); }
+        }
+        // 抽屉遮罩点击关闭
+        (function () {
+            var mask = document.getElementById('cm-plus-mask');
+            if (mask) mask.onclick = _cmClosePlus;
+        })();
+        // Esc 关闭抽屉
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                var drawer = document.getElementById('cm-plus-drawer');
+                if (drawer && drawer.style.display !== 'none') _cmClosePlus();
+            }
+        });
+        // 抽屉里「文件」选项 → 触发文件选择（允许的文件类型与大小由后端校验，前端先提示）
+        (function () {
+            var fileItem = document.querySelector('.cm-plus-item[data-plus="file"]');
+            var fileInput = document.getElementById('cm-file-input');
+            if (fileItem && fileInput) {
+                fileItem.onclick = function () {
+                    _cmClosePlus();
+                    fileInput.click();
+                };
+            }
+        })();
+        // 抽屉里「全站搜索」选项 → 打开搜索浮层
+        (function () {
+            var sItem = document.querySelector('.cm-plus-item[data-plus="search"]');
+            if (sItem) sItem.onclick = function () { _cmClosePlus(); _cmOpenSearch(); };
+        })();
+        // 抽屉里「积木」选项 → 打开我的积木选择器（MYB 异步加载，未就绪时轮询重试）
+        (function () {
+            var bItem = document.querySelector('.cm-plus-item[data-plus="myblocks"]');
+            if (!bItem) return;
+            var _mybTimer = null;
+            bItem.onclick = function () {
+                _cmClosePlus();
+                if (MYB) { _cmPickMyblocks(); return; }
+                if (_mybTimer) return;
+                toast('积木组件加载中…');
+                _mybTimer = setInterval(function () {
+                    if (MYB) {
+                        clearInterval(_mybTimer); _mybTimer = null;
+                        _cmPickMyblocks();
+                    }
+                }, 800);
+                setTimeout(function () { if (_mybTimer) { clearInterval(_mybTimer); _mybTimer = null; toast('组件未加载', true); } }, 20000);
+            };
+        })();
+        function _cmPickMyblocks() {
+            if (!MYB) { toast('组件未加载', true); return; }
+            MYB.picker({
+                title: '发送「我的积木」里的积木段',
+                onChoose: function (item) {
+                    var label = '【积木段】' + item.name + (item.source && item.source.kind === 'other' && item.source.nickname ? ' · 来自 ' + item.source.nickname : '');
+                    if (item.shareCode) {
+                        if (!window.confirm('该积木已有分享码（' + item.shareCode + '），可能是不会公开的。' + (window._ccDMOpen && window._ccDMOpen() ? '确定要发送给当前私聊对象吗？' : '确定要发送到社区公共频道吗？'))) return;
+                    }
+                    sendBlock(label, item);
+                }
+            });
         }
 
         // 面板内搜索框
@@ -12442,27 +12539,20 @@ try {
     }
 
     function wireSendBtn() {
-        var b = document.getElementById('cm-myblocks-btn');
+        /* ★ 2.7.2.3：原 cm-myblocks-btn 已并入 "+" 抽屉，这里改为给抽屉里的
+           积木选项补绑 picker（主 IIFE 里已绑一次，这里做幂等兜底）。 */
+        var b = document.querySelector('.cm-plus-item[data-plus="myblocks"]');
         if (!b || b.__ccWired) return;
         b.__ccWired = true;
         b.addEventListener('click', function (e) {
             e.preventDefault(); e.stopPropagation();
-            if (!MYB) { toast('组件未加载', true); return; }
-            MYB.picker({
-                title: '发送「我的积木」里的积木段',
-                onChoose: function (item) {
-                    var label = '【积木段】' + item.name + (item.source && item.source.kind === 'other' && item.source.nickname ? ' · 来自 ' + item.source.nickname : '');
-                    if (item.shareCode) {
-                        if (!window.confirm('该积木已有分享码（' + item.shareCode + '），可能是不会公开的。' + (window._ccDMOpen && window._ccDMOpen() ? '确定要发送给当前私聊对象吗？' : '确定要发送到社区公共频道吗？'))) return;
-                    }
-                    sendBlock(label, item);
-                }
-            });
+            _cmClosePlus();
+            _cmPickMyblocks();
         }, true);
     }
     var _t = setInterval(function () {
         wireSendBtn();
-        if (document.getElementById('cm-myblocks-btn')) { clearInterval(_t); _t = null; }
+        if (document.querySelector('.cm-plus-item[data-plus="myblocks"]')) { clearInterval(_t); _t = null; }
     }, 800);
     setTimeout(function () { if (_t) { clearInterval(_t); _t = null; } }, 60000);
 

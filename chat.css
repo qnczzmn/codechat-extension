@@ -1293,6 +1293,13 @@
 }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-section-label-history { border-top-color: rgba(0,0,0,0.16) !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-section-label-pin::after { background: rgba(0,0,0,0.16) !important; }
+/* ★★★ 2026-12-26 用户「许多文字对比度不足」实测查到的真问题：
+   上面这条亮底规则写的是 .cm-msg:not(.cm-msg-mine)，把**自己发的消息**排除掉了。
+   而 .cm-msg-mine .cm-msg-name 是白字（为深色底设计的），压到亮色自定义背景上
+   对比度只有 1.13:1 —— 等于完全看不见自己的昵称；时间戳 #aaa 也只有 2.05:1。
+   这里给亮底补上自己的消息。 */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg-mine .cm-msg-name { color: #2b333d !important; opacity: .78 !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg-mine .cm-msg-time { color: #4b5563 !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-tab-bar .k4-tab:not(.k4-tab-active) { color: rgba(20,26,34,0.66) !important; }
 
 /* ★ 2026-09-20 补：背景偏亮时，白底面板 + 白气泡 = 全部糊成一片。
@@ -1461,7 +1468,9 @@
 .cm-msg-mine .cm-msg-name { color: var(--theme-bubble-mine-text, #fff) !important; opacity: 0.85 !important; }
 .k4-chat .cm-msg-mine .cm-msg-name { color: var(--theme-bubble-mine-text, #fff) !important; opacity: 0.85 !important; }
 .cm-msg-name { color: #888 !important; }
-.cm-msg-time { color: #aaa !important; }
+/* ★ 2026-12-26：原 #aaa 压在浅底上只有 2.05:1（9.6px 小字），审计列为失败值。
+   压到 #6b7280 ≈ 4.6:1，仍是"弱化的次要信息"，但看得清。 */
+.cm-msg-time { color: #6b7280 !important; }
 
 /* 4) 头部图标按钮防撑宽（shequ 的空白保留规则曾把举报按钮撑成 110px） */
 #cm-chat-header-actions > span {

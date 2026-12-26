@@ -3729,6 +3729,58 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
     if (msg.type === 'tab_closed') {
         checkAndOffline();
     }
+    if (msg.type === 'msg_reaction') {
+        /* ══════════════════════════════════════════════════════════
+         * ★ 2026-12-26 表情互动转发（此前这里是空的 —— content.js 一直在发
+         *   chrome.runtime.sendMessage({type:'msg_reaction'})，但 background
+         *   没有任何分支接收，消息到这就断了，后端一行都收不到。
+         *   这就是「表情互动纯前端显示」的直接原因：界面靠乐观更新亮起来，
+         *   刷新就没了，别人也永远看不到。
+         *
+         * 需要补齐服务端定位消息所必需的两个字段：
+         *   scope=dm  需要 projectId + peerId（content.js 没带）
+         *   scope=k4  需要 projectId
+         *   scope=chat 不需要
+         * ══════════════════════════════════════════════════════════ */
+        var _rxScope = String(msg.scope || 'chat');
+        var _rxPayload = {
+            type: 'msg_reaction',
+            scope: _rxScope,
+            messageId: String(msg.messageId || ''),
+            emoji: String(msg.emoji || ''),
+            action: (msg.action === 'remove') ? 'remove' : 'add'
+        };
+        if (msg.projectId) _rxPayload.projectId = String(msg.projectId);
+        if (msg.peerId) _rxPayload.peerId = String(msg.peerId);
+        if (msg.convKey) _rxPayload.convKey = String(msg.convKey);
+
+        function _sendRx() {
+            /* 未连接就明确回失败 —— 让 content.js 立刻回滚乐观更新，
+               而不是让界面停在一个假的「已点上」状态。 */
+            if (!(ws && ws.readyState === WebSocket.OPEN)) {
+                try { sendResponse({ success: false, msg: '未连接到服务器' }); } catch (e) {}
+                return;
+            }
+            _send(_rxPayload);
+            try { sendResponse({ success: true }); } catch (e) {}
+        }
+
+        if (_rxScope === 'chat') { _sendRx(); return true; }
+
+        /* dm / k4 都要 projectId。content.js 不带，就从「用户当前所在的
+           kitten4 页面」推导：协作聊天与协作私聊都只在那类页面里发生。
+           推导不到也不用硬卡 —— 服务端对 dm 有一条 fallback：
+           按 convKey 含本人 + 消息 id 回查会话文件。 */
+        if (_rxPayload.projectId) { _sendRx(); return true; }
+        try {
+            _openK4Tabs(function (ids) {
+                var pid = (Array.isArray(ids) && ids.length) ? String(ids[0]) : '';
+                if (pid) _rxPayload.projectId = pid;
+                _sendRx();
+            });
+        } catch (e) { _sendRx(); }
+        return true;
+    }
     if (msg.type === 'send_chat') {
         /* ★★★ dev326：面板侧积木改为 JSON 字符串传入（blockJson）——
            避免嵌套大对象在扩展消息通道里序列化失败（失败时客户端只会看到

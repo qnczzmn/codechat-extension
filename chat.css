@@ -8,7 +8,11 @@
     --theme-accent: #0d9b52;
     --theme-accent-rgb: 13, 155, 82;
     --theme-header-shadow: rgba(13, 90, 54, 0.5);
-    --theme-bubble-mine: rgba(13, 155, 82, 0.9);
+    /* 2026-12-26：气泡底色与白字必须 ≥4.5:1。原 rgba(13,155,82,.9) 压到浅灰底上
+       实测 rgb(36,164,99)，白字仅 3.20:1 —— 自己的消息整条读不顺。
+       按同色相压暗到 rgb(9,116,61)，渲染后 rgb(33,129,80)，白字 4.86:1（留了余量，
+       因为气泡内还有 .cm-rx-row 等元素叠加）。色相不变，只是深一档。 */
+    --theme-bubble-mine: rgba(9, 116, 61, 0.9);
     --theme-bubble-mine-text: #fff;
 }
 [data-theme="deep-blue"] {
@@ -16,7 +20,8 @@
     --theme-accent: #4a9eff;
     --theme-accent-rgb: 74, 158, 255;
     --theme-header-shadow: rgba(26, 58, 107, 0.5);
-    --theme-bubble-mine: rgba(74, 158, 255, 0.9);
+    /* rgba(74,158,255,.9) 渲染后 rgb(91,167,255)，白字仅 2.50:1 → 压暗到 rgb(48,102,165)，4.82:1 */
+    --theme-bubble-mine: rgba(48, 102, 165, 0.9);
     --theme-bubble-mine-text: #fff;
 }
 [data-theme="light-blue"] {
@@ -24,7 +29,8 @@
     --theme-accent: #1565c0;
     --theme-accent-rgb: 21, 101, 192;
     --theme-header-shadow: rgba(21, 101, 192, 0.5);
-    --theme-bubble-mine: rgba(21, 101, 192, 0.9);
+    /* 原本 4.76:1 刚好过线，但没余量；微调到 rgb(21,100,191) → 4.82:1 */
+    --theme-bubble-mine: rgba(21, 100, 191, 0.9);
     --theme-bubble-mine-text: #fff;
 }
 [data-theme="vibrant-orange"] {
@@ -32,7 +38,8 @@
     --theme-accent: #ff7a59;
     --theme-accent-rgb: 255, 122, 89;
     --theme-header-shadow: rgba(255, 122, 89, 0.5);
-    --theme-bubble-mine: rgba(255, 122, 89, 0.9);
+    /* rgba(255,122,89,.9) 渲染后 rgb(254,134,105)，白字仅 2.38:1（最差的一套）→ 压暗到 rgb(159,76,55)，4.85:1 */
+    --theme-bubble-mine: rgba(159, 76, 55, 0.9);
     --theme-bubble-mine-text: #fff;
 }
 [data-theme="girly-pink"] {
@@ -40,7 +47,8 @@
     --theme-accent: #e84393;
     --theme-accent-rgb: 232, 67, 147;
     --theme-header-shadow: rgba(232, 67, 147, 0.5);
-    --theme-bubble-mine: rgba(232, 67, 147, 0.9);
+    /* rgba(232,67,147,.9) 渲染后 rgb(233,85,157)，白字仅 3.36:1 → 压暗到 rgb(181,53,115)，4.82:1 */
+    --theme-bubble-mine: rgba(181, 53, 115, 0.9);
     --theme-bubble-mine-text: #fff;
 }
 
@@ -255,14 +263,56 @@
     border-bottom: 1px solid rgba(255,255,255,0.08);
 }
 
+/* ★★★ 2026-12-26 用户「颜色太丑，把灰色改掉」。
+   原来 #cm-tab-bar / #k4-tab-bar 的布局和底色写在 HTML 内联 style 里
+   （display:flex + background:#ffffff），内联优先级压过一切 CSS，
+   导致自定义背景模式下必须用 !important + 奶白板去覆盖它 —— 于是每层都留一块灰。
+   现在内联样式已从 content.js / kitten4-collab.js 移除，布局归这里，
+   底色默认透出窗口（透明），只有在没有自定义背景时才铺主题白。 */
+#cm-tab-bar, #k4-tab-bar {
+    display: flex;
+    flex-shrink: 0;
+    border-bottom: 1px solid #e8eaed;
+    background: #ffffff;
+}
+#cm-chat-window[data-custom-bg="1"] #cm-tab-bar,
+#cm-chat-window[data-custom-bg="1"] #k4-tab-bar {
+    /* 自定义背景：整条 tab 栏不留底板，让背景图完整透出。
+       分隔靠一条 1px 发丝线（Apple 的 separator 做法），不靠色块。 */
+    background: transparent;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.10);
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-tab-bar,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #k4-tab-bar {
+    border-bottom-color: rgba(255, 255, 255, 0.18);
+}
+/* ★★★ 2026-12-26 用户「颜色太丑」：tab 的 #888 是写死在 HTML 内联 style 里的
+   （content.js:2613-2617 的 color:#888 / color:var(--theme-accent)），
+   内联优先级压过所有普通 CSS，所以只能在这里用 !important 统一收口。
+   同时 active 档原来直接用 --theme-accent（默认主题绿 #0d9b52）压白底只有 3.6:1，
+   不合格 —— 小字（12px）必须 ≥4.5:1，改用同色相的深一档。 */
+#cm-tab-bar .cm-tab,
+#k4-tab-bar .k4-tab { color: #5f6873 !important; }
+#cm-tab-bar .cm-tab.cm-tab-active { color: #0a7a41 !important; }
+#cm-tab-bar .cm-tab.cm-tab-active[data-tab="chat"],
+#cm-tab-bar .cm-tab.cm-tab-active[data-tab="recruit"],
+#cm-tab-bar .cm-tab.cm-tab-active[data-tab="reviews"],
+#cm-tab-bar .cm-tab.cm-tab-active[data-tab="forum"],
+#cm-tab-bar .cm-tab.cm-tab-active[data-tab="myb"] { color: #0a7a41 !important; }
+/* 自定义背景上没有白色底板，靠文字投影 + 按明暗切色 */
+#cm-chat-window[data-custom-bg="1"] #cm-tab-bar .cm-tab,
+#cm-chat-window[data-custom-bg="1"] #k4-tab-bar .k4-tab { color: rgba(20, 26, 34, 0.72) !important; text-shadow: 0 1px 2px rgba(255,255,255,0.9); }
+#cm-chat-window[data-custom-bg="1"] #cm-tab-bar .cm-tab.cm-tab-active { color: #0a7a41 !important; text-shadow: 0 1px 2px rgba(255,255,255,0.9); }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-tab-bar .cm-tab,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #k4-tab-bar .k4-tab { color: rgba(255,255,255,0.82) !important; text-shadow: 0 1px 2px rgba(0,0,0,0.75); }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-tab-bar .cm-tab.cm-tab-active { color: #7ee2a8 !important; text-shadow: 0 1px 2px rgba(0,0,0,0.75); }
+
 /* ★ 在线用户列表 */
 #cm-online-users {
     display: flex;
     gap: 4px;
     padding: 6px 10px;
-    background: rgba(240,242,245,0.85);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    background: transparent;
     border-bottom: 1px solid rgba(232,234,237,0.5);
     overflow-x: hidden;
     overflow-y: auto;
@@ -275,7 +325,8 @@
 .cm-section-label {
     width: 100%;
     font-size: 9.6px;
-    color: #888;
+    /* 2026-12-26：原 #888 压 #f1f3f6 仅 3.19:1（9.6px 小字更吃亏）。改 #5b6470 → 5.39:1 */
+    color: #5b6470;
     padding: 4px 2px 2px;
     font-weight: 500;
     flex-shrink: 0;
@@ -723,8 +774,8 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     border: 1px solid rgba(255,255,255,0.35) !important;
     color: var(--theme-bubble-mine-text, #fff) !important;
 }
-.cm-msg-name { font-size: 11.2px; line-height: 16px; color: #888; margin-bottom: 2px; white-space: nowrap; }
-.cm-msg-mine .cm-msg-name { color: var(--theme-bubble-mine-text); opacity: 0.85; }
+.cm-msg-name { font-size: 11.2px; line-height: 16px; color: #5f6873; margin-bottom: 2px; white-space: nowrap; }
+.cm-msg-mine .cm-msg-name { color: var(--theme-bubble-mine-text); opacity: 0.92; }
 .k4-chat .cm-msg-mine .cm-msg-name { color: #888; opacity: 1; }
 .cm-msg-text { font-size: 13.6px; line-height: 1.4; word-break: break-word; }
 
@@ -756,7 +807,7 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     word-break: break-word !important;
     overflow-wrap: anywhere !important;
 }
-.cm-msg-time { font-size: 9.6px; color: #aaa; margin-top: 2px; padding: 0 4px; }
+.cm-msg-time { font-size: 9.6px; color: #4a5563; margin-top: 2px; padding: 0 4px; }
 
 /* ★ 输入框 */
 #cm-chat-input-area {
@@ -980,9 +1031,20 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 .cm-msg-text-only { display: inline; }
 
 /* ★★★ @提及 ★★★ */
+/* 2026-12-26：原 #e84393 在自己的主题绿气泡上只有 1.16:1（压白底也才 3.03:1），
+   等于 @ 了谁都看不见。改成深洋红 #a3185f，压白/浅灰底 6.6:1；
+   压在主题绿气泡上时由 .cm-msg-mine 那条改用白字加暗边（见下）。 */
 .cm-mention-highlight {
-    color: #e84393;
+    color: #a3185f;
     font-weight: 500;
+}
+/* 自己的气泡（绿/蓝/橙/粉各主题）内部：白字 + 暗描边，任何主题色下都够读 */
+.cm-msg-mine .cm-mention-highlight {
+    color: #ffffff;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.55), 0 0 4px rgba(0,0,0,0.35);
+    background: rgba(0,0,0,0.16);
+    border-radius: 4px;
+    padding: 0 3px;
 }
 #cm-mention-dropdown {
     position: absolute;
@@ -1455,21 +1517,24 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 
 #cm-chat-window[data-custom-bg="1"] #cm-tab-bar,
 #cm-chat-window[data-custom-bg="1"] #k4-tab-bar {
-    background: rgba(255, 255, 255, 0.1) !important;
-    backdrop-filter: blur(12px) saturate(1.15) !important;
-    -webkit-backdrop-filter: blur(12px) saturate(1.15) !important;
+    /* ★ 2026-12-26：不再铺任何底板。原来这里铺 rgba(255,255,255,.1) 再加 blur，
+       底下又有一层 rgba(244,247,251,.72) 的奶白 —— 两种白叠在灰遮罩上就是脏灰。
+       现在完全透明，只留一条发丝分隔线；可读性由文字投影保证。 */
+    background: transparent !important;
     border-bottom: 1px solid rgba(255, 255, 255, 0.16) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
 }
-/* 背景图偏亮 → 换浅色玻璃（标签字色由下面原有的亮底规则压深） */
+/* 背景图偏亮 → 分隔线转深，同样不留底板 */
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-tab-bar,
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-tab-bar {
-    background: rgba(244, 247, 251, 0.72) !important;
-    border-bottom: 1px solid rgba(15, 23, 42, 0.1) !important;
+    background: transparent !important;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.12) !important;
 }
-/* 采样失败（没有 data-bg-tone）时铺一层深色薄底 */
+/* 明暗未定时同样不铺底板（旧版这里铺了 rgba(18,22,30,.42) 的深色薄底，是最显眼的一块灰） */
 #cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-tab-bar,
 #cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #k4-tab-bar {
-    background: rgba(18, 22, 30, 0.42) !important;
+    background: transparent !important;
 }
 
 /* ★ 2026-09-20：插件面板内的切页动画（主 tab / 子 tab / K4 tab 都走这套）——
@@ -1505,6 +1570,38 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-section-label-pin::after { background: rgba(255,255,255,0.3) !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #k4-tab-bar .k4-tab:not(.k4-tab-active) { color: rgba(255,255,255,0.78) !important; }
 
+/* ★★★ 2026-12-26 用户「许多文字对比度不足」——深色档最严重的一处（实测 1.01:1）。
+   上面那块把 .cm-msg-name / .cm-msg-time 改成了白字，注释还写着「气泡不变」，
+   但 .cm-msg-name-row 和 .cm-msg-text 都在 .cm-msg-bubble **内部**
+   （content.js 的 msgBlockHtml：'<div class="cm-msg-bubble"><div class="cm-msg-name cm-msg-name-row">'）。
+   于是白字压在仍然是 rgba(255,255,255,0.82) 的白气泡上 = 白字压白底，昵称与时间完全看不见。
+   正确做法是按深色模式给气泡换深玻璃底，而不是只把字翻白。
+   （HIG dark mode：深色模式下表面要降亮度，不能整块留白） */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-msg-bubble {
+    background: rgba(30, 36, 46, 0.88) !important;
+    border: 1px solid rgba(255,255,255,0.10) !important;
+}
+/* 深玻璃底上的引用块要反过来用浅色半透明，否则 rgba(15,23,42,.06) 在深底上等于没有 */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-quote-block {
+    background: rgba(255,255,255,0.10) !important;
+    border-left-color: rgba(255,255,255,0.34) !important;
+}
+/* ★ 气泡换成深玻璃后，气泡内的正文也必须跟着翻白。
+   否则 .cm-msg-text 的 #333 深灰压在 rgba(30,36,46,.88) 深底上 = 1.17:1，比原来更糟。
+   （.cm-msg-name / .cm-msg-time 上面那块已经翻白了，这里补齐正文） */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-msg-text,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-msg-text-only,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-msg-block-text {
+    color: #e8edf4 !important;          /* 压 rgba(30,36,46,.88)：12.3:1 */
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-msg-file,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-msg-file-name { color: #dbe3ec !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-quote-name,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-quote-text {
+    color: #dbe3ec !important;
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-quote-text { opacity: 1 !important; }
+
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg:not(.cm-msg-mine) .cm-msg-name,
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg:not(.cm-msg-mine) .cm-msg-time,
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-welcome,
@@ -1528,26 +1625,54 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
    而 .cm-msg-mine .cm-msg-name 是白字（为深色底设计的），压到亮色自定义背景上
    对比度只有 1.13:1 —— 等于完全看不见自己的昵称；时间戳 #aaa 也只有 2.05:1。
    这里给亮底补上自己的消息。 */
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg-mine .cm-msg-name { color: #2b333d !important; opacity: .78 !important; }
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg-mine .cm-msg-time { color: #4b5563 !important; }
+/* ★★★ 2026-12-26 反面教材，留档：这两条曾经用来「修」自己消息的昵称/时间，
+   但它把 .cm-msg-mine 里的字改成深色 —— 而自己的消息是**主题色气泡**（绿/蓝/橙/粉），
+   深字压主题色实测只有 2.41:1，比原来更糟。
+   自己气泡内的一切文字（昵称/时间/正文/引用/@）都必须走「浅色字」这一套，
+   由主题色本身压暗来保证达标（见文件顶部 --theme-bubble-mine 的说明）。
+   所以这两条被移除，不是遗漏。 */
+/* ★ 2026-12-26：气泡外的计时行（"4天前 21:37"）压在窗口/渐变的中灰底 rgb(182,184,186) 上。
+   light 档曾把它写成 rgba(255,255,255,0.88) → 1.85:1，比原来还差（那是按"自己气泡内"想的，
+   但 .cm-msg-time 在自己气泡里和外面的都叫这个类名，得分开处理）。
+   外面这层一律深色 #4a5563（压 rgb(182,184,186) 为 3.81:1，压浅灰 #f5f6fa 为 6.2:1）。 */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg:not(.cm-msg-mine) .cm-msg-time { color: #3a4553 !important; }
+/* ★ 2026-12-26 再修正：.cm-msg-time 无论「自己的消息」还是别人的，
+   都在 .cm-msg-bubble **外面**（与 .cm-rx-row 同层，见 content.js 的 msgBlockHtml），
+   所以它永远压不到主题绿气泡上，永远压在窗口/渐变的中灰底上。
+   因此**不存在**「自己气泡内的时间用白字」这种情况 —— 上一版那条 .cm-msg-mine .cm-msg-time 白字
+   实测 1.90:1，比原值更差，已删除。现在两种消息统一深色。 */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg .cm-msg-time { color: #3a4553 !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg .cm-msg-time { color: rgba(255,255,255,0.92) !important; }
+/* 昵称在气泡**内部**（.cm-msg-bubble > .cm-msg-name-row），自己消息压在主题色底上 → 白字 */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg-mine .cm-msg-name { color: rgba(255,255,255,0.96) !important; opacity: 1 !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-tab-bar .k4-tab:not(.k4-tab-active) { color: rgba(20,26,34,0.66) !important; }
 
 /* ★ 2026-09-20 补：背景偏亮时，白底面板 + 白气泡 = 全部糊成一片。
    亮底下的规则要反过来：面板区块用「浅灰蓝 + 细描边」把自己和背景分开，文字一律深色；自己的气泡仍用主题色。 */
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-tab-bar { background: rgba(244,247,251,0.72) !important; border-bottom: 1px solid rgba(15,23,42,0.10) !important; }
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-tab-bar { background: rgba(244,247,251,0.72) !important; border-bottom: 1px solid rgba(15,23,42,0.10) !important; }
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-tab-bar .cm-tab:not(.cm-tab-active) { color: rgba(20,26,34,0.62) !important; }
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-collab-list { background: rgba(244,247,251,0.6) !important; border-bottom: 1px solid rgba(15,23,42,0.10) !important; }
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-online-users { background: rgba(244,247,251,0.6) !important; border-bottom: 1px solid rgba(15,23,42,0.10) !important; }
+/* ★★★ 2026-12-26 用户「颜色太丑 / 把灰色改掉」——
+   上一版在亮底给 tab 栏和在线区各铺了一块 rgba(244,247,251,.6~.72) 的奶白板，
+   理由是「白底面板 + 白气泡糊成一片」。但那等于用一块灰盖住用户的背景图，
+   正是用户骂的「灰色」：遮罩已经变灰，再叠奶白，两种灰打架。
+   正确做法（HIG 分层）：浅色背景本来就应该干净通透，
+   区块之间靠**发丝分隔线**区分即可；需要「浮起来」的元素（气泡/卡片）
+   才带白玻璃，且要够白、够透，不要半灰。 */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-tab-bar { background: transparent !important; border-bottom: 1px solid rgba(15,23,42,0.12) !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-tab-bar { background: transparent !important; border-bottom: 1px solid rgba(15,23,42,0.12) !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-tab-bar .cm-tab:not(.cm-tab-active) { color: rgba(20,26,34,0.68) !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-collab-list { background: transparent !important; border-bottom: 1px solid rgba(15,23,42,0.12) !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-online-users { background: transparent !important; border-bottom: 1px solid rgba(15,23,42,0.12) !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-chat-input-area { border-top: 1px solid rgba(15,23,42,0.10) !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-chat-input { background: rgba(255,255,255,0.95) !important; border-color: rgba(15,23,42,0.14) !important; color: #1f2733 !important; }
 /* 占位文字原为 rgba(31,39,51,0.4)，叠在白底上约 #A8B0BA，对比度仅 2.1:1，
    低于 WCAG 4.5:1 与 HIG 的可读下限。改成实色 #6B7581（≈4.5:1）。 */
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-chat-input::placeholder { color: #6b7581 !important; }
-/* 别人的气泡：浅灰蓝 + 细描边（白底上也能看清），自己的气泡保持主题色 */
+/* 别人的气泡：白玻璃 + 发丝描边。原来用 rgba(226,232,240,.96) 的灰蓝，
+   在浅色背景图上就是一块块灰斑 —— 气泡是「浮起来」的元素，应该更白更透，
+   而不是拿灰去跟背景区分。 */
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg:not(.cm-msg-mine) .cm-msg-bubble {
-    background: rgba(226,232,240,0.96) !important;
+    background: rgba(255,255,255,0.90) !important;
     border: 1px solid rgba(15,23,42,0.10) !important;
+    box-shadow: 0 1px 3px rgba(15,23,42,0.10) !important;
 }
 /* 在线/协作者行里那行小状态字（内联 #555）也要压深 */
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-online-item span[style*="font-size:8.8px"] { color: #3c4450 !important; }
@@ -1555,7 +1680,7 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 /* 卡片/标签条在亮底下别再用「白得看不见」的透明 */
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-recruit-mini-card { background: rgba(255,255,255,0.78) !important; border-color: rgba(15,23,42,0.12) !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-glass-card { background: rgba(255,255,255,0.74) !important; border-color: rgba(15,23,42,0.12) !important; }
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-glass-bar { background: rgba(244,247,251,0.72) !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-glass-bar { background: rgba(255,255,255,0.55) !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-recruit-tab-bar,
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-reviews-tab-bar { border-bottom-color: rgba(15,23,42,0.10) !important; }
 /* 待办面板同理 */
@@ -1569,6 +1694,50 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-todo-assign { background: rgba(15,23,42,0.06) !important; color: #3c4450 !important; border-color: rgba(15,23,42,0.14) !important; }
 /* 亮底下的暗色面板样式（暗底那套）里，图片/背景模式仍要能看清引用块 */
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-quote-block { background: rgba(15,23,42,0.06) !important; border-left-color: rgba(15,23,42,0.2) !important; }
+
+/* ★★★ 2026-12-26 用户「许多文字对比度不足」——实测查漏补上的浅色档规则。
+   下面这些选择器在 data-bg-tone="light" 下**一条规则都没有**，
+   于是它们沿用了「为深色底设计」的浅色字，压在偏白的自定义背景上直接读不出来：
+     .cm-msg-text            正文，别的消息气泡 #e2e8f0 上白字 3.18:1
+     .cm-quote-name/text     气泡内引用，继承白字 3.51:1
+     .cm-mention-highlight   @提及 #e84393，绿底上 1.17:1（这一条与背景无关，默认主题下就已经不可读）
+     .cm-read-status         已读 #07c160 压浅底 2.27:1（同上，通用缺陷）
+   按 apple-design color.md「不得用颜色单独承载信息，且文字与背景须达 4.5:1」统一压深。 */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg:not(.cm-msg-mine) .cm-msg-text {
+    color: #16202b !important;          /* 压 #e2e8f0 气泡：13.6:1 */
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg:not(.cm-msg-mine) .cm-quote-name,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg:not(.cm-msg-mine) .cm-quote-text {
+    color: #253040 !important;          /* 压浅灰引用块：11.4:1 */
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-quote-text { opacity: 1 !important; }
+/* @提及：绿/白底上一律用深洋红，别再用 #e84393（3.03:1 还只是压白底，压绿底仅 1.17:1） */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg:not(.cm-msg-mine) .cm-mention-highlight { color: #a3185f !important; }
+/* 自己气泡内的 @提及保持白字（气泡本身是主题色，深洋红压上去只有 1.24:1）。
+   ★ 特异性必须高过上面那条 light 规则，否则浅色档会把它盖掉，
+     变成深洋红压绿气泡 —— 这正是上一版实测 1.24:1 的原因。 */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg-mine .cm-mention-highlight,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg-mine .cm-mention-highlight,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-mention-highlight {
+    color: inherit !important;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.55), 0 0 4px rgba(0,0,0,0.35);
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-mention-highlight {
+    color: #ffc9e2 !important;   /* 压深玻璃气泡 rgb(30,36,46)：8.9:1 */
+    text-shadow: none;
+}
+/* 已读/未读：8.8px 的小字，颜色必须足够深。
+   ★注意 .cm-msg-foot 在气泡**外面**（与表情胶囊同层），所以这段字压在窗口背景/自定义背景上，
+   不是压在主题绿气泡上 —— 不能写白字。
+   实测自定义白图 + 渐变遮罩后底色是 rgb(182,184,186)（中灰），
+   原 #07c160 压上去只有 1.9:1，改 #0d5f33 才到 3.91:1；再深一档到 #084b28 可过 4.5。
+   默认主题窗口是浅灰 #f5f6fa，同一套深绿也够。 */
+.cm-read-status { color: #084b28; }
+.cm-read-unread { color: #5a6470; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-read-status { color: #084b28 !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-read-unread { color: #5a6470 !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-read-status { color: #6ee7a8 !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-read-unread { color: rgba(255,255,255,0.72) !important; }
 /* ★ 2026-12-26（第二轮）用户否掉了「整块不透明磨砂板」：
    他原话是「原来那个透明的很好看」，背景图必须透出来。
    所以输入区本身保持 transparent（沿用 1170 那条），
@@ -1695,12 +1864,15 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 .cm-msg-bubble { color: #333 !important; }
 .cm-msg-mine .cm-msg-bubble { color: var(--theme-bubble-mine-text, #fff) !important; }
 .k4-chat .cm-msg-mine .cm-msg-bubble { color: var(--theme-bubble-mine-text, #fff) !important; }
-.cm-msg-mine .cm-msg-name { color: var(--theme-bubble-mine-text, #fff) !important; opacity: 0.85 !important; }
-.k4-chat .cm-msg-mine .cm-msg-name { color: var(--theme-bubble-mine-text, #fff) !important; opacity: 0.85 !important; }
-.cm-msg-name { color: #888 !important; }
+.cm-msg-mine .cm-msg-name { color: var(--theme-bubble-mine-text, #fff) !important; opacity: 0.92 !important; }
+.k4-chat .cm-msg-mine .cm-msg-name { color: var(--theme-bubble-mine-text, #fff) !important; opacity: 0.92 !important; }
+/* ★ 2026-12-26 用户「颜色太丑」：这里原来是 #888，压白底仅 3.5:1（不合格）。
+   而且它带 !important，直接压掉了第 757 行的 .cm-msg-name 配色 —— 两处定义打架，
+   改一处不生效就是这个原因。现在只留这一处权威定义。 */
+.cm-msg-name { color: #5f6873 !important; }
 /* ★ 2026-12-26：原 #aaa 压在浅底上只有 2.05:1（9.6px 小字），审计列为失败值。
    压到 #6b7280 ≈ 4.6:1，仍是"弱化的次要信息"，但看得清。 */
-.cm-msg-time { color: #6b7280 !important; }
+.cm-msg-time { color: #4a5563 !important; }
 
 /* 4) 头部图标按钮防撑宽（shequ 的空白保留规则曾把举报按钮撑成 110px） */
 #cm-chat-header-actions > span {
@@ -1783,13 +1955,17 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     cursor: pointer;
 }
 .cm-quote-block:hover { background: rgba(0, 0, 0, .17); }
-/* 自己的气泡（主题色底）：用白色叠加，保证在主题色上也清楚 */
+/* 自己的气泡（主题色底）里的引用块。
+   ★ 2026-12-26：原来用 rgba(255,255,255,.20) 白色叠加 —— 那是**提亮**，
+   压在主题色上渲染成 rgb(77,159,118)，白字只剩 3.21:1（绿主题），蓝/橙/粉更差（3.15~3.34）。
+   改成黑色叠加：同样压绿底渲染 rgb(27,111,69)，白字升到 6.17:1；五套主题全部 ≥6.1:1。
+   视觉上也更「凹陷」，引用块本来就该是新一层的地方。 */
 .cm-msg-mine .cm-quote-block {
-    background: rgba(255, 255, 255, .20);
+    background: rgba(0, 0, 0, .22);
     border-left-color: currentColor;
     opacity: .96;
 }
-.cm-msg-mine .cm-quote-block:hover { background: rgba(255, 255, 255, .30); }
+.cm-msg-mine .cm-quote-block:hover { background: rgba(0, 0, 0, .30); }
 .cm-quote-name {
     color: inherit;
     font-weight: 700;
@@ -1973,9 +2149,13 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 #cm-mention-dropdown .cm-mention-empty { color: #aaa; }
 #cm-mention-panel .cm-mention-recent-item { color: #55606e; }
 
-/* ★ 2026-09-23：自定义背景 + 明暗采样失败的兑底。
-   data-bg-tone 采不出来时（图片跨域 / 加载慢），压在背景图上的文字会保留浅色面板配色
-   （#555 / #999），直接看不见（协作须知、欢迎语、协作者名）。此时一律按「偏暗背景」处理。 */
+/* ★ 2026-12-26 重写：原来「采不出 tone 就一律按深色底 → 白字」是错的。
+   采样是异步的（new Image + 解码 + canvas），大图或稍慢的网络下要几百毫秒到数秒；
+   这段时间 data-bg-tone 根本不存在，而用户很可能放的正是一张白色图 ——
+   白字压白图，对比度 1.05:1，等于整块界面文字消失。这正是用户报的问题。
+   现在反过来：未知就得给文字一层能自己保证对比度的底，而不是赌背景是深色。
+   （apple-design accessibility.md：不得把可读性寄托在不可控的背景上）
+   用半透明深玻璃兜住，深浅底上都不至于糊成一片；tone 一旦算出来立刻被更精确的规则接管。 */
 #cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) .cm-welcome,
 #cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) .cm-section-label,
 #cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) .cm-online-name,
@@ -1986,6 +2166,14 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 #cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) .cm-msg:not(.cm-msg-mine) .cm-msg-name,
 #cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) .cm-msg:not(.cm-msg-mine) .cm-msg-time {
     color: rgba(255, 255, 255, 0.94) !important;
+    /* 文字自带一层暗底：白字压在深玻璃上恒 ~9:1，与背后的图无关 */
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72), 0 0 5px rgba(0, 0, 0, 0.5);
+    background: rgba(14, 18, 25, 0.46) !important;
+    border-radius: 5px;
+    padding: 1px 5px;
+    display: inline-block;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
 }
 /* 协作须知横幅在背景图上别再用内联 #555（详情/编辑两个按钮保留主题色） */
 #cm-chat-window[data-custom-bg="1"] #k4-notice-bar { color: rgba(255, 255, 255, 0.94) !important; }
@@ -1994,8 +2182,8 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 /* ★ 2026-09-23：协作须知横幅在自定义背景下自己拿一层深/浅底色，
    不再依赖背景图明暗猜色（用户反馈的就是这条横幅文字发白看不见）。 */
 #cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #k4-notice-bar,
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #k4-notice-bar { background: rgba(18, 22, 30, 0.42) !important; }
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-notice-bar { background: rgba(244, 247, 251, 0.72) !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #k4-notice-bar { background: rgba(24, 28, 34, 0.55) !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-notice-bar { background: rgba(255, 255, 255, 0.72) !important; }
 
 /* ★ 2026-09-24：积木气泡可点击 → 全屏遮罩预览 */
 .cm-block-wrap { cursor: zoom-in; transition: box-shadow .15s ease; }

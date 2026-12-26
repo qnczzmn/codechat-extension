@@ -924,7 +924,7 @@ _k4CheckPunishment();
                     '</span>' +
                 '</div>' +
             '</div>' +
-            '<div id="k4-tab-bar" style="display:flex;border-bottom:1px solid #e8eaed;flex-shrink:0;background:#ffffff;">' +
+            '<div id="k4-tab-bar">' +
                 '<span class="k4-tab k4-tab-active" data-tab="chat" style="flex:1;padding:7px 4px;text-align:center;font-size:12px;cursor:pointer;border-bottom:2px solid var(--theme-accent);color:var(--theme-accent);font-weight:500;">协作</span>' +
                 '<span class="k4-tab" data-tab="community" style="flex:1;padding:7px 4px;text-align:center;font-size:12px;cursor:pointer;border-bottom:2px solid transparent;color:#888;">社区</span>' +
                 '<span class="k4-tab" data-tab="todo" style="flex:1;padding:7px 4px;text-align:center;font-size:12px;cursor:pointer;border-bottom:2px solid transparent;color:#888;">待办</span>' +

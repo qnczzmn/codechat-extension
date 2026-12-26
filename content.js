@@ -2609,7 +2609,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             ' <span id="cm-admin-notice-link" style="display:none;color:var(--theme-accent);font-weight:700;cursor:pointer;margin-left:4px;">查看 ↗</span>' +
             ' <span id="cm-admin-notice-close" style="float:right;color:var(--theme-accent);font-weight:700;font-size:11.2px;padding:2px 6px;cursor:pointer;">✕</span>' +
             '</div>' +
-            '<div id="cm-tab-bar" style="display:flex;border-bottom:1px solid #e8eaed;flex-shrink:0;background:#ffffff;">' +
+            '<div id="cm-tab-bar">' +
             ' <span class="cm-tab cm-tab-active" data-tab="chat" style="flex:1;padding:6px 4px;text-align:center;font-size:12px;cursor:pointer;border-bottom:2px solid var(--theme-accent);color:var(--theme-accent);font-weight:500;">聊天</span>' +
             ' <span class="cm-tab" data-tab="recruit" style="flex:1;padding:6px 4px;text-align:center;font-size:12px;cursor:pointer;border-bottom:2px solid transparent;color:#888;position:relative;">协作者招聘<span id="cm-recruit-tab-badge" style="display:none;position:absolute;top:0;right:4px;min-width:14px;height:14px;border-radius:7px;background:#e74c3c;color:#fff;font-size:8px;line-height:14px;text-align:center;padding:0 3px;box-sizing:border-box;"></span></span>' +
             ' <span class="cm-tab" data-tab="reviews" style="flex:1;padding:6px 4px;text-align:center;font-size:12px;cursor:pointer;border-bottom:2px solid transparent;color:#888;position:relative;">大家都来评<span id="cm-reviews-tab-badge" style="display:none;position:absolute;top:0;right:4px;min-width:14px;height:14px;border-radius:7px;background:#e74c3c;color:#fff;font-size:8px;line-height:14px;text-align:center;padding:0 3px;box-sizing:border-box;"></span></span>' +
@@ -11436,6 +11436,13 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             var _ck = bg.length + '|' + alpha.toFixed(2);
             if (_ccToneCache[_ck]) {
                 try { win.setAttribute('data-bg-tone', _ccToneCache[_ck]); } catch (eC) {}
+                /* ★ 明暗一确定就要按对应遮罩重刷：浅色背景走白色柔化，深色背景才压暗。
+                   否则首帧永远用「未知」那档中性遮罩，浅色图会一直显得发灰。 */
+                try {
+                    if (_ccLastBgMirror && _ccLastBgMirror.bg) {
+                        _ccSetBgNoTransition(win, _ccBgCssOf(_ccLastBgMirror, _ccToneCache[_ck]));
+                    }
+                } catch (eR0) {}
                 return;
             }
             var img = new Image();
@@ -11476,8 +11483,12 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         var a4 = d[o + 3] / 255;
                         if (a4 < 0.05) continue;
                         var L0 = 0.2126 * d[o] + 0.7152 * d[o + 1] + 0.0722 * d[o + 2];
-                        /* 叠上我们加的那层深色遮罩后的实际观感亮度 */
-                        var eff0 = L0 * (1 - alpha) + 13 * alpha;
+                        /* ★★ 2026-12-26：这里原来按「已叠上深色遮罩」的观感亮度判定
+                           （eff0 = L0*(1-alpha) + 13*alpha）。但遮罩现在会**跟着明暗走**
+                           （浅色图叠白、深色图叠黑），再拿「假定遮罩是黑的」去推算，
+                           就是循环自证：白图被预先压暗 → 判成 dark → 又叠黑遮罩 → 更暗。
+                           判定必须只看**图本身**的亮度，遮罩是判定的结果、不是输入。 */
+                        var eff0 = L0;
                         var lr = _relLumFromL(eff0);
                         /* 与白字的对比度 */
                         var cWhite = (_LR_WHITE + 0.05) / (lr + 0.05);
@@ -11501,6 +11512,14 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     }
                     win.setAttribute('data-bg-tone', _tone);
                     try { _ccToneCache[_ck] = _tone; } catch (eS) {}
+                    /* ★ 判定完成 → 立刻换成与该明暗匹配的遮罩（白色柔化 / 深色压暗）。
+                       这一步是「灰」被彻底去掉的关键：浅色背景图从此只被白色柔化，
+                       不再被黑色遮罩抽成中灰。 */
+                    try {
+                        if (_ccLastBgMirror && _ccLastBgMirror.bg) {
+                            _ccSetBgNoTransition(win, _ccBgCssOf(_ccLastBgMirror, _tone));
+                        }
+                    } catch (eR) {}
                 } catch (e) { try { win.removeAttribute('data-bg-tone'); } catch (e2) {} }
             };
             img.onerror = function() { try { win.removeAttribute('data-bg-tone'); } catch (e) {} };
@@ -11525,16 +11544,51 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         if (!isFinite(x)) return def;
         return (x > 1.5) ? (x / 100) : x;      /* >1.5 视为百分数 */
     }
-    function _ccBgCssOf(m) {
-        if (!m || !m.bg) return '';
-        var o = (m.o != null) ? _ccNum(m.o, 0.7) : 0.7;
-        var b = (m.b != null) ? _ccNum(m.b, 1.0) : 1.0;
+    /* ★ 单一权威：遮罩 alpha 只在这里算。
+       以前 _ccBgCssOf 内联算一遍、applyCustomTheme 里又抄一遍、
+       _ccApplyBgTo 干脆引用了不存在的 a —— 三处漂移，其中一处直接是 ReferenceError。
+       现在谁要 alpha 都调这个，保证「采样用的亮度」永远等于「真实渲染的亮度」。 */
+    function _ccBgAlphaOf(m) {
+        var o = (m && m.o != null) ? _ccNum(m.o, 0.7) : 0.7;
+        var b = (m && m.b != null) ? _ccNum(m.b, 1.0) : 1.0;
         var a = (1 - o) + (1 - b) * 0.4;
         a = Math.max(0, Math.min(0.95, a));
         /* 量化到 0.05：彻底消除浮点抖动带来的字符串差异 */
-        a = Math.round(a * 20) / 20;
-        return 'linear-gradient(rgba(13,17,26,' + a.toFixed(2) + '), rgba(13,17,26,' + a.toFixed(2) + ')), url("' + m.bg + '") center/cover no-repeat';
+        return Math.round(a * 20) / 20;
     }
+    /* ★★★★★ 2026-12-26 用户「颜色太丑 / 这个灰色改掉」的根因就在这个遮罩。
+       旧实现无论背景图明暗，一律叠一层黑色 rgba(13,17,26,α)：
+         · 用户配了浅色图（白/米/浅风景）→ 白图被压成 rgb(182,184,186) 的中灰，
+           整块面板灰扑扑，图里的颜色全被抽干（实测截图就是这个灰）；
+         · 再叠上 tab 栏 rgba(244,247,251,.72)、在线区 .6 的奶白板 → 脏灰 + 奶白，
+           两种灰打架，这就是「丑」的来源。
+       正确做法（HIG 材质分层）：遮罩只负责「柔化」，不负责「变暗」。
+         · 浅色图 → 用白色遮罩（提亮、柔化），文字配深色 → 干净通透；
+         · 深色图 → 才用深色遮罩，文字配白色；
+         · 明暗未判定 → 中性偏深，等采样回来再改成对应的一档。
+       遮罩强度仍然跟用户「不透明度 / 亮度」设置挂钩，只是方向随明暗走。 */
+    function _ccScrimOf(m, tone) {
+        var s = _ccBgAlphaOf(m);            /* 用户设置换算出的强度 0~0.95（默认 0.30） */
+        if (tone === 'light') {
+            /* 浅色图：白色柔化，只压掉刺眼的局部，不抽掉颜色。
+               强度刻意做轻 —— 用户配背景图是想看到图，不是想看一块灰。 */
+            return { r: 255, g: 255, b: 255, a: Math.min(0.56, 0.08 + s * 0.5) };
+        }
+        if (tone === 'dark') {
+            /* 深色图：深色压一层，保证白字与图里的亮斑不打架 */
+            return { r: 13, g: 17, b: 26, a: Math.min(0.86, 0.15 + s * 0.7) };
+        }
+        /* 明暗未判定：中性偏深一层，等采样结果回来立刻换成上面两档之一 */
+        return { r: 13, g: 17, b: 26, a: Math.min(0.74, 0.12 + s * 0.6) };
+    }
+    function _ccBgCssOf(m, tone) {
+        if (!m || !m.bg) return '';
+        var c = _ccScrimOf(m, tone);
+        var rgba = 'rgba(' + c.r + ',' + c.g + ',' + c.b + ',' + c.a.toFixed(2) + ')';
+        return 'linear-gradient(' + rgba + ', ' + rgba + '), url("' + m.bg + '") center/cover no-repeat';
+    }
+    /* 记住最近一次应用的背景数据，tone 判定出来后要按对应遮罩重刷一遍 */
+    var _ccLastBgMirror = null;
 
     /* 背景写入时必须绕开 transition:all，否则 background 会跟着做 0.5s 渐变 */
     function _ccSetBgNoTransition(win, css) {
@@ -11569,13 +11623,24 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             win.removeAttribute('data-bg-tone');
             return true;
         }
-        var css = _ccBgCssOf(m);
+        var css = _ccBgCssOf(m, win.getAttribute('data-bg-tone'));
         _ccSetBgNoTransition(win, css);
+        _ccLastBgMirror = m;
         win.setAttribute('data-custom-bg', '1');
         /* ★ 早期脚本(cc-early-bg.js)注入过一条 !important 规则保证首帧有背景，
            现在正式应用了，把它移除，避免压住用户后续的设置变更。 */
         try { var _es = document.getElementById('cc-early-bg-style'); if (_es) _es.remove(); } catch (eES) {}
-        try { _cmApplyBgTone(win, m.bg, a); } catch (e) {}
+        /* ★★★ 2026-12-26 严重 bug：这里原本调的是 _cmApplyBgTone(win, m.bg, a)，
+           但整个函数里**根本没有 a 这个变量** —— 抛 ReferenceError，
+           又被这层 try{}catch(e){} 吞掉，于是 _cmApplyBgTone 一次都没跑过，
+           data-bg-tone 永远是 null，所有「按背景明暗切字色」的规则全部失效，
+           白字就压在白色背景上（实测 2.97~3.07:1）。
+           这正是用户反馈「加载自定义背景后许多文字对比度不足」的真正根因。
+           遮罩 alpha 必须和 _ccBgCssOf 用同一套公式算，否则采样亮度对不上实际观感。 */
+        try {
+            var _a = _ccBgAlphaOf(m);
+            _cmApplyBgTone(win, m.bg, _a);
+        } catch (e) { try { console.warn('[cc] tone 采样失败', e && e.message); } catch (eW) {} }
 
         /* ★ base64 图需解码：预解码一次，让后续重绘命中缓存，避免"闪一下空白" */
         try {
@@ -11686,7 +11751,8 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     a = Math.round(a * 20) / 20;   /* 与 _ccBgCssOf 保持完全一致 */
                     var win = document.getElementById('cm-chat-window');
                     if (win) {
-                        var _bgCss = _ccBgCssOf(_m2);
+                        _ccLastBgMirror = _m2;
+                        var _bgCss = _ccBgCssOf(_m2, win.getAttribute('data-bg-tone'));
                         try {
                             if (typeof _ccSetBgNoTransition === 'function') _ccSetBgNoTransition(win, _bgCss);
                             else win.style.background = _bgCss;

@@ -843,6 +843,54 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 }
 .cm-msg-mine .cm-fwd-card:hover { background: rgba(255, 255, 255, .26); }
 /* 图标徽章：与文件卡片同尺寸同圆角，颜色用主题绿实心 + 白图标 */
+/* ★ 2026-12-26 卡片左侧从「固定箭头图标」改成「来源头像 + 右上角转发角标」，
+   一眼能看出是谁转的。头像加载失败时退回昵称首字，不留破图。 */
+.cm-fwd-av {
+    position: relative;
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    overflow: visible;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(var(--theme-accent-rgb, 10, 111, 99), .12);
+}
+.cm-fwd-av img {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+}
+.cm-fwd-avph {
+    font-size: 14px;
+    font-weight: 600;
+    color: #0a6f63;
+    user-select: none;
+}
+/* 头像加载失败时的兜底：图片已被 onerror 隐藏，这个类负责把首字占位显示出来，
+   否则会剩一个空白圆。 */
+.cm-fwd-av.cm-fwd-noav img { display: none; }
+.cm-fwd-av.cm-fwd-noav .cm-fwd-avph { display: block; }
+/* 右下角小角标：转发语义只在这一枚小图标上表达，不抢头像 */
+.cm-fwd-badge {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--theme-accent, #0a6f63);
+    box-shadow: 0 0 0 2px var(--theme-panel-solid, #fff);
+    color: #fff;
+}
+.cm-fwd-badge svg { width: 9px; height: 9px; }
+/* 旧图标保留：历史消息若已渲染成 .cm-fwd-ic 也不至于塌掉 */
 .cm-fwd-ic {
     flex-shrink: 0;
     display: inline-flex;
@@ -939,21 +987,121 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     font-weight: 600;
     color: #1b2430;
     border-bottom: 1px solid rgba(16, 24, 40, .07);
+    letter-spacing: .01em;
+}
+/* 发送人一行：36px 圆形头像 + 昵称/时间两行，和聊天里别人发来的消息同构 */
+#cm-fwd-detail .cm-fwd-dwho {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 15px 4px;
+}
+#cm-fwd-detail .cm-fwd-dav {
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    border-radius: 50%;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(var(--theme-accent-rgb, 10, 111, 99), .12);
+    color: #0a6f63;
+    font-size: 15px;
+    font-weight: 600;
+    user-select: none;
+}
+#cm-fwd-detail .cm-fwd-dav img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+#cm-fwd-detail .cm-fwd-dwhotxt {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+#cm-fwd-detail .cm-fwd-dname {
+    font-size: 13px;
+    font-weight: 600;
+    color: #1b2430;
+    line-height: 1.25;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#cm-fwd-detail .cm-fwd-dtime {
+    font-size: 11.2px;
+    color: #8a929e;
+    line-height: 1.2;
 }
 #cm-fwd-detail .cm-fwd-dmeta {
     padding: 9px 15px 0;
     font-size: 11.4px;
     color: #7b8492;
 }
+/* 内容卡片：白底 + 细边 + 圆角，与聊天里的文件卡片同一套视觉语言
+   ★ flex:1 会把只有一条文件行时也拉满高度、留下大片空白，
+   这里改成 flex:0 1 auto，内容有多少占多少，超出再由 max-height 滚动。 */
 #cm-fwd-detail .cm-fwd-dbody {
-    flex: 1;
+    flex: 0 1 auto;
+    min-height: 0;
     overflow-y: auto;
-    padding: 10px 15px 14px;
+    margin: 8px 14px 2px;
+    padding: 11px 13px;
     font-size: 13px;
     line-height: 1.55;
     color: #1b2430;
     word-break: break-word;
     white-space: pre-wrap;
+    background: rgba(16, 24, 40, .028);
+    border: 1px solid rgba(16, 24, 40, .07);
+    border-radius: 10px;
+}
+/* 文件行：图标 + 文件名/大小，不提供下载入口 */
+#cm-fwd-detail .cm-fwd-dbody .cm-mention-highlight {
+    color: #a3185f;
+    font-weight: 500;
+    background: rgba(163, 24, 95, .09);
+    border-radius: 4px;
+    padding: 0 3px;
+}
+#cm-fwd-detail .cm-fwd-dfile {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    white-space: normal;
+}
+#cm-fwd-detail .cm-fwd-dfileic {
+    width: 34px;
+    height: 34px;
+    flex: 0 0 34px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(var(--theme-accent-rgb, 10, 111, 99), .10);
+    color: #0a6f63;
+}
+#cm-fwd-detail .cm-fwd-dfiletxt {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+#cm-fwd-detail .cm-fwd-dfilename {
+    font-size: 12.8px;
+    font-weight: 500;
+    color: #1b2430;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#cm-fwd-detail .cm-fwd-dfilesize {
+    font-size: 11.2px;
+    color: #8a929e;
 }
 #cm-fwd-detail .cm-fwd-dimg {
     display: block;

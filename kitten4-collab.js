@@ -463,14 +463,14 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
                 var rs2 = document.createElement('span'); rs2.className = 'cm-read-status cm-read-unread'; rs2.textContent = '未读'; foot.appendChild(rs2);
             }
         }
-        wrap.appendChild(foot);
-        /* ★ 2026-12-26 表情胶囊（气泡外面，与 foot 同一契约） */
+        /* ★ 2026-12-26 修正：表情胶囊在**气泡正下方、时间上面**（气泡 → 表情 → 时间）。 */
         try {
             if (msg.reactions && window.CCShared && window.CCShared.reactionsHtml) {
                 var _dmRxH = window.CCShared.reactionsHtml(msg, String(myId || ''));
                 if (_dmRxH) wrap.insertAdjacentHTML('beforeend', _dmRxH);
             }
         } catch (eRxH) {}
+        wrap.appendChild(foot);
         /* ★ dev329：右键 → 统一消息菜单 */
         try {
             if (msg.id) {
@@ -4052,7 +4052,14 @@ _k4CheckPunishment();
         var html = '';
         try { html = window.CCShared.reactionsHtml({ reactions: reactions }, myUid); } catch (eH) {}
         if (old) { try { old.remove(); } catch (eR) {} }
-        if (html) { try { el.insertAdjacentHTML('beforeend', html); } catch (eI) {} }
+        /* ★ 2026-12-26 修正：插在 .cm-msg-foot 之前，表情才在时间上面（同 content.js 的改动） */
+        if (html) {
+            try {
+                var _footEl2 = el.querySelector(':scope > .cm-msg-foot');
+                if (_footEl2) _footEl2.insertAdjacentHTML('beforebegin', html);
+                else el.insertAdjacentHTML('beforeend', html);
+            } catch (eI) {}
+        }
     }
     window._k4ApplyReactions = _k4ApplyReactions;
 

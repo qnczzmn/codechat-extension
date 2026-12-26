@@ -7193,11 +7193,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 footHtml += '<span class="cm-read-status cm-read-unread">未读</span>';
             }
         }
-        // 契约：foot（时间/已读）必须在 .cm-msg-bubble 外面（标准结构见 collab-shared.js 的 msgBlockHtml）
-        d.innerHTML += '<div class="cm-msg-foot">'+footHtml+'</div>';
-
-        /* ★ 2026-12-26 表情胶囊：同样在 .cm-msg-bubble **外面**（与 foot 同一契约）。
-           reactions 是服务端下发的 { emojiId: [uid...] }，全量覆盖式更新。 */
+        /* ★ 2026-12-26 修正：表情胶囊要在**气泡正下方、时间上面**。
+           上一版把 rx 接在 foot 后面，视觉上变成「时间下面贴一个表情」，层级全错。
+           正确顺序：.cm-msg-row(气泡) → .cm-rx-row(表情) → .cm-msg-foot(时间/已读)。
+           仍然都在 .cm-msg-bubble 外面（气泡契约不变）。 */
         try {
             if (msg.reactions && window.CCShared && window.CCShared.reactionsHtml) {
                 var _myUidRx = '';
@@ -7206,6 +7205,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 if (_rxHtml) d.innerHTML += _rxHtml;
             }
         } catch (eRx) {}
+
+        // 契约：foot（时间/已读）必须在 .cm-msg-bubble 外面（标准结构见 collab-shared.js 的 msgBlockHtml）
+        d.innerHTML += '<div class="cm-msg-foot">'+footHtml+'</div>';
 
         /* ★ 2026-11-08：含卡片的气泡放宽（不用 :has()，兼容性更稳） */
         try {
@@ -7383,7 +7385,15 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         try { html = window.CCShared.reactionsHtml({ reactions: reactions }, myUid); } catch (eH) {}
         if (old) { try { old.remove(); } catch (eR) {} }
         if (html) {
-            try { el.insertAdjacentHTML('beforeend', html); } catch (eI) {}
+            /* ★ 2026-12-26 修正：必须插在 .cm-msg-foot **之前**，否则表情挂在时间下面。
+               这是用户报「表情回应应该在消息下面而不是时间下面」的真正入口 ——
+               首次渲染在 msgBlockHtml 里，而点表情触发的增量更新走这里，
+               原来一律 beforeend，于是每次点完表情就跑到最底下。 */
+            try {
+                var _footEl = el.querySelector(':scope > .cm-msg-foot');
+                if (_footEl) _footEl.insertAdjacentHTML('beforebegin', html);
+                else el.insertAdjacentHTML('beforeend', html);
+            } catch (eI) {}
             /* 重新绑点击（新节点不会有旧监听） */
             try {
                 var row = el.querySelector('.cm-rx-row');
@@ -7629,9 +7639,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 foot.appendChild(rs2);
             }
         }
-        wrap.appendChild(foot);
-
-        /* ★ 2026-12-26 表情胶囊（气泡外面，与 foot 同一契约） */
+        /* ★ 2026-12-26 修正：表情胶囊在**气泡正下方、时间上面**（气泡 → 表情 → 时间）。 */
         try {
             if (msg.reactions && window.CCShared && window.CCShared.reactionsHtml) {
                 var _dmMyUid = '';
@@ -7640,6 +7648,8 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 if (_dmRx) wrap.insertAdjacentHTML('beforeend', _dmRx);
             }
         } catch (eDmRx) {}
+
+        wrap.appendChild(foot);
 
         container.appendChild(wrap);
 

@@ -3426,12 +3426,15 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 }
 /* 自己发的消息靠右排，胶囊跟着气泡走 */
 .cm-msg-mine .cm-rx-row { justify-content: flex-end; }
+/* ★ 2026-12-26：表情胶囊要贴气泡，不能挂在时间下面 ——
+   DOM 顺序已改为 气泡 → 表情 → 时间，这里把上边距从 4px 收到 3px，
+   并把下边距归零，让「表情」在视觉上属于气泡而不是底栏。 */
 .cm-rx {
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    height: 22px;
-    padding: 0 6px 0 3px;
+    height: 23px;
+    padding: 0 7px 0 3px;
     border: 1px solid rgba(16, 24, 40, .10);
     border-radius: 999px;
     background: rgba(255, 255, 255, .82);
@@ -3445,9 +3448,14 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 }
 .cm-rx:hover { background: #fff; border-color: rgba(16, 24, 40, .2); }
 .cm-rx:active { transform: scale(.94); }
+/* ★ 2026-12-26 用户报表情低清。根因是旧素材只有 24×24 位图，
+   而这里按 16px 渲染 —— 小屏上等于把位图重采样，边缘必然发糊。
+   现在素材换成矢量 SVG（assets/emoji-svg/），16px 也能锐利到任意 DPI；
+   尺寸同时提到 17px，视觉上不再是一个小点。
+   矢量不需要 image-rendering:optimize contrast（那是给位图用的，作用反而会让 SVG 掉抗锯齿）。 */
 .cm-rx-ic {
-    width: 16px;
-    height: 16px;
+    width: 17px;
+    height: 17px;
     display: block;
     object-fit: contain;
     flex-shrink: 0;

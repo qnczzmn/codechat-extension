@@ -848,10 +848,11 @@
             '<div class="cm-msg-row">' + (o.avatar || '') +
             '<div class="cm-msg-bubble"><div class="cm-msg-name">' + (o.name || '') + '</div>' +
             _body + '</div></div>' +
-            '<div class="cm-msg-foot">' + (o.foot || '') + '</div>' +
-            /* ★ 2026-12-26 表情胶囊：与 foot 同一契约，必须在 .cm-msg-bubble **外面**。
-               由调用方算好 HTML 传进来（o.rx），共享层只管插在正确位置。 */
+            /* ★ 2026-12-26 修正：表情胶囊在**气泡正下方、时间上面**。
+               上一版放在 foot 之后，看起来像挂在时间下面。层级应为
+               气泡 → 表情 → 时间/已读。仍在 .cm-msg-bubble 外面（气泡契约不变）。 */
             (o.rx || '') +
+            '<div class="cm-msg-foot">' + (o.foot || '') + '</div>' +
             '</div>';
     }
 
@@ -935,18 +936,84 @@
        键是表情 id，值是该表情的 uid 数组（每人每表情最多一个）。
        ══════════════════════════════════════════════════════════════ */
     var EMOJI_DIR = 'assets/emoji/';
-    /* 右键菜单默认露出的 8 个常用表情（按 id 数字序取的常用集合）:
-       微笑 / 呲牙 / 偷笑 / 赞 / 鼓掌 / 握手 / 爱心 / 疑问 */
-    var EMOJI_QUICK = ['e100', 'e103', 'e109', 'e179', 'e182', 'e190', 'e201', 'e212'];
+    var EMOJI_SVG_DIR = 'assets/emoji-svg/';
+    /* ★ 2026-12-26 用户报「这个表情为什么这么低清！这是旧的 qq 表情吧」——
+       属实。assets/emoji/ 里 361 张 GIF 的原生尺寸只有 **24×24**，
+       在 2x 屏上按 16~20px 渲染等于把位图硬拉，边缘必然糊；
+       而且素材本身就是 2003 年那套 QQ 表情，风格也旧。
+
+       处理：新增 assets/emoji-svg/（48 个矢量表情，Twemoji · CC-BY 4.0），
+       常用表情一律优先走 SVG —— 矢量任意 DPI 都锐利，也不再有旧 QQ 感。
+       已被历史消息引用的旧 id（e100/e103/...）继续保留 GIF 回退，
+       否则老消息里的表情会变成空白。
+
+       EMOJI_QUICK 现在是「新表情 id（矢量）」，旧 id 到新 id 的映射见
+       LEGACY_MAP，用来把老消息里的 e1xx 也换成矢量。 */
+    var EMOJI_QUICK = ['u1f44d', 'u1f602', 'u1f60a', 'u1f44f', 'u2764', 'u1f525', 'u1f389', 'u1f914'];
+    /* 「+」展开面板的全集：与 assets/emoji-svg/ 里实际存在的文件一一对应。
+       新增矢量素材时两边必须同时加，否则会出 404 空图。 */
+    var EMOJI_ALL = [
+        'u1f44d', 'u1f44e', 'u1f44f', 'u1f64c', 'u1f44c', 'u270c', 'u1f91d', 'u1f4aa',
+        'u2764', 'u1f494', 'u1f525', 'u1f389', 'u1f38a', 'u1f602', 'u1f60a', 'u1f600',
+        'u1f60d', 'u1f61c', 'u1f914', 'u1f644', 'u1f62d', 'u1f622', 'u1f621', 'u1f631',
+        'u1f633', 'u1f634', 'u1f92f', 'u1f620', 'u1f612', 'u1f62e', 'u1f910', 'u1f637',
+        'u1f913', 'u1f921', 'u1f480', 'u1f47b', 'u1f440', 'u1f44b', 'u1f64f', 'u1f4af',
+        'u2728', 'u2b50', 'u1f4a9', 'u1f970', 'u1f929', 'u1f973', 'u1f923', 'u1f62c'
+    ];
+    /* 表情中文名（用于 title / aria-label，不用 emoji 字符本身做标签） */
+    var EMOJI_LABEL = {
+        u1f44d: '赞', u1f44e: '踩', u1f44f: '鼓掌', u1f64c: '举手', u1f44c: 'OK',
+        u270c: '胜利', u1f91d: '握手', u1f4aa: ' muscle', u2764: '爱心', u1f494: '心碎',
+        u1f525: '火', u1f389: '庆祝', u1f38a: '彩带', u1f602: '笑哭', u1f60a: '微笑',
+        u1f600: '开心', u1f60d: '喜欢', u1f61c: '调皮', u1f914: '疑问', u1f644: '无语',
+        u1f62d: '大哭', u1f622: '难过', u1f621: '生气', u1f631: '惊讶', u1f633: '脸红',
+        u1f634: '困', u1f92f: '炸裂', u1f620: '愤怒', u1f612: '无奈', u1f62e: '吃惊',
+        u1f910: '思考', u1f637: '口罩', u1f913: '书呆', u1f921: '小丑', u1f480: '骷髅',
+        u1f47b: '幽灵', u1f440: '眼睛', u1f44b: '挥手', u1f64f: '拜托', u1f4af: '满分',
+        u2728: '闪光', u2b50: '星', u1f4a9: '翔', u1f970: '花痴', u1f929: '星星眼',
+        u1f973: '派对', u1f923: '笑翻', u1f62c: '龇牙'
+    };
+    function emojiLabel(id) { return EMOJI_LABEL[id] || '表情'; }
+    /* 旧 QQ 表情 id → 语义最接近的矢量表情（老消息平滑迁移，不显示旧位图） */
+    var LEGACY_MAP = {
+        e100: 'u1f60a', e101: 'u1f60a', e102: 'u1f60a', e103: 'u1f602',
+        e104: 'u1f60d', e105: 'u1f60d', e106: 'u1f60d', e107: 'u1f61c',
+        e109: 'u1f602', e110: 'u1f62d', e111: 'u1f62d', e112: 'u1f621',
+        e113: 'u1f633', e114: 'u1f634', e115: 'u1f612', e116: 'u1f62e',
+        e117: 'u1f620', e118: 'u1f620', e119: 'u1f631', e120: 'u1f631',
+        e179: 'u1f44d', e180: 'u1f44e', e181: 'u1f44f', e182: 'u1f44f',
+        e183: 'u1f64c', e184: 'u1f64c', e185: 'u1f44c', e186: 'u270c',
+        e187: 'u1f91d', e188: 'u1f4aa', e189: 'u1f4aa', e190: 'u1f91d',
+        e191: 'u1f64f', e192: 'u1f64f', e193: 'u2764', e194: 'u1f494',
+        e195: 'u1f494', e196: 'u2764', e197: 'u2764', e198: 'u1f494',
+        e199: 'u1f4af', e200: 'u2728', e201: 'u2764', e202: 'u2b50',
+        e203: 'u1f525', e204: 'u1f389', e205: 'u1f38a', e206: 'u1f637',
+        e207: 'u1f913', e208: 'u1f921', e209: 'u1f480', e210: 'u1f47b',
+        e211: 'u1f440', e212: 'u1f914', e213: 'u1f62c', e214: 'u1f910'
+    };
     var _emojiIndex = null;        /* [{id,f,kb,anim}] 全量索引，懒加载一次 */
     var _emojiIndexLoading = false;
     var _emojiIndexCbs = [];
 
+    function _svgAssetName(id) {
+        var s = String(id || '').trim();
+        if (!s) return '';
+        if (s.indexOf('u') === 0 && /^u[0-9a-f]{3,7}$/i.test(s)) return s.toLowerCase();
+        var mapped = LEGACY_MAP[s];
+        return mapped || '';
+    }
+    /* 表情图标 URL：优先矢量 SVG，取不到再回退旧 GIF（保证老消息不空）。 */
     function emojiUrl(id) {
+        var svg = _svgAssetName(id);
+        if (svg) {
+            try { return chrome.runtime.getURL(EMOJI_SVG_DIR + svg + '.svg'); } catch (e) {}
+        }
         var s = String(id || '').replace(/[^a-zA-Z0-9]/g, '');
         if (!s) return '';
         try { return chrome.runtime.getURL(EMOJI_DIR + s + '.gif'); } catch (e) { return ''; }
     }
+    /* 是否走矢量素材（矢量不需要 image-rendering 位图优化） */
+    function emojiIsVector(id) { return !!_svgAssetName(id); }
     /* 懒加载索引：右键菜单第一次要「+」展开时才需要全量 361 个，
        日常只渲染快捷 8 个 + 已有胶囊，不必一进页面就拉 JSON。 */
     function loadEmojiIndex(cb) {
@@ -988,8 +1055,9 @@
             for (var i = 0; i < keys.length; i++) {
                 var it = keys[i];
                 h += '<button type="button" class="cm-rx' + (it.mine ? ' cm-rx-mine' : '') + '"' +
-                    ' data-rx="' + escHtml(it.id) + '" title="' + escHtml(it.n + ' 人') + '">' +
-                    '<img class="cm-rx-ic" src="' + escHtml(emojiUrl(it.id)) + '" alt="" loading="lazy" decoding="async" width="16" height="16">' +
+                    ' data-rx="' + escHtml(it.id) + '" title="' + escHtml(emojiLabel(_svgAssetName(it.id) || it.id) + ' · ' + it.n + ' 人') + '"' +
+                    ' aria-label="' + escHtml(emojiLabel(_svgAssetName(it.id) || it.id) + ' ' + it.n + ' 人') + '">' +
+                    '<img class="cm-rx-ic" src="' + escHtml(emojiUrl(it.id)) + '" alt="" loading="lazy" decoding="async" width="17" height="17">' +
                     '<span class="cm-rx-n">' + escHtml(String(it.n)) + '</span></button>';
             }
             return h + '</div>';
@@ -1002,7 +1070,7 @@
         for (var i = 0; i < EMOJI_QUICK.length; i++) {
             var id = EMOJI_QUICK[i];
             h += '<button type="button" class="cm-rx-pick" data-emoji="' + escHtml(id) + '" title="添加表情">' +
-                '<img src="' + escHtml(emojiUrl(id)) + '" alt="" loading="lazy" decoding="async" width="20" height="20"></button>';
+                '<img src="' + escHtml(emojiUrl(id)) + '" alt="" loading="lazy" decoding="async" width="22" height="22"></button>';
         }
         h += '<button type="button" class="cm-rx-more" data-emoji-more="1" title="更多表情" aria-label="更多表情">' +
             '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -1082,20 +1150,20 @@
                 if (!morePanel.hidden) { morePanel.hidden = true; if (moreBtn) moreBtn.classList.remove('cm-rx-more-on'); return; }
                 morePanel.hidden = false;
                 if (moreBtn) moreBtn.classList.add('cm-rx-more-on');
-                /* 全量 361 个懒加载，只在这一刻拉 JSON */
-                loadEmojiIndex(function (list) {
-                    if (!list.length) { morePanel.innerHTML = '<div class="cm-rx-empty">表情素材未加载</div>'; return; }
+                /* ★ 2026-12-26：这里原来加载 assets/emoji/index.json 的 361 个旧 QQ 动图，
+                   用户直接点名「这是旧的 qq 表情吧」。现在展开面板改成矢量表情全集
+                   （assets/emoji-svg/，48 个），不再把旧位图推到用户面前。 */
+                (function () {
                     var h = '';
-                    for (var i = 0; i < list.length; i++) {
-                        var it = list[i];
-                        if (!it || !it.id) continue;
-                        h += '<button type="button" class="cm-rx-pick" data-emoji="' + escHtml(it.id) + '" title="' + escHtml(it.id) + '">' +
-                            '<img src="' + escHtml(emojiUrl(it.id)) + '" alt="" loading="lazy" decoding="async" width="20" height="20"></button>';
+                    for (var i = 0; i < EMOJI_ALL.length; i++) {
+                        var eid = EMOJI_ALL[i];
+                        h += '<button type="button" class="cm-rx-pick" data-emoji="' + escHtml(eid) + '" title="' + escHtml(emojiLabel(eid)) + '">' +
+                            '<img src="' + escHtml(emojiUrl(eid)) + '" alt="" loading="lazy" decoding="async" width="22" height="22"></button>';
                     }
                     morePanel.innerHTML = h;
                     /* 展开后菜单变高，可能超出视口底部 —— 重新贴边 */
                     _reposition();
-                });
+                })();
                 _reposition();
             }
             if (morePanel) {
@@ -1507,6 +1575,7 @@
         uploadFile: uploadFile,
         filePrecheck: filePrecheck,
         emojiUrl: emojiUrl,
+        emojiIsVector: emojiIsVector,
         loadEmojiIndex: loadEmojiIndex,
         reactionsHtml: reactionsHtml,
         forwardHeadHtml: forwardHeadHtml,

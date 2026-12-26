@@ -182,7 +182,8 @@
     {
       "resources": [
         "assets/emoji/*.gif",
-        "assets/emoji/index.json"
+        "assets/emoji/index.json",
+        "assets/emoji-svg/*.svg"
       ],
       "matches": [
         "https://codechat.com.cn/*",

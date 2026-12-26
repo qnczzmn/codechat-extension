@@ -2236,6 +2236,12 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         try { if (_ccMyAvatarCache.url) return _ccMyAvatarCache.url; } catch (e2) {}
         return '';
     }
+    /* ★ 2026-12-26 用户实测「发积木失败：_ccMyAvatarNow is not defined」。
+       根因：本函数定义在 L80 这个 IIFE 里，而「我的积木」面板（L12862 的另一个 IIFE）
+       调它取头像时跨了作用域，词法上根本看不见 → 抛 ReferenceError，整条发送中断。
+       挂到 window 上供其它 IIFE 取用；调用点还要用 typeof 保护，
+       防止旧缓存里残留的代码路径继续踩同一个坑。 */
+    try { window._ccMyAvatarNow = _ccMyAvatarNow; } catch (eAv) {}
 
     var _ccObGateId = 'cc-onboard-gate';
     function _ccObGateCss() {
@@ -12904,7 +12910,13 @@ try {
         } catch (e) {}
         try {
             if (typeof _ccCanSend === 'function' && !_ccCanSend()) return;
-            chrome.runtime.sendMessage({ type: 'send_chat', text: label, blockJson: _bs, senderAvatar: _ccMyAvatarNow() || (currentUser && currentUser.avatar) || '' }, function (d) {
+            /* ★ 2026-12-26 头像取值跨了 IIFE 作用域，旧写法直接抛
+               「_ccMyAvatarNow is not defined」，导致积木根本发不出去。
+               改为 typeof 守卫 + 三级兜底，取不到头像也只是空字符串，不阻断发送。 */
+            var _av = (typeof _ccMyAvatarNow === 'function') ? _ccMyAvatarNow()
+                : (window._ccMyAvatarNow ? window._ccMyAvatarNow() : '');
+            if (!_av) { try { _av = (currentUser && currentUser.avatar) || ''; } catch (eAv2) { _av = ''; } }
+            chrome.runtime.sendMessage({ type: 'send_chat', text: label, blockJson: _bs, senderAvatar: _av || '' }, function (d) {
                 if (d && d.success) toast('已发送到社区公共频道');
                 else _fail(d);
             });

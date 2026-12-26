@@ -619,7 +619,7 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
         box.id = 'cm-diag-panel';
         box.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%);width:min(620px,94vw);max-height:72vh;display:flex;flex-direction:column;background:#12151f;border:1px solid rgba(255,255,255,0.12);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,0.55);z-index:1000002;overflow:hidden;';
         box.innerHTML =
-            '<div style="display:flex;align-items:center;padding:8px 12px;background:#1b2030;border-bottom:1px solid rgba(255,255,255,0.08);">' +
+            '<div style="display:flex;align-items:center;padding:8px 12px;background:rgba(255,255,255,0.96);border-bottom:1px solid rgba(15,23,42,0.10);">' +
             '<span style="color:#eafff9;font-size:13px;font-weight:600;">状态诊断日志</span>' +
             '<span id="cm-diag-build" style="color:#667;font-size:10px;margin-left:8px;"></span>' +
             '<span style="flex:1;"></span>' +
@@ -1020,7 +1020,7 @@ _k4CheckPunishment();
         if (!document.getElementById('cm-notif-panel')) {
             var _np = document.createElement('div');
             _np.id = 'cm-notif-panel';
-            _np.style.cssText = 'display:none;position:fixed;width:300px;max-height:60vh;overflow-y:auto;background:#1f2233;border:1px solid rgba(255,255,255,0.08);border-radius:12px;box-shadow:0 12px 36px rgba(0,0,0,0.45);z-index:1000000;padding:8px;';
+            _np.style.cssText = 'display:none;position:fixed;width:300px;max-height:60vh;overflow-y:auto;background:rgba(255,255,255,0.96);border:1px solid rgba(15,23,42,0.10);border-radius:12px;box-shadow:0 12px 36px rgba(15,23,42,0.18);z-index:1000000;padding:8px;';
             document.body.appendChild(_np);
         }
         document.getElementById('cm-chat-close').onclick = function() {

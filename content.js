@@ -2594,8 +2594,8 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             /* ★ 2026-12-19：移除左上角常驻「重新打开引导」按钮（用户嫌多余）；
                引导入口保留在「关于」区，未完成引导时面板遮罩仍有明确入口。 */
             '</div>' +
-            '<div id="cc-me-card" style="display:none;position:absolute;top:42px;right:8px;width:300px;max-height:60vh;overflow-y:auto;background:#1f2233;border:1px solid rgba(255,255,255,0.08);border-radius:12px;box-shadow:0 12px 36px rgba(0,0,0,0.45);z-index:1000000;padding:12px;color:#e8eaf2;font-size:12.8px;"></div>' +
-            '<div id="cm-notif-panel" style="display:none;position:absolute;top:42px;right:8px;width:300px;max-height:60vh;overflow-y:auto;background:#1f2233;border:1px solid rgba(255,255,255,0.08);border-radius:12px;box-shadow:0 12px 36px rgba(0,0,0,0.45);z-index:1000000;padding:8px;"></div>' +
+            '<div id="cc-me-card" style="display:none;position:absolute;top:42px;right:8px;width:300px;max-height:60vh;overflow-y:auto;background:rgba(255,255,255,0.96);border:1px solid rgba(15,23,42,0.10);border-radius:12px;box-shadow:0 12px 36px rgba(15,23,42,0.18);z-index:1000000;padding:12px;color:#1b2430;font-size:12.8px;"></div>' +
+            '<div id="cm-notif-panel" style="display:none;position:absolute;top:42px;right:8px;width:300px;max-height:60vh;overflow-y:auto;background:rgba(255,255,255,0.96);border:1px solid rgba(15,23,42,0.10);border-radius:12px;box-shadow:0 12px 36px rgba(15,23,42,0.18);z-index:1000000;padding:8px;"></div>' +
             '<div id="cm-update-banner" data-cc-open-site="1" style="display:none;padding:8px 12px;background:linear-gradient(135deg,rgba(45,212,191,0.15),rgba(255,122,89,0.12));border-bottom:1px solid rgba(45,212,191,0.25);font-size:12px;cursor:pointer;user-select:none;flex-shrink:0;">' +
             ' <span style="color:#2dd4bf;font-weight:600;">新版本可用</span>' +
             ' <span id="cm-update-ver" style="color:#ddd;margin-left:4px;"></span>' +
@@ -2679,7 +2679,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             ' </div>' +
             ' <div id="cm-search-results"><div class="cm-search-empty">输入关键词后回车</div></div>' +
             '</div>' +
-            '<div id="cm-about-section" style="display:none;padding:16px;text-align:center;border-top:1px solid rgba(255,255,255,0.08);font-size:12px;color:#bbb;background:#252535;">' +
+            '<div id="cm-about-section" style="display:none;padding:16px;text-align:center;border-top:1px solid rgba(15,23,42,0.10);font-size:12px;color:#5f6873;background:#ffffff;">' +
             ' <div style="margin-bottom:4px;font-size:14.4px;font-weight:600;color:#ddd;">CodeChat</div>' +
             ' <div>版本 <b style="color:var(--theme-accent);">' + EXT_VERSION_LABEL + '</b></div>' +
             ' <div style="margin-top:3px;color:#999;">为编程猫社区打造的聊天增强扩展</div>' +
@@ -8571,7 +8571,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         box.id = 'cm-diag-panel';
         box.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%);width:min(620px,94vw);max-height:72vh;display:flex;flex-direction:column;background:#12151f;border:1px solid rgba(255,255,255,0.12);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,0.55);z-index:1000002;overflow:hidden;';
         box.innerHTML =
-            '<div style="display:flex;align-items:center;padding:8px 12px;background:#1b2030;border-bottom:1px solid rgba(255,255,255,0.08);">' +
+            '<div style="display:flex;align-items:center;padding:8px 12px;background:rgba(255,255,255,0.96);border-bottom:1px solid rgba(15,23,42,0.10);">' +
             '<span style="color:#eafff9;font-size:13px;font-weight:600;">状态诊断日志</span>' +
             '<span id="cm-diag-build" style="color:#667;font-size:10px;margin-left:8px;"></span>' +
             '<span style="flex:1;"></span>' +
@@ -11435,7 +11435,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             /* 命中缓存：直接写属性，不再创建 Image */
             var _ck = bg.length + '|' + alpha.toFixed(2);
             if (_ccToneCache[_ck]) {
-                try { win.setAttribute('data-bg-tone', _ccToneCache[_ck]); } catch (eC) {}
+                /* 缓存里存的是「壁纸明暗」，只决定乳玻璃厚度；
+                   data-bg-tone 恒为 light（面板永远是浅色表面）。 */
+                try { win.setAttribute('data-bg-wall', _ccToneCache[_ck]); } catch (eC0) {}
+                try { win.setAttribute('data-bg-tone', 'light'); } catch (eC) {}
                 /* ★ 明暗一确定就要按对应遮罩重刷：浅色背景走白色柔化，深色背景才压暗。
                    否则首帧永远用「未知」那档中性遮罩，浅色图会一直显得发灰。 */
                 try {
@@ -11476,45 +11479,41 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         var c1 = v / 255;
                         return c1 <= 0.03928 ? c1 / 12.92 : Math.pow((c1 + 0.055) / 1.055, 2.4);
                     }
+                    /* ★★★★★ 2026-12-26 第二轮返工：判定口径改了。
+                       上一版让 tone 决定「白字还是深字」，深色壁纸 → 全局白字 + 黑面板，
+                       就是用户骂的那块黑。现在面板表面**永远是浅色乳玻璃**
+                       （见 _ccScrimOf：白遮罩 0.62~0.92 封顶），
+                       所以文字永远配深色，tone 只用来决定乳玻璃要压多厚。
+                       这里改成按「壁纸本身偏亮还是偏暗」投票，供 _ccScrimOf 使用。 */
                     var _LR_WHITE = _relLumFromL(255);
                     var _LR_DARK = _relLumFromL(31);     /* #1f2733 的 luma ≈ 37，取近似 */
-                    var badForWhite = 0, badForDark = 0, validCells = 0;
+                    var brightCells = 0, validCells = 0;
                     for (var o = 0; o < d.length; o += 4) {
                         var a4 = d[o + 3] / 255;
                         if (a4 < 0.05) continue;
                         var L0 = 0.2126 * d[o] + 0.7152 * d[o + 1] + 0.0722 * d[o + 2];
-                        /* ★★ 2026-12-26：这里原来按「已叠上深色遮罩」的观感亮度判定
-                           （eff0 = L0*(1-alpha) + 13*alpha）。但遮罩现在会**跟着明暗走**
-                           （浅色图叠白、深色图叠黑），再拿「假定遮罩是黑的」去推算，
-                           就是循环自证：白图被预先压暗 → 判成 dark → 又叠黑遮罩 → 更暗。
-                           判定必须只看**图本身**的亮度，遮罩是判定的结果、不是输入。 */
-                        var eff0 = L0;
-                        var lr = _relLumFromL(eff0);
-                        /* 与白字的对比度 */
-                        var cWhite = (_LR_WHITE + 0.05) / (lr + 0.05);
-                        if (cWhite < 4.5) badForWhite++;
-                        /* 与深字的对比度（谁亮谁在上） */
-                        var cDark = lr > _LR_DARK
-                            ? (lr + 0.05) / (_LR_DARK + 0.05)
-                            : (_LR_DARK + 0.05) / (lr + 0.05);
-                        if (cDark < 4.5) badForDark++;
+                        /* 只看图本身亮度，不掺遮罩，避免循环自证 */
+                        if (L0 >= 128) brightCells++;
                         validCells++;
                     }
+                    /* tone 的语义 = 壁纸明暗（决定乳玻璃厚度），不再是「文字黑白」 */
                     var _tone;
                     if (!validCells) {
-                        _tone = 'light';               /* 全透明：按浅色处理更安全 */
-                    } else if (badForWhite <= badForDark) {
-                        /* 白字的失败格子不多于深字 → 用白字（dark 档）。
-                           相等时偏向 light，因为浅色字压在中等亮度上最糊。 */
-                        _tone = badForWhite < badForDark ? 'dark' : 'light';
-                    } else {
                         _tone = 'light';
+                    } else {
+                        _tone = (brightCells * 2 >= validCells) ? 'light' : 'dark';
                     }
-                    win.setAttribute('data-bg-tone', _tone);
+                    /* ★★★★★ 2026-12-26 第二轮返工的关键一步：
+                       面板表面现在是**恒定的浅色乳玻璃**，所以文字永远配深色。
+                       data-bg-tone 一律写 'light' —— 这样 chat.css 里那整批
+                       [data-bg-tone="dark"] 的白字规则全部自然失效（它们是为「深色面板」写的，
+                       而深色面板正是用户骂的东西），不需要逐条删、也不会互相打架。
+                       壁纸的明暗改由 data-bg-wall 承载，只影响乳玻璃厚度。 */
+                    try { win.setAttribute('data-bg-wall', _tone); } catch (eW) {}
+                    win.setAttribute('data-bg-tone', 'light');
                     try { _ccToneCache[_ck] = _tone; } catch (eS) {}
-                    /* ★ 判定完成 → 立刻换成与该明暗匹配的遮罩（白色柔化 / 深色压暗）。
-                       这一步是「灰」被彻底去掉的关键：浅色背景图从此只被白色柔化，
-                       不再被黑色遮罩抽成中灰。 */
+                    /* ★ 判定完成 → 立刻按壁纸明暗重刷乳玻璃厚度。
+                       注意：无论 tone 是哪一档，遮罩都是**白色**，面板表面永远是浅色。 */
                     try {
                         if (_ccLastBgMirror && _ccLastBgMirror.bg) {
                             _ccSetBgNoTransition(win, _ccBgCssOf(_ccLastBgMirror, _tone));
@@ -11556,30 +11555,23 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         /* 量化到 0.05：彻底消除浮点抖动带来的字符串差异 */
         return Math.round(a * 20) / 20;
     }
-    /* ★★★★★ 2026-12-26 用户「颜色太丑 / 这个灰色改掉」的根因就在这个遮罩。
-       旧实现无论背景图明暗，一律叠一层黑色 rgba(13,17,26,α)：
-         · 用户配了浅色图（白/米/浅风景）→ 白图被压成 rgb(182,184,186) 的中灰，
-           整块面板灰扑扑，图里的颜色全被抽干（实测截图就是这个灰）；
-         · 再叠上 tab 栏 rgba(244,247,251,.72)、在线区 .6 的奶白板 → 脏灰 + 奶白，
-           两种灰打架，这就是「丑」的来源。
-       正确做法（HIG 材质分层）：遮罩只负责「柔化」，不负责「变暗」。
-         · 浅色图 → 用白色遮罩（提亮、柔化），文字配深色 → 干净通透；
-         · 深色图 → 才用深色遮罩，文字配白色；
-         · 明暗未判定 → 中性偏深，等采样回来再改成对应的一档。
-       遮罩强度仍然跟用户「不透明度 / 亮度」设置挂钩，只是方向随明暗走。 */
+    /* ★★★★★ 2026-12-26 第二轮返工。用户原话：「浅色面板啊，强调色绿色！」
+       第一轮我只做到「遮罩方向随明暗」——深色壁纸就叠黑遮罩，结果整块面板变成
+       #1f2233 近黑（用户截图骂的就是这个）。**方向理解错了**：
+       用户要的是「面板永远是浅色表面，绿色做强调」，壁纸只是背景的氛围，
+       不能决定面板的明暗。所以遮罩不再分 light/dark 两条方向，只有一条：
+       在壁纸上盖一层白色乳玻璃，把面板表面亮度锁在浅色档。
+         · 暗壁纸 → 白遮罩更厚（0.78 封顶），压成浅灰白，绝不透成黑面板
+         · 亮壁纸 → 白遮罩薄一点（0.62 起），壁纸的色相还看得见
+       保留参数 tone 只为兼容调用点，实际不再改变遮罩颜色——
+       这样「同一套面板不管配什么壁纸都是浅色」，才是用户要的一致观感。 */
     function _ccScrimOf(m, tone) {
         var s = _ccBgAlphaOf(m);            /* 用户设置换算出的强度 0~0.95（默认 0.30） */
-        if (tone === 'light') {
-            /* 浅色图：白色柔化，只压掉刺眼的局部，不抽掉颜色。
-               强度刻意做轻 —— 用户配背景图是想看到图，不是想看一块灰。 */
-            return { r: 255, g: 255, b: 255, a: Math.min(0.56, 0.08 + s * 0.5) };
-        }
-        if (tone === 'dark') {
-            /* 深色图：深色压一层，保证白字与图里的亮斑不打架 */
-            return { r: 13, g: 17, b: 26, a: Math.min(0.86, 0.15 + s * 0.7) };
-        }
-        /* 明暗未判定：中性偏深一层，等采样结果回来立刻换成上面两档之一 */
-        return { r: 13, g: 17, b: 26, a: Math.min(0.74, 0.12 + s * 0.6) };
+        /* 壁纸偏暗时把乳玻璃加厚，偏亮时保持薄，保证表面始终落在浅色区。
+           系数刻意做得平缓：用户配壁纸是想看到图，不是想看一块白板。 */
+        var base = (tone === 'dark') ? 0.78 : 0.62;
+        var a = base + s * 0.14;
+        return { r: 255, g: 255, b: 255, a: Math.max(0, Math.min(0.92, a)) };
     }
     function _ccBgCssOf(m, tone) {
         if (!m || !m.bg) return '';

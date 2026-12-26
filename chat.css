@@ -232,10 +232,11 @@
 #cm-notif-panel {
     /* 位置/显隐全部由 JS 控制（position:fixed + 精确对齐铃铛），CSS 不设 !important 干扰 */
     z-index: 1000000;
-    background: #1f2233 !important;
-    border: 1px solid rgba(255,255,255,0.08) !important;
+    /* ★ 2026-12-26：原 #1f2233 近黑浮层，浅色面板上像贴了块黑纸。改白玻璃。 */
+    background: rgba(255,255,255,0.98) !important;
+    border: 1px solid rgba(15,23,42,0.10) !important;
     border-radius: 12px !important;
-    box-shadow: 0 12px 36px rgba(0,0,0,0.45) !important;
+    box-shadow: 0 12px 36px rgba(15,23,42,0.18) !important;
     overflow-y: auto !important;
 }
 #cm-notif-panel .cm-notif-item {
@@ -278,7 +279,9 @@
 #cm-chat-window[data-custom-bg="1"] #cm-tab-bar,
 #cm-chat-window[data-custom-bg="1"] #k4-tab-bar {
     /* 自定义背景：整条 tab 栏不留底板，让背景图完整透出。
-       分隔靠一条 1px 发丝线（Apple 的 separator 做法），不靠色块。 */
+       分隔靠一条 1px 发丝线（Apple 的 separator 做法），不靠色块。
+       ★ 2026-12-26 第二轮：面板改回恒定浅色乳玻璃后，壁纸被乳玻璃稀释成浅中灰，
+       tab 的绿色字实测 3.67:1 不合格 —— 压到同色相更深一档。 */
     background: transparent;
     border-bottom: 1px solid rgba(15, 23, 42, 0.10);
 }
@@ -302,7 +305,7 @@
 /* 自定义背景上没有白色底板，靠文字投影 + 按明暗切色 */
 #cm-chat-window[data-custom-bg="1"] #cm-tab-bar .cm-tab,
 #cm-chat-window[data-custom-bg="1"] #k4-tab-bar .k4-tab { color: rgba(20, 26, 34, 0.72) !important; text-shadow: 0 1px 2px rgba(255,255,255,0.9); }
-#cm-chat-window[data-custom-bg="1"] #cm-tab-bar .cm-tab.cm-tab-active { color: #0a7a41 !important; text-shadow: 0 1px 2px rgba(255,255,255,0.9); }
+#cm-chat-window[data-custom-bg="1"] #cm-tab-bar .cm-tab.cm-tab-active { color: #075c30 !important; text-shadow: 0 1px 2px rgba(255,255,255,0.9); }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-tab-bar .cm-tab,
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #k4-tab-bar .k4-tab { color: rgba(255,255,255,0.82) !important; text-shadow: 0 1px 2px rgba(0,0,0,0.75); }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-tab-bar .cm-tab.cm-tab-active { color: #7ee2a8 !important; text-shadow: 0 1px 2px rgba(0,0,0,0.75); }

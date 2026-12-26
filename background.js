@@ -3752,6 +3752,10 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
         } catch (eAv) {}
         /* ★ 多图透传（服务端会清洗：≤9 张、仅 http(s)） */
         if (Array.isArray(msg.images) && msg.images.length) payload.images = msg.images.slice(0, 9);
+        /* ★ 2026-12-26 文件附件：只透传服务端附件 id，其余字段由服务端权威记录覆盖；
+           同时透传 clientMessageId 供服务端幂等去重与 ack 对账。 */
+        if (msg.file && msg.file.id) payload.file = { id: String(msg.file.id) };
+        if (msg.clientMessageId) payload.clientMessageId = String(msg.clientMessageId);
         // ★ 2026-11-01 CC 层：从 pickcat 页面发起的发送 → 打 pickcat 脸（服务端验签后生效）
         //   令牌丢失（SW 冷启动竞态）时先即时从 storage 补一次，再发送——绝不让 pickcat 消息错挂 shequ 脸
         /* ★★ 2026-11-07 根治「没登编程猫却以编程猫身份发出」：
@@ -3803,6 +3807,9 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
             else if (_ccMe && _ccMe.providers && _ccMe.providers.pickcat && _ccMe.providers.pickcat.avatar) dmPayload.senderAvatar = String(_ccMe.providers.pickcat.avatar);
         } catch (eAvD) {}
         if (Array.isArray(msg.images) && msg.images.length) dmPayload.images = msg.images.slice(0, 9);
+        /* ★ 2026-12-26 文件附件：同 send_chat，只透传 id；clientMessageId 用于幂等对账 */
+        if (msg.file && msg.file.id) dmPayload.file = { id: String(msg.file.id) };
+        if (msg.clientMessageId) dmPayload.clientMessageId = String(msg.clientMessageId);
         // ★ CC 层 v2：同 send_chat——令牌丢失时即时从 storage 补（SW 冷启动竞态兜底）
         /* ★★ 2026-11-07 同 send_chat：pickcat 页私聊也绝不静默降级成 shequ */
         var _senderUrlPcDm = (sender && ((sender.tab && sender.tab.url) || sender.url)) || '';

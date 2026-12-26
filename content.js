@@ -2619,7 +2619,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             ' <div class="cm-plus-grid">' +
             ' <button type="button" class="cm-plus-item" data-plus="image"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg></span><span class="cm-plus-label">图片</span></button>' +
             ' <button type="button" class="cm-plus-item" data-plus="file"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg></span><span class="cm-plus-label">文件</span></button>' +
-            ' <button type="button" class="cm-plus-item" data-plus="myblocks"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"></rect><rect x="13" y="3" width="8" height="8" rx="1.5"></rect><rect x="3" y="13" width="8" height="8" rx="1.5"></rect><rect x="13" y="13" width="8" height="8" rx="1.5"></rect></svg></span><span class="cm-plus-label">积木</span></button>' +
+            ' <button type="button" class="cm-plus-item" data-plus="myblocks"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.5V6.5A3 3 0 0 1 6.5 3.5h11a3 3 0 0 1 3 3v3z"></path><path d="M3.5 12.5h5v2h7v-2h5v5A3 3 0 0 1 17.5 20.5h-11a3 3 0 0 1-3-3z"></path></svg></span><span class="cm-plus-label">积木</span></button>' +
             ' <button type="button" class="cm-plus-item" data-plus="search"><span class="cm-plus-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line></svg></span><span class="cm-plus-label">全站搜索</span></button>' +
             ' </div>' +
             ' </div>' +
@@ -3560,7 +3560,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         /* === "+" 抽屉：微信/QQ 输入栏样式 —— 面板在输入框**下方**展开，
                把输入区整体撑高、消息区被顶上去，而不是浮层盖住消息。
                ★ 2026-12-26 用户明确要求「上拉，把输入框顶起来」，去掉遮罩浮层方案。 === */
-        var _CM_PLUS_MS = 220;   /* 与 CSS 抽屉展开时长一致，用于收起后归位 */
+        var _CM_PLUS_MS = 260;   /* 抽屉展开动画时长（CSS cmPlusDrawerIn），用于展开后归位 */
+        var _CM_PLUS_OUT_MS = 180; /* 收起动画时长（CSS cmPlusDrawerOut），比展开快 */
+        var _cmPlusHideTimer = null;   /* 收起动画结束才 display:none；必须能取消，
+                                          否则「快速收起又打开」时旧定时器会把刚展开的抽屉关掉 */
         function _cmClosePlus() {
             var drawer = document.getElementById('cm-plus-drawer');
             var btn = document.getElementById('cm-plus-btn');
@@ -3569,25 +3572,42 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 if (btn) btn.setAttribute('aria-expanded', 'false');
                 return;
             }
-            drawer.style.display = 'none';
+            /* 先播退出动画再隐藏：否则 display:none 会立刻掐断动画，看着像瞬间消失 */
             drawer.removeAttribute('data-open');
+            drawer.setAttribute('data-closing', '1');
             if (btn) btn.setAttribute('aria-expanded', 'false');
+            if (_cmPlusHideTimer) { clearTimeout(_cmPlusHideTimer); }
+            _cmPlusHideTimer = setTimeout(function () {
+                _cmPlusHideTimer = null;
+                /* 期间若已被重新打开（data-open 回来了），就不要隐藏 */
+                if (drawer.hasAttribute('data-open')) { drawer.removeAttribute('data-closing'); return; }
+                drawer.style.display = 'none';
+                drawer.removeAttribute('data-closing');
+            }, _CM_PLUS_OUT_MS);
             /* 面板收起后消息区可用高度变大，把视图拉回底部，别留一段空白 */
             try {
                 var c = document.getElementById('cm-chat-messages');
-                if (c) setTimeout(function () { c.scrollTop = c.scrollHeight; }, _CM_PLUS_MS);
+                if (c) setTimeout(function () { c.scrollTop = c.scrollHeight; }, _CM_PLUS_OUT_MS);
             } catch (eS) {}
         }
         function _cmTogglePlus() {
             var drawer = document.getElementById('cm-plus-drawer');
             var btn = document.getElementById('cm-plus-btn');
             if (!drawer) return;
-            var open = !!drawer.style.display && drawer.style.display !== 'none';
+            /* 判定标准必须是 data-open，不能用 display：
+               收起动画播放期间 display 仍是 block（等动画跑完才置 none），
+               用 display 判断会把「收起中再点一次」误判成「已打开」而再关一次，
+               结果是快速双击永远打不开。 */
+            var open = drawer.hasAttribute('data-open');
             if (open) { _cmClosePlus(); return; }
+            /* 收起动画还没跑完就重新点开：先撤掉 closing，别让两个动画打架 */
+            if (_cmPlusHideTimer) { clearTimeout(_cmPlusHideTimer); _cmPlusHideTimer = null; }
+            drawer.removeAttribute('data-closing');
             drawer.style.display = 'block';
             drawer.setAttribute('data-open', '1');
             if (btn) btn.setAttribute('aria-expanded', 'true');
-            /* 展开后消息区被压缩，同样拉到底，保证最后一条消息可见 */
+            /* 展开后消息区被压缩，同样拉到底，保证最后一条消息可见。
+               要等展开动画跑完再滚，否则 max-height 还在动，滚到的不是最终位置。 */
             try {
                 var c = document.getElementById('cm-chat-messages');
                 if (c) setTimeout(function () { c.scrollTop = c.scrollHeight; }, _CM_PLUS_MS);

@@ -181,6 +181,22 @@
     },
     {
       "resources": [
+        "assets/emoji/*.gif",
+        "assets/emoji/index.json"
+      ],
+      "matches": [
+        "https://codechat.com.cn/*",
+        "https://www.codechat.com.cn/*",
+        "https://shequ.codemao.cn/*",
+        "https://shequ.pickcat.com/*",
+        "https://pickcat.dao3.fun/*",
+        "https://kitten4.codemao.cn/*",
+        "https://kn.codemao.cn/*",
+        "https://pua.dao5.fun/*"
+      ]
+    },
+    {
+      "resources": [
         "welcome/index.html",
         "welcome/*.css",
         "welcome/*.js",

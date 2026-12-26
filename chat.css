@@ -2959,6 +2959,52 @@
 /* 积木工程：主题绿 */
 .cm-file-ic[data-ext="bcm"],
 .cm-file-ic[data-ext="bcm4"] { background: #12874a; }
+/* ★ 2026-12-26 扩表后的新类型：仍按「色相 + 形状」双编码，不靠文字也认得出。
+   pdf 用正红（文档里最醒目、且与 docx 的蓝明确分开） */
+.cm-file-ic[data-ext="pdf"] { background: #c0392b; }
+/* 表格类：绿；csv 略淡一档区分纯文本导出 */
+.cm-file-ic[data-ext="xls"],
+.cm-file-ic[data-ext="xlsx"] { background: #1a7f4b; }
+.cm-file-ic[data-ext="csv"] { background: #2f8f63; }
+/* 演示文稿：橙红，和表格/文档都分开 */
+.cm-file-ic[data-ext="ppt"],
+.cm-file-ic[data-ext="pptx"] { background: #c2571a; }
+/* 代码类：靛蓝偏紫的冷色，与文档蓝有明度差 */
+.cm-file-ic[data-ext="js"],
+.cm-file-ic[data-ext="mjs"],
+.cm-file-ic[data-ext="cjs"],
+.cm-file-ic[data-ext="ts"],
+.cm-file-ic[data-ext="tsx"],
+.cm-file-ic[data-ext="jsx"],
+.cm-file-ic[data-ext="py"],
+.cm-file-ic[data-ext="java"],
+.cm-file-ic[data-ext="c"],
+.cm-file-ic[data-ext="h"],
+.cm-file-ic[data-ext="cpp"],
+.cm-file-ic[data-ext="cc"],
+.cm-file-ic[data-ext="hpp"],
+.cm-file-ic[data-ext="cs"],
+.cm-file-ic[data-ext="go"],
+.cm-file-ic[data-ext="rs"],
+.cm-file-ic[data-ext="rb"],
+.cm-file-ic[data-ext="php"],
+.cm-file-ic[data-ext="swift"],
+.cm-file-ic[data-ext="kt"],
+.cm-file-ic[data-ext="lua"],
+.cm-file-ic[data-ext="vue"],
+.cm-file-ic[data-ext="svelte"] { background: #3f5aa6; }
+/* 标记/配置类：深青，跟纯文本灰区分开 */
+.cm-file-ic[data-ext="html"],
+.cm-file-ic[data-ext="htm"],
+.cm-file-ic[data-ext="xml"] { background: #9b4a1f; }
+.cm-file-ic[data-ext="css"],
+.cm-file-ic[data-ext="scss"],
+.cm-file-ic[data-ext="less"] { background: #1f7a8c; }
+.cm-file-ic[data-ext="json"],
+.cm-file-ic[data-ext="yml"],
+.cm-file-ic[data-ext="yaml"],
+.cm-file-ic[data-ext="toml"],
+.cm-file-ic[data-ext="sql"] { background: #4a5568; }
 .cm-file-meta {
     flex: 1 1 auto;
     min-width: 0;
@@ -2993,11 +3039,62 @@
     background: rgba(255,255,255,.72);
     border-color: rgba(15,23,42,.14);
 }
+/* ★ 2026-12-26 实测发现：暗底档里文件卡片仍是浅灰底 + 深字（#1f2933），
+   卡片底被压暗后文件名对比度只剩 1.13:1，等于看不见。暗底档补成深色玻璃底 + 浅色字。 */
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) .cm-msg:not(.cm-msg-mine) .cm-msg-file,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-msg-file {
+    background: rgba(28, 32, 39, .58);
+    border-color: rgba(255, 255, 255, .22);
+}
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) .cm-msg:not(.cm-msg-mine) .cm-file-name,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-file-name { color: #f4f6f9; }
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) .cm-msg:not(.cm-msg-mine) .cm-file-size,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg:not(.cm-msg-mine) .cm-file-size { color: rgba(244, 246, 249, .78); }
 .cm-file-expire {
     margin-left: 6px;
     color: #d97706;
     font-weight: 600;
 }
+/* ★ 2026-12-26 用户要求「视频直接渲染在消息列表里，附带下载按钮」。
+   播放器占卡片主体，文件名/大小/下载放在下面一条，保持与文件卡片同一视觉语言。
+   宽度用 100% 但受气泡 max-width 约束，窄屏不会撑破气泡。 */
+.cm-msg-file.cm-msg-video,
+.cm-msg-file.cm-msg-audio {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px;
+    max-width: 300px;
+    width: 100%;
+}
+.cm-video {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    max-height: 260px;
+    border-radius: 8px;
+    background: #000;
+    object-fit: contain;
+}
+.cm-audio {
+    display: block;
+    width: 100%;
+    height: 36px;
+    border-radius: 8px;
+}
+.cm-video-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.cm-video-bar .cm-file-meta { flex: 1 1 auto; min-width: 0; }
+/* 播放器自带深色底，自己的气泡里文件名仍是白字，普通气泡用深色字 */
+.cm-msg-video .cm-file-name,
+.cm-msg-audio .cm-file-name { font-size: 12.5px; }
+.cm-msg-video .cm-file-size,
+.cm-msg-audio .cm-file-size { font-size: 10.5px; }
 .cm-file-expired { color: #d64550; }
 .cm-file-dl {
     flex-shrink: 0;

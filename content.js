@@ -718,9 +718,24 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 markdown: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
                 txt: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
                 bcm: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.6"/><circle cx="16" cy="8" r="1.6"/><circle cx="8" cy="16" r="1.6"/><circle cx="16" cy="16" r="1.6"/></svg>',
-                bcm4: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.6"/><circle cx="16" cy="8" r="1.6"/><circle cx="8" cy="16" r="1.6"/><circle cx="16" cy="16" r="1.6"/></svg>'
+                bcm4: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.6"/><circle cx="16" cy="8" r="1.6"/><circle cx="8" cy="16" r="1.6"/><circle cx="16" cy="16" r="1.6"/></svg>',
+                /* ★ 2026-12-26 扩表后新增的类型，每种都有独立轮廓，不靠文字也能分出来 */
+                pdf: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="15" y2="13"/><line x1="8" y1="17" x2="12" y2="17"/></svg>',
+                xls: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>',
+                xlsx: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>',
+                csv: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>',
+                ppt: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/><polygon points="10 8 15 10.5 10 13" fill="currentColor" stroke="none"/></svg>',
+                pptx: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/><polygon points="10 8 15 10.5 10 13" fill="currentColor" stroke="none"/></svg>',
+                code: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 3 12 9 18"/><polyline points="15 6 21 12 15 18"/></svg>',
+                html: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 3 12 9 18"/><polyline points="15 6 21 12 15 18"/><line x1="13" y1="5" x2="11" y2="19"/></svg>',
+                css: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16l-1.6 15.2L12 21l-6.4-1.8z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="15" y2="13"/></svg>',
+                json: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h2"/><path d="M15 4h2a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-2"/></svg>'
             };
-            var ic = ICONS[ext] || ICONS.txt;
+            /* 代码类扩展名统一用 code 轮廓，避免为 30 多种语言各画一个 */
+            var _CODE_EXT = ['js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'java', 'c', 'h', 'cpp', 'cc',
+                'hpp', 'cs', 'go', 'rs', 'rb', 'php', 'swift', 'kt', 'lua', 'scss', 'less', 'yml',
+                'yaml', 'toml', 'xml', 'sql', 'vue', 'svelte'];
+            var ic = ICONS[ext] || (_CODE_EXT.indexOf(ext) >= 0 ? ICONS.code : ICONS.txt);
 
             /* 大小格式化 */
             function _fmtSize(n) {
@@ -739,15 +754,36 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             }
 
             var safeUrl = /^https?:\/\//i.test(url) ? _e(url) : '';
+            /* ★ 2026-12-26 用户要求「视频要直接渲染，附带下载按钮」：
+               mp4/mp3 走原生 <video>/<audio> 内联播放（带 controls，可拖进度条、可全屏），
+               下载按钮保留在播放器下面。其它类型仍是文件卡片，行为不变。
+               preload="metadata" 只拉头部拿时长，不预下整个文件，避免进聊天就狂占带宽。 */
+            var dlBtn = safeUrl ? '<a class="cm-file-dl" href="' + safeUrl + '" download="' + _e(name) + '" target="_blank" rel="noopener noreferrer" title="下载">' +
+                '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' +
+                '<span class="cm-file-dl-txt">下载</span></a>' : '';
+            if (safeUrl && ext === 'mp4') {
+                return '<div class="cm-msg-file cm-msg-video" data-file-id="' + _e(f.id) + '">' +
+                    '<video class="cm-video" src="' + safeUrl + '" controls playsinline preload="metadata" controlslist="nodownload"></video>' +
+                    '<div class="cm-video-bar">' +
+                    '<span class="cm-file-meta"><span class="cm-file-name" title="' + _e(name) + '">' + _e(name) + '</span>' +
+                    '<span class="cm-file-size">' + _fmtSize(size) + expireNote + '</span></span>' +
+                    dlBtn + '</div></div>';
+            }
+            if (safeUrl && ext === 'mp3') {
+                return '<div class="cm-msg-file cm-msg-audio" data-file-id="' + _e(f.id) + '">' +
+                    '<audio class="cm-audio" src="' + safeUrl + '" controls preload="metadata" controlslist="nodownload"></audio>' +
+                    '<div class="cm-video-bar">' +
+                    '<span class="cm-file-meta"><span class="cm-file-name" title="' + _e(name) + '">' + _e(name) + '</span>' +
+                    '<span class="cm-file-size">' + _fmtSize(size) + expireNote + '</span></span>' +
+                    dlBtn + '</div></div>';
+            }
             return '<div class="cm-msg-file" data-file-id="' + _e(f.id) + '">' +
                 '<span class="cm-file-ic" data-ext="' + _e(ext) + '" aria-hidden="true">' + ic + '</span>' +
                 '<span class="cm-file-meta">' +
                 '<span class="cm-file-name" title="' + _e(name) + '">' + _e(name) + '</span>' +
                 '<span class="cm-file-size">' + _fmtSize(size) + expireNote + '</span>' +
                 '</span>' +
-                (safeUrl ? '<a class="cm-file-dl" href="' + safeUrl + '" download="' + _e(name) + '" target="_blank" rel="noopener noreferrer" title="下载">' +
-                    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' +
-                    '<span class="cm-file-dl-txt">下载</span></a>' : '') +
+                dlBtn +
             '</div>';
         } catch (e) { return ''; }
     };
@@ -3367,8 +3403,26 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
              · 返回字段在顶层：{ success, id, name, size, mime, ext, url, expireAt }
                （图片才是 data.file.url）
              · 下载域名是 codechat.com.cn，不是 api 子域 */
-        var _CM_FILE_EXTS = ['doc', 'docx', 'mp4', 'mp3', 'md', 'markdown', 'bcm4', 'bcm', 'txt'];
+        /* ★ 2026-12-26 用户要求扩表：pdf / excel / 常见代码文件都要能发。
+           分三类便于 UI 分组与图标取色；服务端白名单由勾勾同步放宽。 */
+        var _CM_FILE_DOC = ['doc', 'docx', 'pdf', 'xls', 'xlsx', 'csv', 'ppt', 'pptx'];
+        /* 代码文件：只收「文本源码」。刻意不含 sh/bat/ps1/cmd 这类能被系统当程序执行的脚本
+           —— 用户早前定过硬约束「严禁 exe、ps1 等可执行文件」，这条不放宽。 */
+        var _CM_FILE_CODE = ['js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'java', 'c', 'h', 'cpp',
+            'cc', 'hpp', 'cs', 'go', 'rs', 'rb', 'php', 'swift', 'kt', 'lua',
+            'html', 'htm', 'css', 'scss', 'less', 'json', 'yml', 'yaml', 'toml', 'xml', 'sql',
+            'vue', 'svelte'];
+        var _CM_FILE_MEDIA = ['mp4', 'mp3', 'md', 'markdown', 'bcm', 'bcm4', 'txt'];
+        var _CM_FILE_EXTS = [].concat(_CM_FILE_DOC, _CM_FILE_CODE, _CM_FILE_MEDIA);
         var _CM_FILE_MAX = 8 * 1024 * 1024;
+        /* 文件选择窗口里的类型过滤：让系统对话框直接把不支持的类型灰掉，
+           而不是等用户选完再弹「不支持」—— 用户明确要求「在文件窗口内就做限制」。
+           注意：accept 只是 UI 提示，用户仍可切「所有文件」，所以 onchange 里的校验必须保留。 */
+        function _cmAcceptAttr() {
+            var p = [];
+            for (var i = 0; i < _CM_FILE_EXTS.length; i++) p.push('.' + _CM_FILE_EXTS[i]);
+            return p.join(',');
+        }
         /* ★ 2026-12-26 用户实测「文件名直接乱码」：中文名显示成 ç□½é¹èµ…，
            这是 UTF-8 字节被当成 latin1 解码的典型结果（后端读 multipart 文件名时
            用 latin1 解了 Buffer）。前端兜底修复：把 Latin-1 码位序列按字节还原成
@@ -3631,6 +3685,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             var fileItem = document.querySelector('.cm-plus-item[data-plus="file"]');
             var fileInput = document.getElementById('cm-file-input');
             if (fileItem && fileInput) {
+                /* ★ 2026-12-26 用户要求「在文件窗口内就要做限制，不要等选完才说不可以选」：
+                   给 input 设 accept，系统文件对话框会直接把不支持的类型灰掉。
+                   accept 只是 UI 提示（用户仍可切「所有文件」），所以下面 onchange 的校验必须保留。 */
+                try { fileInput.setAttribute('accept', _cmAcceptAttr()); } catch (eAcc) {}
                 fileItem.onclick = function () {
                     if (_cmFileUploading) { showToast('文件正在上传，请稍候'); return; }
                     _cmClosePlus();
@@ -3644,6 +3702,14 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                        否则同一个文件第二次选不会触发 change。 */
                     if (!f) { fileInput.value = ''; return; }
                     if (_cmFileUploading) { showToast('文件正在上传，请稍候'); fileInput.value = ''; return; }
+                    /* ★ 2026-12-26 用户反馈「已插入一个文件后再选一个直接把它替换掉了」。
+                       一条消息只允许一个文件 —— 但不能再「静默替换」，
+                       必须明确提示并保留原有的那个，让用户自己先移除再选。 */
+                    if (_cmPendingFile) {
+                        showToast('一条消息只能带 1 个文件，请先移除已选的文件');
+                        fileInput.value = '';
+                        return;
+                    }
                     var _ext = _cmFileExtOf(f.name);
                     if (_CM_FILE_EXTS.indexOf(_ext) < 0) {
                         showToast('不支持这种文件类型，仅支持 doc/docx/mp4/mp3/md/markdown/bcm/bcm4/txt');
@@ -10960,16 +11026,51 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         ctx.drawImage(img, 0, 0, n, n);
                     }
                     var d = ctx.getImageData(0, 0, n, n).data;
-                    var sum = 0, cnt = 0;
-                    for (var i = 0; i < d.length; i += 4) {
-                        var a4 = d[i + 3] / 255;
-                        if (a4 < 0.05) continue;
-                        sum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) * a4;
-                        cnt++;
+                    /* ★★★ 2026-12-26 用户反馈「加载自定义背景会自动切深浅色，偏白的图片
+                       文字却还是白色，对比度不足」。
+                       旧实现用**全图平均亮度**判定 tone：一张 60% 白 + 40% 深色的图，
+                       平均下来是中等灰，被判成 dark → 全局白字 → 压在白区的字直接看不见。
+                       平均值的根本毛病是它描述的「整张图」，而文字只压在**某几个位置**。
+                       改成按网格取「局部亮度」，任一格对当前 tone 不达标就翻转，
+                       保证文字落点附近的背景至少有一档够看。 */
+                    /* 不再用「平均亮度」猜阈值，而是对每一格直接算 WCAG 对比度，
+                       数一数「白字压不看得清」的格子多，还是「深字看不清」的格子多，
+                       取看得清的那一档。这样任何背景分布都不会被平均值骗过去。
+                       白字取 #ffffff，深字取 #1f2733（就是 light 档用的字色）。 */
+                    function _relLumFromL(v) {          /* v = 0..255 的已合成亮度 */
+                        var c1 = v / 255;
+                        return c1 <= 0.03928 ? c1 / 12.92 : Math.pow((c1 + 0.055) / 1.055, 2.4);
                     }
-                    var luma = cnt ? (sum / cnt) : 128;
-                    var eff = luma * (1 - alpha) + 13 * alpha;   // 再叠上我们加的那层深色遮罩
-                    var _tone = (eff < 138) ? 'dark' : 'light';
+                    var _LR_WHITE = _relLumFromL(255);
+                    var _LR_DARK = _relLumFromL(31);     /* #1f2733 的 luma ≈ 37，取近似 */
+                    var badForWhite = 0, badForDark = 0, validCells = 0;
+                    for (var o = 0; o < d.length; o += 4) {
+                        var a4 = d[o + 3] / 255;
+                        if (a4 < 0.05) continue;
+                        var L0 = 0.2126 * d[o] + 0.7152 * d[o + 1] + 0.0722 * d[o + 2];
+                        /* 叠上我们加的那层深色遮罩后的实际观感亮度 */
+                        var eff0 = L0 * (1 - alpha) + 13 * alpha;
+                        var lr = _relLumFromL(eff0);
+                        /* 与白字的对比度 */
+                        var cWhite = (_LR_WHITE + 0.05) / (lr + 0.05);
+                        if (cWhite < 4.5) badForWhite++;
+                        /* 与深字的对比度（谁亮谁在上） */
+                        var cDark = lr > _LR_DARK
+                            ? (lr + 0.05) / (_LR_DARK + 0.05)
+                            : (_LR_DARK + 0.05) / (lr + 0.05);
+                        if (cDark < 4.5) badForDark++;
+                        validCells++;
+                    }
+                    var _tone;
+                    if (!validCells) {
+                        _tone = 'light';               /* 全透明：按浅色处理更安全 */
+                    } else if (badForWhite <= badForDark) {
+                        /* 白字的失败格子不多于深字 → 用白字（dark 档）。
+                           相等时偏向 light，因为浅色字压在中等亮度上最糊。 */
+                        _tone = badForWhite < badForDark ? 'dark' : 'light';
+                    } else {
+                        _tone = 'light';
+                    }
                     win.setAttribute('data-bg-tone', _tone);
                     try { _ccToneCache[_ck] = _tone; } catch (eS) {}
                 } catch (e) { try { win.removeAttribute('data-bg-tone'); } catch (e2) {} }

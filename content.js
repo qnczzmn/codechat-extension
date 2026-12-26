@@ -8737,10 +8737,13 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         if (old) old.remove();
         var box = document.createElement('div');
         box.id = 'cm-diag-panel';
-        box.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%);width:min(620px,94vw);max-height:72vh;display:flex;flex-direction:column;background:#12151f;border:1px solid rgba(255,255,255,0.12);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,0.55);z-index:1000002;overflow:hidden;';
+        /* dev332：底色/边框/圆角/阴影一律交给 chat.css 的 [data-cc-pop="diag"] 规则，
+           内联只留定位与盒模型 —— 不再写死深色，也不靠 !important 兜底 */
+        box.setAttribute('data-cc-pop', 'diag');
+        box.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%);width:min(620px,94vw);max-height:72vh;display:flex;flex-direction:column;z-index:1000002;overflow:hidden;';
         box.innerHTML =
-            '<div style="display:flex;align-items:center;padding:8px 12px;background:rgba(255,255,255,0.96);border-bottom:1px solid rgba(15,23,42,0.10);">' +
-            '<span style="color:#eafff9;font-size:13px;font-weight:600;">状态诊断日志</span>' +
+            '<div style="display:flex;align-items:center;padding:8px 12px;background:var(--cc-pop-surface);border-bottom:1px solid var(--cc-pop-line-soft);">' +
+            '<span style="font-size:13px;font-weight:600;">状态诊断日志</span>' +
             '<span id="cm-diag-build" style="color:#667;font-size:10px;margin-left:8px;"></span>' +
             '<span style="flex:1;"></span>' +
             '<span id="cm-diag-copy" style="cursor:pointer;color:#2dd4bf;font-size:11px;margin-right:12px;">复制</span>' +
@@ -8805,6 +8808,18 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         if (_diagTimer) clearInterval(_diagTimer);
         _diagTimer = setInterval(refresh, 1500);
     }
+
+    /* dev332：诊断面板此前【全仓库没有任何调用点】——纯死代码，所以着色问题一直没人
+       在真实页面上看到。这里挂一个可手动触发的入口：
+         · 页面控制台 window.__ccDiagPanel()
+         · 或直接 document.dispatchEvent(new CustomEvent('__ccDiag:req', {detail:{action:'panel'}}))
+       两条都只走已有的跨世界事件通道，不新增 DOM、不改站点。 */
+    try {
+        document.addEventListener('__ccDiag:req', function (ev) {
+            var a = ev && ev.detail && ev.detail.action;
+            if (a === 'panel') { try { openDiagPanel(); } catch (e) {} }
+        }, false);
+    } catch (e) {}
 
     function _notifTitle(n) {
         if (n.type === 'recruit_approved') return '协作申请已通过';

@@ -617,10 +617,12 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
         if (old) old.remove();
         var box = document.createElement('div');
         box.id = 'cm-diag-panel';
-        box.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%);width:min(620px,94vw);max-height:72vh;display:flex;flex-direction:column;background:#12151f;border:1px solid rgba(255,255,255,0.12);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,0.55);z-index:1000002;overflow:hidden;';
+        /* dev332：同 content.js —— 表面交给 chat.css [data-cc-pop="diag"]，内联不写深色 */
+        box.setAttribute('data-cc-pop', 'diag');
+        box.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%);width:min(620px,94vw);max-height:72vh;display:flex;flex-direction:column;z-index:1000002;overflow:hidden;';
         box.innerHTML =
-            '<div style="display:flex;align-items:center;padding:8px 12px;background:rgba(255,255,255,0.96);border-bottom:1px solid rgba(15,23,42,0.10);">' +
-            '<span style="color:#eafff9;font-size:13px;font-weight:600;">状态诊断日志</span>' +
+            '<div style="display:flex;align-items:center;padding:8px 12px;background:var(--cc-pop-surface);border-bottom:1px solid var(--cc-pop-line-soft);">' +
+            '<span style="font-size:13px;font-weight:600;">状态诊断日志</span>' +
             '<span id="cm-diag-build" style="color:#667;font-size:10px;margin-left:8px;"></span>' +
             '<span style="flex:1;"></span>' +
             '<span id="cm-diag-copy" style="cursor:pointer;color:#2dd4bf;font-size:11px;margin-right:12px;">复制</span>' +
@@ -685,6 +687,16 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
         if (_diagTimer) clearInterval(_diagTimer);
         _diagTimer = setInterval(refresh, 1500);
     }
+
+    /* dev332：K4 侧重载入口 —— cc-main-bridge.js 在 MAIN world，
+       隔离世界这边用同一个 CustomEvent 通道开门，便于真实页面验证。 */
+    try { window.__ccDiagPanel = openDiagPanel; } catch (e) {}
+    try {
+        document.addEventListener('__ccDiag:req', function (ev) {
+            var a = ev && ev.detail && ev.detail.action;
+            if (a === 'panel') { try { openDiagPanel(); } catch (e) {} }
+        }, false);
+    } catch (e) {}
 
     // ===== 等级显示设置 =====
     var _showBadge = true;

@@ -3033,13 +3033,19 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 }
 /* 诊断面板是居中弹出的（inline transform:translateX(-50%)），
    动画里绝不能带 transform，否则会把居中顶掉 ⇒ 只做淡入 */
-#cm-diag-panel {
-    background: var(--cc-pop-bg) !important;
-    color: var(--cc-pop-fg) !important;
-    border: 1px solid var(--cc-pop-line) !important;
-    border-radius: var(--cc-pop-radius) !important;
-    box-shadow: var(--cc-pop-shadow) !important;
-    animation: cc-fade-in .16s ease-out both !important;
+/* ★ dev332【表面归 CSS，不再靠 !important 硬压】：
+   旧版 openDiagPanel 内联写死 background:#12151f + 白 12% 边框，只能靠这里的
+   !important 强行压成白底 —— 那是「看着对了其实没修」。
+   现在两处 openDiagPanel（content.js / kitten4-collab.js）只写定位与盒模型，
+   底色由 [data-cc-pop="diag"] 这条普通声明提供，无 !important 也是浅色。 */
+#cm-diag-panel,
+#cm-diag-panel[data-cc-pop="diag"] {
+    background: var(--cc-pop-bg);
+    color: var(--cc-pop-fg);
+    border: 1px solid var(--cc-pop-line);
+    border-radius: var(--cc-pop-radius);
+    box-shadow: var(--cc-pop-shadow);
+    animation: cc-fade-in .16s ease-out both;
 }
 @keyframes cc-pop-in {
     from { opacity: 0; transform: translateY(-6px) scale(.98); }

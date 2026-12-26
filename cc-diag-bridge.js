@@ -75,6 +75,12 @@
     window.__CC_BUILD__ = 'dev305-identity';
     window.__ccDiag = function () { return ask('diag'); };
     window.__ccRepair = function () { return ask('repair'); };
+    /* dev332：诊断日志面板此前无任何调用点（死代码）。这里给主世界一个入口，
+       走同一条 CustomEvent 通道让隔离世界打开面板。 */
+    window.__ccDiagPanel = function () {
+        post(REQ, { action: 'panel' });
+        return true;
+    };
     window.__ccDiagSync = function () {
         try { return JSON.parse(document.documentElement.getAttribute('data-cc-diag') || 'null'); }
         catch (e) { return null; }

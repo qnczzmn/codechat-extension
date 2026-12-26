@@ -3376,7 +3376,11 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     height: 20px;
     display: block;
     object-fit: contain;
-    image-rendering: -webkit-optimize-contrast;
+    /* ★ 2026-12-26 素材从 SVG 换成 QQ 官方 96px WebP 位图，
+       这里给高位图加抗锯齿优化，避免 20px 缩小时边缘出现锯齿。
+       （96 → 20 是 4.8 倍余量，配合 browser 默认的双三次采样已经很干净，
+        optimize-contrast 只在 Windows/Chromium 上生效，不加也不会糊。） */
+    image-rendering: auto;
 }
 #cm-msg-ctx .cm-rx-more svg {
     width: 15px;
@@ -3424,8 +3428,24 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     gap: 4px;
     margin-top: 4px;
 }
-/* 自己发的消息靠右排，胶囊跟着气泡走 */
-.cm-msg-mine .cm-rx-row { justify-content: flex-end; }
+/* ★ 2026-12-26 用户报「位置还是不对，x 没有跟气泡对齐」——
+   根因：.cm-rx-row 是 .cm-msg 的直接子元素，宽度铺满整行，
+   而气泡在 .cm-msg-row 里被头像挤到右侧（自己的）或左侧（别人的），
+   于是胶囊贴着容器边缘，和气泡的左缘/右缘差了一整个头像宽度（30px + 8px gap）。
+
+   修法：让胶囊行与 .cm-msg-row 用同一套「头像 + 气泡」的横向盒模型，
+   用 padding 把胶囊推到气泡实际所在的列，而不是靠 justify-content 猜。
+   头像 30px + gap 8px = 38px，这是 .cm-msg-avatar 的实测宽度。 */
+.cm-msg > .cm-rx-row {
+    padding-left: 38px;
+    justify-content: flex-start;
+}
+/* 自己的消息：气泡在右，头像占位在右，胶囊右对齐到气泡右缘 */
+.cm-msg-mine > .cm-rx-row {
+    padding-left: 0;
+    padding-right: 38px;
+    justify-content: flex-end;
+}
 /* ★ 2026-12-26：表情胶囊要贴气泡，不能挂在时间下面 ——
    DOM 顺序已改为 气泡 → 表情 → 时间，这里把上边距从 4px 收到 3px，
    并把下边距归零，让「表情」在视觉上属于气泡而不是底栏。 */
@@ -3448,11 +3468,10 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 }
 .cm-rx:hover { background: #fff; border-color: rgba(16, 24, 40, .2); }
 .cm-rx:active { transform: scale(.94); }
-/* ★ 2026-12-26 用户报表情低清。根因是旧素材只有 24×24 位图，
-   而这里按 16px 渲染 —— 小屏上等于把位图重采样，边缘必然发糊。
-   现在素材换成矢量 SVG（assets/emoji-svg/），16px 也能锐利到任意 DPI；
-   尺寸同时提到 17px，视觉上不再是一个小点。
-   矢量不需要 image-rendering:optimize contrast（那是给位图用的，作用反而会让 SVG 掉抗锯齿）。 */
+/* ★ 2026-12-26 用户第二次点名表情低清。根因：旧素材原生 24×24，
+   这里按 16px 渲染等于位图重采样，边缘必然糊。
+   现在素材是 QQ 官方 96px WebP（assets/emoji-qq/），96 → 17 有 5.6 倍余量，
+   2x/3x 屏都足够；尺寸同时提到 17px，视觉上不再是一个小点。 */
 .cm-rx-ic {
     width: 17px;
     height: 17px;

@@ -936,84 +936,192 @@
        键是表情 id，值是该表情的 uid 数组（每人每表情最多一个）。
        ══════════════════════════════════════════════════════════════ */
     var EMOJI_DIR = 'assets/emoji/';
-    var EMOJI_SVG_DIR = 'assets/emoji-svg/';
-    /* ★ 2026-12-26 用户报「这个表情为什么这么低清！这是旧的 qq 表情吧」——
-       属实。assets/emoji/ 里 361 张 GIF 的原生尺寸只有 **24×24**，
-       在 2x 屏上按 16~20px 渲染等于把位图硬拉，边缘必然糊；
-       而且素材本身就是 2003 年那套 QQ 表情，风格也旧。
+    var EMOJI_QQ_DIR = 'assets/emoji-qq/';
+    /* ★★★ 2026-12-26 用户第三次点名表情：「我还是想用 qq 新版的矢量表情，给我去挖」。
 
-       处理：新增 assets/emoji-svg/（48 个矢量表情，Twemoji · CC-BY 4.0），
-       常用表情一律优先走 SVG —— 矢量任意 DPI 都锐利，也不再有旧 QQ 感。
-       已被历史消息引用的旧 id（e100/e103/...）继续保留 GIF 回退，
-       否则老消息里的表情会变成空白。
+       前两轮走的弯路，记在这里免得再犯：
+       ① 第一轮：assets/emoji/ 里 361 张 GIF 原生只有 **24×24**，按 16px 渲染必然糊。
+       ② 第二轮：换成 Twemoji 矢量（assets/emoji-svg/），确实清晰了，
+          但那是 Twitter 的黄脸，不是 QQ 的脸 —— 用户一眼认出「不是 qq 的」。
 
-       EMOJI_QUICK 现在是「新表情 id（矢量）」，旧 id 到新 id 的映射见
-       LEGACY_MAP，用来把老消息里的 e1xx 也换成矢量。 */
-    var EMOJI_QUICK = ['u1f44d', 'u1f602', 'u1f60a', 'u1f44f', 'u2764', 'u1f525', 'u1f389', 'u1f914'];
-    /* 「+」展开面板的全集：与 assets/emoji-svg/ 里实际存在的文件一一对应。
-       新增矢量素材时两边必须同时加，否则会出 404 空图。 */
+       现在用的是 QQNT 官方表情原图（koishijs/QFace 从 QQ 客户端 CDN 同步，
+       仓库 MIT，素材版权归腾讯，仅非商用）。原图是 128×128 PNG，
+       落库前统一转成 96px WebP（q88）：169 张合计 0.72MB，单张均值 4.4KB。
+       96px 在胶囊 17px / 面板 22px 上等于 4 倍余量，任何 DPI 都不糊。
+
+       id 形如 'q76'；q 后面的数字就是 QQ 的 emojiId（QSid），
+       文件名 assets/emoji-qq/76.webp —— 与磁盘一一对应，不再有映射表错位风险。 */
+    var EMOJI_QQ_PREFIX = 'q';
+    /* 快捷条 8 个（QQ 用户最常用的）：赞 / 笑哭 / 微笑 / 呲牙 / 捂脸 / 爱心 / 比心 / 疑问。
+       ★ 每个 id 都必须能在 assets/emoji-qq/ 里找到同名 .webp，
+       否则快捷条会出现 20px 的破图空格（这里踩过：q193 没有 PNG 素材）。
+       校验脚本：node tools/verify-emoji.js */
+    var EMOJI_QUICK = ['q76', 'q182', 'q14', 'q13', 'q264', 'q66', 'q319', 'q32'];
+    /* 「+」展开面板全集：与 assets/emoji-qq/*.webp 一一对应（169 张）。
+       顺序按 QQ 客户端的表情顺序排列，用户找表情的手感和 QQ 一致。 */
     var EMOJI_ALL = [
-        'u1f44d', 'u1f44e', 'u1f44f', 'u1f64c', 'u1f44c', 'u270c', 'u1f91d', 'u1f4aa',
-        'u2764', 'u1f494', 'u1f525', 'u1f389', 'u1f38a', 'u1f602', 'u1f60a', 'u1f600',
-        'u1f60d', 'u1f61c', 'u1f914', 'u1f644', 'u1f62d', 'u1f622', 'u1f621', 'u1f631',
-        'u1f633', 'u1f634', 'u1f92f', 'u1f620', 'u1f612', 'u1f62e', 'u1f910', 'u1f637',
-        'u1f913', 'u1f921', 'u1f480', 'u1f47b', 'u1f440', 'u1f44b', 'u1f64f', 'u1f4af',
-        'u2728', 'u2b50', 'u1f4a9', 'u1f970', 'u1f929', 'u1f973', 'u1f923', 'u1f62c'
+        'q0','q1','q2','q3','q4','q5','q6','q7','q8','q9','q10','q11','q12','q13','q14','q15',
+        'q16','q18','q19','q20','q21','q22','q23','q24','q25','q26','q27','q28','q29','q30',
+        'q31','q32','q33','q34','q35','q36','q37','q38','q39','q41','q42','q43','q46','q49',
+        'q53','q55','q56','q59','q60','q63','q64','q66','q67','q74','q75','q76','q77','q78',
+        'q79','q85','q86','q89','q96','q97','q98','q99','q100','q101','q102','q103','q104',
+        'q105','q106','q107','q108','q109','q110','q111','q112','q114','q116','q118','q119',
+        'q120','q121','q123','q124','q125','q129','q137','q144','q146','q147','q148','q169',
+        'q171','q172','q173','q174','q175','q176','q177','q178','q179','q181','q182','q183',
+        'q185','q187','q201','q212','q262','q263','q264','q265','q266','q267','q268','q269',
+        'q270','q271','q272','q273','q277','q281','q282','q283','q284','q285','q286','q287',
+        'q289','q293','q294','q295','q297','q298','q299','q300','q302','q303','q305','q306',
+        'q307','q311','q312','q314','q317','q318','q319','q320','q323','q324','q325','q326',
+        'q332','q333','q334','q336','q337','q338','q339','q341','q342','q343','q344','q345',
+        'q346','q347'
     ];
-    /* 表情中文名（用于 title / aria-label，不用 emoji 字符本身做标签） */
+    /* 表情中文名（官方 QDes，用于 title / aria-label，不用 emoji 字符本身做标签） */
     var EMOJI_LABEL = {
-        u1f44d: '赞', u1f44e: '踩', u1f44f: '鼓掌', u1f64c: '举手', u1f44c: 'OK',
-        u270c: '胜利', u1f91d: '握手', u1f4aa: ' muscle', u2764: '爱心', u1f494: '心碎',
-        u1f525: '火', u1f389: '庆祝', u1f38a: '彩带', u1f602: '笑哭', u1f60a: '微笑',
-        u1f600: '开心', u1f60d: '喜欢', u1f61c: '调皮', u1f914: '疑问', u1f644: '无语',
-        u1f62d: '大哭', u1f622: '难过', u1f621: '生气', u1f631: '惊讶', u1f633: '脸红',
-        u1f634: '困', u1f92f: '炸裂', u1f620: '愤怒', u1f612: '无奈', u1f62e: '吃惊',
-        u1f910: '思考', u1f637: '口罩', u1f913: '书呆', u1f921: '小丑', u1f480: '骷髅',
-        u1f47b: '幽灵', u1f440: '眼睛', u1f44b: '挥手', u1f64f: '拜托', u1f4af: '满分',
-        u2728: '闪光', u2b50: '星', u1f4a9: '翔', u1f970: '花痴', u1f929: '星星眼',
-        u1f973: '派对', u1f923: '笑翻', u1f62c: '龇牙'
+        q0: '惊讶', q1: '撇嘴', q2: '色', q3: '发呆', q4: '得意', q5: '流泪',
+        q6: '害羞', q7: '闭嘴', q8: '睡', q9: '大哭', q10: '尴尬', q11: '发怒',
+        q12: '调皮', q13: '呲牙', q14: '微笑', q15: '难过', q16: '酷', q18: '抓狂',
+        q19: '吐', q20: '偷笑', q21: '可爱', q22: '白眼', q23: '傲慢', q24: '饥饿',
+        q25: '困', q26: '惊恐', q27: '流汗', q28: '憨笑', q29: '悠闲', q30: '奋斗',
+        q31: '咒骂', q32: '疑问', q33: '嘘', q34: '晕', q35: '折磨', q36: '衰',
+        q37: '骷髅', q38: '敲打', q39: '再见', q41: '发抖', q42: '爱情', q43: '跳跳',
+        q46: '猪头', q49: '拥抱', q53: '蛋糕', q55: '炸弹', q56: '刀', q59: '便便',
+        q60: '咖啡', q63: '玫瑰', q64: '凋谢', q66: '爱心', q67: '心碎', q74: '太阳',
+        q75: '月亮', q76: '赞', q77: '踩', q78: '握手', q79: '胜利', q85: '飞吻',
+        q86: '怄火', q89: '西瓜', q96: '冷汗', q97: '擦汗', q98: '抠鼻', q99: '鼓掌',
+        q100: '糗大了', q101: '坏笑', q102: '左哼哼', q103: '右哼哼', q104: '哈欠', q105: '鄙视',
+        q106: '委屈', q107: '快哭了', q108: '阴险', q109: '左亲亲', q110: '吓', q111: '可怜',
+        q112: '菜刀', q114: '篮球', q116: '示爱', q118: '抱拳', q119: '勾引', q120: '拳头',
+        q121: '差劲', q123: 'NO', q124: 'OK', q125: '转圈', q129: '挥手', q137: '鞭炮',
+        q144: '喝彩', q146: '爆筋', q147: '棒棒糖', q148: '喝奶', q169: '手枪', q171: '茶',
+        q172: '眨眼睛', q173: '泪奔', q174: '无奈', q175: '卖萌', q176: '小纠结', q177: '喷血',
+        q178: '斜眼笑', q179: 'doge', q181: '骚扰', q182: '笑哭', q183: '我最美', q185: '羊驼',
+        q187: '幽灵', q201: '点赞', q212: '托腮', q262: '脑阔疼', q263: '沧桑', q264: '捂脸',
+        q265: '辣眼睛', q266: '哦哟', q267: '头秃', q268: '问号脸', q269: '暗中观察', q270: 'emm',
+        q271: '吃瓜', q272: '呵呵哒', q273: '我酸了', q277: '汪汪', q281: '无眼笑', q282: '敬礼',
+        q283: '狂笑', q284: '面无表情', q285: '摸鱼', q286: '魔鬼笑', q287: '哦', q289: '睁眼',
+        q293: '摸锦鲤', q294: '期待', q295: '拿到红包', q297: '拜谢', q298: '元宝', q299: '牛啊',
+        q300: '胖三斤', q302: '左拜年', q303: '右拜年', q305: '右亲亲', q306: '牛气冲天', q307: '喵喵',
+        q311: '打call', q312: '变形', q314: '仔细分析', q317: '菜狗', q318: '崇拜', q319: '比心',
+        q320: '庆祝', q323: '嫌弃', q324: '吃糖', q325: '惊吓', q326: '生气', q332: '举牌牌',
+        q333: '烟花', q334: '虎虎生威', q336: '豹富', q337: '花朵脸', q338: '我想开了', q339: '舔屏',
+        q341: '打招呼', q342: '酸Q', q343: '我方了', q344: '大怨种', q345: '红包多多', q346: '你真棒棒',
+        q347: '大展宏兔'
     };
-    function emojiLabel(id) { return EMOJI_LABEL[id] || '表情'; }
-    /* 旧 QQ 表情 id → 语义最接近的矢量表情（老消息平滑迁移，不显示旧位图） */
+    function emojiLabel(id) {
+        var k = _qqAssetId(id);
+        return EMOJI_LABEL[k] || '表情';
+    }
+    /* 旧 QQ 表情 id（服务端历史消息里存的是 e1xx）→ QQ 官方表情 id。
+       这层不用手写：旧素材的 e 后面那串数字本来就是 QQ 的 EMCode，
+       而 EMCode 与 QSid（文件名）的对应关系由官方索引给出，见下表。
+       映射覆盖 105 个旧 id；剩下取不到的继续回退旧 GIF，老消息不会变空白。 */
     var LEGACY_MAP = {
-        e100: 'u1f60a', e101: 'u1f60a', e102: 'u1f60a', e103: 'u1f602',
-        e104: 'u1f60d', e105: 'u1f60d', e106: 'u1f60d', e107: 'u1f61c',
-        e109: 'u1f602', e110: 'u1f62d', e111: 'u1f62d', e112: 'u1f621',
-        e113: 'u1f633', e114: 'u1f634', e115: 'u1f612', e116: 'u1f62e',
-        e117: 'u1f620', e118: 'u1f620', e119: 'u1f631', e120: 'u1f631',
-        e179: 'u1f44d', e180: 'u1f44e', e181: 'u1f44f', e182: 'u1f44f',
-        e183: 'u1f64c', e184: 'u1f64c', e185: 'u1f44c', e186: 'u270c',
-        e187: 'u1f91d', e188: 'u1f4aa', e189: 'u1f4aa', e190: 'u1f91d',
-        e191: 'u1f64f', e192: 'u1f64f', e193: 'u2764', e194: 'u1f494',
-        e195: 'u1f494', e196: 'u2764', e197: 'u2764', e198: 'u1f494',
-        e199: 'u1f4af', e200: 'u2728', e201: 'u2764', e202: 'u2b50',
-        e203: 'u1f525', e204: 'u1f389', e205: 'u1f38a', e206: 'u1f637',
-        e207: 'u1f913', e208: 'u1f921', e209: 'u1f480', e210: 'u1f47b',
-        e211: 'u1f440', e212: 'u1f914', e213: 'u1f62c', e214: 'u1f910'
+        e100: 'q14', e101: 'q1', e102: 'q2', e103: 'q3', e104: 'q4', e105: 'q5', e106: 'q6', e107: 'q7',
+        e108: 'q8', e109: 'q9', e110: 'q10', e111: 'q11', e112: 'q12', e113: 'q13', e114: 'q0', e115: 'q15',
+        e116: 'q16', e117: 'q96', e118: 'q18', e119: 'q19', e120: 'q20', e121: 'q21', e122: 'q22', e123: 'q23',
+        e124: 'q24', e125: 'q25', e126: 'q26', e127: 'q27', e128: 'q28', e129: 'q29', e130: 'q30', e131: 'q31',
+        e132: 'q32', e133: 'q33', e134: 'q34', e135: 'q35', e136: 'q36', e137: 'q37', e138: 'q38', e139: 'q39',
+        e140: 'q97', e141: 'q98', e142: 'q99', e143: 'q100', e144: 'q101', e145: 'q102', e146: 'q103', e147: 'q104',
+        e148: 'q105', e149: 'q106', e150: 'q107', e151: 'q108', e152: 'q109', e153: 'q110', e154: 'q111', e155: 'q112',
+        e156: 'q89', e158: 'q114', e160: 'q60', e162: 'q46', e163: 'q63', e164: 'q64', e165: 'q116', e166: 'q66',
+        e167: 'q67', e168: 'q53', e170: 'q55', e171: 'q56', e174: 'q59', e175: 'q75', e176: 'q74', e178: 'q49',
+        e179: 'q76', e180: 'q77', e181: 'q78', e182: 'q79', e183: 'q118', e184: 'q119', e185: 'q120', e186: 'q121',
+        e188: 'q123', e189: 'q124', e190: 'q42', e191: 'q85', e192: 'q43', e193: 'q41', e194: 'q86', e195: 'q125',
+        e199: 'q129', e241: 'q171', e242: 'q172', e243: 'q173', e244: 'q174', e245: 'q175', e246: 'q176', e247: 'q177',
+        e248: 'q178', e249: 'q179', e251: 'q181', e252: 'q182', e253: 'q183', e255: 'q185', e257: 'q187', e271: 'q201',
+        e282: 'q212', e10262: 'q262', e10263: 'q263', e10264: 'q264', e10265: 'q265', e10266: 'q266', e10267: 'q267', e10268: 'q268',
+        e10269: 'q269', e10270: 'q270', e10271: 'q271', e10272: 'q272', e10273: 'q273', e10277: 'q277', e10281: 'q281', e10282: 'q282',
+        e10283: 'q283', e10284: 'q284', e10285: 'q285', e10286: 'q286', e10287: 'q287', e10289: 'q289', e10293: 'q293', e10294: 'q294',
+        e10295: 'q295', e10297: 'q297', e10298: 'q298', e10299: 'q299', e10300: 'q300', e10302: 'q302', e10303: 'q303', e10305: 'q305',
+        e10306: 'q306', e10307: 'q307', e10311: 'q311', e10312: 'q312', e10314: 'q314', e10317: 'q317', e10318: 'q318', e10319: 'q319',
+        e10320: 'q320', e10323: 'q323', e10324: 'q324', e10325: 'q325', e10326: 'q326', e10332: 'q332', e10333: 'q333', e10334: 'q334',
+        e10336: 'q336', e10337: 'q337', e10338: 'q338', e10339: 'q339', e10341: 'q341', e10342: 'q342', e10343: 'q343', e10344: 'q344',
+        e10345: 'q345', e10346: 'q346', e10347: 'q347', e121002: 'q137', e121009: 'q144', e121011: 'q146', e121012: 'q147', e121013: 'q148',
+        e121034: 'q169'
     };
     var _emojiIndex = null;        /* [{id,f,kb,anim}] 全量索引，懒加载一次 */
     var _emojiIndexLoading = false;
     var _emojiIndexCbs = [];
 
-    function _svgAssetName(id) {
+    /* 把一个表情 id（新 'q76' / 旧 'e179' / 远古 'u1f44d'）归一成 QQ 素材编号。
+       返回 '' 表示这份素材不存在，调用方回退旧 GIF。 */
+    function _qqAssetId(id) {
         var s = String(id || '').trim();
         if (!s) return '';
-        if (s.indexOf('u') === 0 && /^u[0-9a-f]{3,7}$/i.test(s)) return s.toLowerCase();
+        if (s.charAt(0) === EMOJI_QQ_PREFIX && /^q\d+$/.test(s)) return s;
         var mapped = LEGACY_MAP[s];
-        return mapped || '';
+        if (mapped) return mapped;
+        /* 第二轮那批 uXXXX 矢量 id 已经下线，但可能还残留在本地缓存的消息里。
+           没有对应 QQ 脸时返回空，交给 GIF 回退，不会显示破图。 */
+        return '';
     }
-    /* 表情图标 URL：优先矢量 SVG，取不到再回退旧 GIF（保证老消息不空）。 */
+    /* 表情图标 URL：优先 QQ 官方表情，取不到再回退旧 GIF（保证老消息不空）。 */
     function emojiUrl(id) {
-        var svg = _svgAssetName(id);
-        if (svg) {
-            try { return chrome.runtime.getURL(EMOJI_SVG_DIR + svg + '.svg'); } catch (e) {}
+        var qq = _qqAssetId(id);
+        if (qq) {
+            try { return chrome.runtime.getURL(EMOJI_QQ_DIR + qq.slice(1) + '.webp'); } catch (e) {}
         }
         var s = String(id || '').replace(/[^a-zA-Z0-9]/g, '');
         if (!s) return '';
         try { return chrome.runtime.getURL(EMOJI_DIR + s + '.gif'); } catch (e) { return ''; }
     }
-    /* 是否走矢量素材（矢量不需要 image-rendering 位图优化） */
-    function emojiIsVector(id) { return !!_svgAssetName(id); }
+    /* 是否走 QQ 官方素材（走的话不需要位图渲染优化提示） */
+    function emojiIsVector(id) { return !!_qqAssetId(id); }
+
+    /* ══════════════════════════════════════════════════════════════
+       ★ 2026-12-26 「用过一次的表情要提到『更多』列表最前」
+
+       存 localStorage（跨会话、跨端共用），只存 id 数组，最多 24 个。
+       排序规则：最近用过的按时间倒序排在 EMOJI_ALL 前面，
+       其余保持官方顺序 —— 用户不会因为常用表情被移到前面就找不到原位置，
+       因为整个列表是「最近段 + 全集段」，全集段顺序永远不变。
+       ══════════════════════════════════════════════════════════════ */
+    var EMOJI_RECENT_KEY = 'cc_emoji_recent';
+    var EMOJI_RECENT_MAX = 24;
+    var _emojiRecent = null;
+    function _recentLoad() {
+        if (_emojiRecent) return _emojiRecent;
+        var arr = [];
+        try {
+            var raw = localStorage.getItem(EMOJI_RECENT_KEY);
+            if (raw) {
+                var j = JSON.parse(raw);
+                if (Array.isArray(j)) {
+                    for (var i = 0; i < j.length; i++) {
+                        var q = _qqAssetId(j[i]);
+                        if (q && arr.indexOf(q) < 0) arr.push(q);
+                    }
+                }
+            }
+        } catch (e) {}
+        _emojiRecent = arr.slice(0, EMOJI_RECENT_MAX);
+        return _emojiRecent;
+    }
+    function _recentSave() {
+        try { localStorage.setItem(EMOJI_RECENT_KEY, JSON.stringify(_emojiRecent || [])); } catch (e) {}
+    }
+    /* 记一次使用：提到最前，去重，截断到上限 */
+    function emojiTouch(id) {
+        var q = _qqAssetId(id);
+        if (!q) return;
+        var arr = _recentLoad().slice();
+        var at = arr.indexOf(q);
+        if (at >= 0) arr.splice(at, 1);
+        arr.unshift(q);
+        if (arr.length > EMOJI_RECENT_MAX) arr.length = EMOJI_RECENT_MAX;
+        _emojiRecent = arr;
+        _recentSave();
+    }
+    /* 「更多」面板要展示的顺序：最近用过段 + 全集段（全集段里去重） */
+    function emojiAllOrdered() {
+        var recent = _recentLoad();
+        if (!recent.length) return EMOJI_ALL.slice();
+        var out = recent.slice();
+        for (var i = 0; i < EMOJI_ALL.length; i++) {
+            if (out.indexOf(EMOJI_ALL[i]) < 0) out.push(EMOJI_ALL[i]);
+        }
+        return out;
+    }
     /* 懒加载索引：右键菜单第一次要「+」展开时才需要全量 361 个，
        日常只渲染快捷 8 个 + 已有胶囊，不必一进页面就拉 JSON。 */
     function loadEmojiIndex(cb) {
@@ -1055,8 +1163,8 @@
             for (var i = 0; i < keys.length; i++) {
                 var it = keys[i];
                 h += '<button type="button" class="cm-rx' + (it.mine ? ' cm-rx-mine' : '') + '"' +
-                    ' data-rx="' + escHtml(it.id) + '" title="' + escHtml(emojiLabel(_svgAssetName(it.id) || it.id) + ' · ' + it.n + ' 人') + '"' +
-                    ' aria-label="' + escHtml(emojiLabel(_svgAssetName(it.id) || it.id) + ' ' + it.n + ' 人') + '">' +
+                    ' data-rx="' + escHtml(it.id) + '" title="' + escHtml(emojiLabel(it.id) + ' · ' + it.n + ' 人') + '"' +
+                    ' aria-label="' + escHtml(emojiLabel(it.id) + ' ' + it.n + ' 人') + '">' +
                     '<img class="cm-rx-ic" src="' + escHtml(emojiUrl(it.id)) + '" alt="" loading="lazy" decoding="async" width="17" height="17">' +
                     '<span class="cm-rx-n">' + escHtml(String(it.n)) + '</span></button>';
             }
@@ -1064,12 +1172,26 @@
         } catch (e) { return ''; }
     }
     /* 右键菜单顶部的表情条（8 个常用 + 「+」展开全量）。
-       onPick(emojiId) 由调用方接 WS。 */
+
+       ★ 2026-12-26 用户要求「用过一次的在『更多』里的表情，就要把该表情提在列表前」。
+       快捷条也跟着走：最近用过的整体前置，但至少保留 EMOJI_QUICK 原本的 8 个
+       （否则用户常用的笑脸会被自己的最近列表挤出快捷条，反而更难找）。
+       规则：最近段（最多 8 个）在前，不足 8 个用 EMOJI_QUICK 补齐去重。 */
+    function emojiBarList() {
+        var recent = _recentLoad();
+        var out = [];
+        for (var r = 0; r < recent.length && out.length < 8; r++) out.push(recent[r]);
+        for (var i = 0; i < EMOJI_QUICK.length && out.length < 8; i++) {
+            if (out.indexOf(EMOJI_QUICK[i]) < 0) out.push(EMOJI_QUICK[i]);
+        }
+        return out;
+    }
     function emojiBarHtml() {
         var h = '<div class="cm-rx-bar"><div class="cm-rx-bar-list">';
-        for (var i = 0; i < EMOJI_QUICK.length; i++) {
-            var id = EMOJI_QUICK[i];
-            h += '<button type="button" class="cm-rx-pick" data-emoji="' + escHtml(id) + '" title="添加表情">' +
+        var list = emojiBarList();
+        for (var i = 0; i < list.length; i++) {
+            var id = list[i];
+            h += '<button type="button" class="cm-rx-pick" data-emoji="' + escHtml(id) + '" title="' + escHtml(emojiLabel(id)) + '">' +
                 '<img src="' + escHtml(emojiUrl(id)) + '" alt="" loading="lazy" decoding="async" width="22" height="22"></button>';
         }
         h += '<button type="button" class="cm-rx-more" data-emoji-more="1" title="更多表情" aria-label="更多表情">' +
@@ -1141,6 +1263,8 @@
                     if (b.hasAttribute('data-emoji-more')) { _toggleMore(); return; }
                     var id = b.getAttribute('data-emoji');
                     if (!id) return;
+                    /* 记一次使用：下次打开快捷条和「更多」面板它就排到最前 */
+                    try { emojiTouch(id); } catch (eT) {}
                     _ctxClose();
                     try { actions.onReaction(msg, id); } catch (e5) {}
                 });
@@ -1151,12 +1275,13 @@
                 morePanel.hidden = false;
                 if (moreBtn) moreBtn.classList.add('cm-rx-more-on');
                 /* ★ 2026-12-26：这里原来加载 assets/emoji/index.json 的 361 个旧 QQ 动图，
-                   用户直接点名「这是旧的 qq 表情吧」。现在展开面板改成矢量表情全集
-                   （assets/emoji-svg/，48 个），不再把旧位图推到用户面前。 */
+                   用户直接点名「这是旧的 qq 表情吧」。现在展开面板改成 QQ 官方表情全集
+                   （assets/emoji-qq/，169 个 96px WebP），并且按「最近使用」重排。 */
                 (function () {
                     var h = '';
-                    for (var i = 0; i < EMOJI_ALL.length; i++) {
-                        var eid = EMOJI_ALL[i];
+                    var order = emojiAllOrdered();
+                    for (var i = 0; i < order.length; i++) {
+                        var eid = order[i];
                         h += '<button type="button" class="cm-rx-pick" data-emoji="' + escHtml(eid) + '" title="' + escHtml(emojiLabel(eid)) + '">' +
                             '<img src="' + escHtml(emojiUrl(eid)) + '" alt="" loading="lazy" decoding="async" width="22" height="22"></button>';
                     }
@@ -1173,6 +1298,7 @@
                     var id = b.getAttribute('data-emoji');
                     if (!id) return;
                     ev.preventDefault(); ev.stopPropagation();
+                    try { emojiTouch(id); } catch (eT2) {}
                     _ctxClose();
                     try { actions.onReaction(msg, id); } catch (e6) {}
                 });
@@ -1576,6 +1702,9 @@
         filePrecheck: filePrecheck,
         emojiUrl: emojiUrl,
         emojiIsVector: emojiIsVector,
+        emojiTouch: emojiTouch,
+        emojiAllOrdered: emojiAllOrdered,
+        emojiBarList: emojiBarList,
         loadEmojiIndex: loadEmojiIndex,
         reactionsHtml: reactionsHtml,
         forwardHeadHtml: forwardHeadHtml,

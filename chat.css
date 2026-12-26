@@ -1638,13 +1638,13 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
    light 档曾把它写成 rgba(255,255,255,0.88) → 1.85:1，比原来还差（那是按"自己气泡内"想的，
    但 .cm-msg-time 在自己气泡里和外面的都叫这个类名，得分开处理）。
    外面这层一律深色 #4a5563（压 rgb(182,184,186) 为 3.81:1，压浅灰 #f5f6fa 为 6.2:1）。 */
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg:not(.cm-msg-mine) .cm-msg-time { color: #3a4553 !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg:not(.cm-msg-mine) .cm-msg-time { color: #10161e !important; }
 /* ★ 2026-12-26 再修正：.cm-msg-time 无论「自己的消息」还是别人的，
    都在 .cm-msg-bubble **外面**（与 .cm-rx-row 同层，见 content.js 的 msgBlockHtml），
    所以它永远压不到主题绿气泡上，永远压在窗口/渐变的中灰底上。
    因此**不存在**「自己气泡内的时间用白字」这种情况 —— 上一版那条 .cm-msg-mine .cm-msg-time 白字
    实测 1.90:1，比原值更差，已删除。现在两种消息统一深色。 */
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg .cm-msg-time { color: #3a4553 !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg .cm-msg-time { color: #10161e !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-msg .cm-msg-time { color: rgba(255,255,255,0.92) !important; }
 /* 昵称在气泡**内部**（.cm-msg-bubble > .cm-msg-name-row），自己消息压在主题色底上 → 白字 */
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg-mine .cm-msg-name { color: rgba(255,255,255,0.96) !important; opacity: 1 !important; }
@@ -1661,7 +1661,25 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
    才带白玻璃，且要够白、够透，不要半灰。 */
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-tab-bar { background: transparent !important; border-bottom: 1px solid rgba(15,23,42,0.12) !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-tab-bar { background: transparent !important; border-bottom: 1px solid rgba(15,23,42,0.12) !important; }
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-tab-bar .cm-tab:not(.cm-tab-active) { color: rgba(20,26,34,0.68) !important; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-tab-bar .cm-tab:not(.cm-tab-active) { color: #1f2733 !important; text-shadow: 0 1px 3px rgba(255,255,255,0.95); }
+/* ★ 2026-12-26 第三轮（关键取舍）：遮罩改回「只归用户设置管」之后，壁纸真的透出来了。
+   好处是背景不再发白，代价是文字可能落在**中间调**壁纸上
+   （实测最坏的 rgb(189,149,131)：绿字 3.0:1、时间灰 3.6:1，都不合格）。
+   中间调底色上，白字和深字都过不了 4.5:1 —— 数学上无解。
+   但**再叠一层白玻璃就是回到「怎么这么发白」的老路**，用户已经骂过一次。
+   所以这里的选择是：不加任何底板，把文字本身压到够深。
+   #0a3d22 在同档壁纸上实测 5.05:1，#1f2733 实测 6.14:1，
+   仍是绿色强调、仍是深灰次要信息，背景图一格没被盖住。 */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-tab-bar .cm-tab.cm-tab-active,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-tab-bar .k4-tab.k4-tab-active {
+    color: #0a3d22 !important;
+    text-shadow: 0 1px 3px rgba(255,255,255,0.95);
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg .cm-msg-time,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-msg-time {
+    color: #1f2733 !important;
+    text-shadow: 0 1px 3px rgba(255,255,255,0.9);
+}
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-collab-list { background: transparent !important; border-bottom: 1px solid rgba(15,23,42,0.12) !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-online-users { background: transparent !important; border-bottom: 1px solid rgba(15,23,42,0.12) !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-chat-input-area { border-top: 1px solid rgba(15,23,42,0.10) !important; }

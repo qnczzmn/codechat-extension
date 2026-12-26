@@ -11435,10 +11435,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             /* 命中缓存：直接写属性，不再创建 Image */
             var _ck = bg.length + '|' + alpha.toFixed(2);
             if (_ccToneCache[_ck]) {
-                /* 缓存里存的是「壁纸明暗」，只决定乳玻璃厚度；
-                   data-bg-tone 恒为 light（面板永远是浅色表面）。 */
-                try { win.setAttribute('data-bg-wall', _ccToneCache[_ck]); } catch (eC0) {}
-                try { win.setAttribute('data-bg-tone', 'light'); } catch (eC) {}
+                /* 缓存里存的是「壁纸明暗」。tone 同时决定文字配色（dark→白字）。 */
+                var _cv = _ccToneCache[_ck];
+                try { win.setAttribute('data-bg-wall', _cv); } catch (eC0) {}
+                try { win.setAttribute('data-bg-tone', _cv === 'dark' ? 'dark' : 'light'); } catch (eC) {}
                 /* ★ 明暗一确定就要按对应遮罩重刷：浅色背景走白色柔化，深色背景才压暗。
                    否则首帧永远用「未知」那档中性遮罩，浅色图会一直显得发灰。 */
                 try {
@@ -11479,38 +11479,46 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         var c1 = v / 255;
                         return c1 <= 0.03928 ? c1 / 12.92 : Math.pow((c1 + 0.055) / 1.055, 2.4);
                     }
-                    /* ★★★★★ 2026-12-26 第二轮返工：判定口径改了。
-                       上一版让 tone 决定「白字还是深字」，深色壁纸 → 全局白字 + 黑面板，
-                       就是用户骂的那块黑。现在面板表面**永远是浅色乳玻璃**
-                       （见 _ccScrimOf：白遮罩 0.62~0.92 封顶），
-                       所以文字永远配深色，tone 只用来决定乳玻璃要压多厚。
-                       这里改成按「壁纸本身偏亮还是偏暗」投票，供 _ccScrimOf 使用。 */
+                    /* ★★★★★ 2026-12-26 第三轮：投票必须看**合成后的表面**，不能看原图。
+                       上一轮遮罩固定在 0.62~0.92，表面几乎恒白，所以投原图也就罢了。
+                       现在遮罩只等于用户设置（可能只有 0.10），原图深色区域基本原样透出——
+                       这时按原图投票会得出「整体偏暗 → 白字」，但那块地方其实还没暗到
+                       需要白字；反过来纯白图配 0.1 薄遮罩，深字才是对的。
+                       所以每格先按 alpha 把白遮罩合成上去，再分别算白字/深字的对比度，
+                       谁赢的格子多就选谁。深字取 #1f2733，白字取 #ffffff。 */
                     var _LR_WHITE = _relLumFromL(255);
                     var _LR_DARK = _relLumFromL(31);     /* #1f2733 的 luma ≈ 37，取近似 */
+                    var _sc = Math.max(0, Math.min(1, alpha));
                     var brightCells = 0, validCells = 0;
                     for (var o = 0; o < d.length; o += 4) {
                         var a4 = d[o + 3] / 255;
                         if (a4 < 0.05) continue;
-                        var L0 = 0.2126 * d[o] + 0.7152 * d[o + 1] + 0.0722 * d[o + 2];
-                        /* 只看图本身亮度，不掺遮罩，避免循环自证 */
-                        if (L0 >= 128) brightCells++;
+                        /* 白遮罩合成：c' = c*(1-a) + 255*a */
+                        var cr = d[o] * (1 - _sc) + 255 * _sc;
+                        var cg = d[o + 1] * (1 - _sc) + 255 * _sc;
+                        var cb = d[o + 2] * (1 - _sc) + 255 * _sc;
+                        var lr = 0.2126 * _relLumFromL(cr) + 0.7152 * _relLumFromL(cg) + 0.0722 * _relLumFromL(cb);
+                        /* 这一格：白字更清楚还是深字更清楚？平票算亮（浅底更常见、更好读） */
+                        var ctW = (_LR_WHITE + 0.05) / (lr + 0.05);
+                        var ctD = (lr + 0.05) / (_LR_DARK + 0.05);
+                        if (ctD >= ctW) brightCells++;   /* 深字赢 → light 票 */
                         validCells++;
                     }
-                    /* tone 的语义 = 壁纸明暗（决定乳玻璃厚度），不再是「文字黑白」 */
+                    /* ★★★★★ 2026-12-26 第三轮修正：tone 回归「壁纸明暗」的原义。
+                       上一轮强行把 tone 锁成 light 来停用深色规则，结果是薄遮罩下
+                       深色壁纸配深灰字＝看不清，厚遮罩下亮壁纸又白成一片。
+                       两头都错。现在遮罩只归用户设置管（见 _ccScrimOf），
+                       文字颜色重新跟着「合成后的表面亮度」走：
+                         · 偏暗壁纸 → dark → 白字 + 玻璃底
+                         · 偏亮壁纸 → light → 深字 */
                     var _tone;
                     if (!validCells) {
                         _tone = 'light';
                     } else {
                         _tone = (brightCells * 2 >= validCells) ? 'light' : 'dark';
                     }
-                    /* ★★★★★ 2026-12-26 第二轮返工的关键一步：
-                       面板表面现在是**恒定的浅色乳玻璃**，所以文字永远配深色。
-                       data-bg-tone 一律写 'light' —— 这样 chat.css 里那整批
-                       [data-bg-tone="dark"] 的白字规则全部自然失效（它们是为「深色面板」写的，
-                       而深色面板正是用户骂的东西），不需要逐条删、也不会互相打架。
-                       壁纸的明暗改由 data-bg-wall 承载，只影响乳玻璃厚度。 */
                     try { win.setAttribute('data-bg-wall', _tone); } catch (eW) {}
-                    win.setAttribute('data-bg-tone', 'light');
+                    win.setAttribute('data-bg-tone', _tone === 'dark' ? 'dark' : 'light');
                     try { _ccToneCache[_ck] = _tone; } catch (eS) {}
                     /* ★ 判定完成 → 立刻按壁纸明暗重刷乳玻璃厚度。
                        注意：无论 tone 是哪一档，遮罩都是**白色**，面板表面永远是浅色。 */
@@ -11566,12 +11574,16 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
        保留参数 tone 只为兼容调用点，实际不再改变遮罩颜色——
        这样「同一套面板不管配什么壁纸都是浅色」，才是用户要的一致观感。 */
     function _ccScrimOf(m, tone) {
-        var s = _ccBgAlphaOf(m);            /* 用户设置换算出的强度 0~0.95（默认 0.30） */
-        /* 壁纸偏暗时把乳玻璃加厚，偏亮时保持薄，保证表面始终落在浅色区。
-           系数刻意做得平缓：用户配壁纸是想看到图，不是想看一块白板。 */
-        var base = (tone === 'dark') ? 0.78 : 0.62;
-        var a = base + s * 0.14;
-        return { r: 255, g: 255, b: 255, a: Math.max(0, Math.min(0.92, a)) };
+        /* ★★★★★ 2026-12-26 第三轮修正。上一轮为了「面板恒定浅色」把白遮罩
+           强行加到 0.62~0.92，用户当场截图骂「自定义背景怎么这么发白」——
+           背景图被糊成一片白，等于没配。**遮罩厚度只归用户自己的透明度设置管**，
+           系统不再强行加厚；可读性改由「文字随表面明暗切换」来保证。
+           tone 参数保留只为兼容调用点，不再参与厚度计算。 */
+        var a = _ccBgAlphaOf(m);            /* 用户设置换算出的强度（默认 0.30） */
+        /* 只留一个极小的可读性下限：完全不遮时，纯白壁纸上的深灰字会糊；
+           上限 0.80 保证强度拉满时仍能瞥见背景。 */
+        a = Math.max(0.10, Math.min(0.80, a));
+        return { r: 255, g: 255, b: 255, a: Math.round(a * 100) / 100 };
     }
     function _ccBgCssOf(m, tone) {
         if (!m || !m.bg) return '';

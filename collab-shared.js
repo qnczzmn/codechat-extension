@@ -1442,7 +1442,10 @@
         if (container.parentNode) container.parentNode.insertBefore(bar, container);
         _multi.bar = bar;
 
-        /* 底部抽屉：消息容器之后，一排 SVG 按钮 */
+        /* 底部抽屉：★ 2026-12-26 用户要求「直接把下面的输入框部分替换了」。
+           插到输入区原来的位置（输入区在同一次操作里被隐藏），
+           这样多选时底部就是这一排操作，不再让输入框挤占消息空间。
+           找不到输入区时退回旧行为（消息容器之后），不会因此不可用。 */
         var dr = document.createElement('div');
         dr.id = 'cm-bulk-drawer';
         dr.innerHTML =
@@ -1455,7 +1458,14 @@
             '<button type="button" class="cm-bulk-btn" data-bulk="copy" aria-disabled="true" disabled>' +
             '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="13" height="13" x="9" y="9" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>' +
             '<span>复制</span></button>';
-        if (container.parentNode) container.parentNode.insertBefore(dr, container.nextSibling);
+        /* 优先放在输入区原位置（视觉上等于「替换掉输入框」）；找不到才退回容器之后 */
+        var _inputArea = document.getElementById('cm-chat-input-area') || document.getElementById('k4-input-area');
+        if (_inputArea && _inputArea.parentNode) {
+            _inputArea.parentNode.insertBefore(dr, _inputArea);
+            dr.setAttribute('data-cm-replaces-input', '1');
+        } else if (container.parentNode) {
+            container.parentNode.insertBefore(dr, container.nextSibling);
+        }
         _multi.drawer = dr;
 
         dr.addEventListener('click', function (ev) {
@@ -1521,6 +1531,11 @@
         _multiBuildUI(opts.container);
         if (_multi.bar) _multi.bar.setAttribute('data-open', '1');
         if (_multi.drawer) _multi.drawer.setAttribute('data-open', '1');
+        /* ★ 2026-12-26 用户要求「直接把下面的输入框部分替换了」：
+           多选态下把输入区整块隐藏，把这块空间还给消息列表；
+           抽屉顶到输入区原来的位置。退出多选时恢复。
+           用 data 标记而非直接改 style，避免和别处对输入区的显隐逻辑打架。 */
+        _multiSwapInput(true);
         document.addEventListener('click', _multiOnClick, true);
         multiApply();
     }
@@ -1530,7 +1545,51 @@
         try { document.removeEventListener('click', _multiOnClick, true); } catch (e) {}
         if (_multi.bar) _multi.bar.removeAttribute('data-open');
         if (_multi.drawer) _multi.drawer.removeAttribute('data-open');
+        _multiSwapInput(false);
         multiApply();
+    }
+    /* 输入区与抽屉的互换：进入多选时隐藏输入区、把抽屉挪到输入区原位置，
+       退出时还原。k4 协作面板有独立输入区，一并处理。 */
+    function _multiSwapInput(on) {
+        try {
+            var areas = [
+                document.getElementById('cm-chat-input-area'),
+                document.getElementById('k4-input-area')
+            ];
+            for (var i = 0; i < areas.length; i++) {
+                var a = areas[i];
+                if (!a) continue;
+                if (on) {
+                    if (a.hasAttribute('data-cm-multi-hidden')) continue;
+                    a.setAttribute('data-cm-multi-hidden', '1');
+                    a.setAttribute('data-cm-prev-display', a.style.display || '');
+                    a.style.display = 'none';
+                } else {
+                    if (!a.hasAttribute('data-cm-multi-hidden')) continue;
+                    a.removeAttribute('data-cm-multi-hidden');
+                    var prev = a.getAttribute('data-cm-prev-display') || '';
+                    a.removeAttribute('data-cm-prev-display');
+                    a.style.display = prev;
+                }
+            }
+            /* ★ 2026-12-26 用户原话「我都没有空间看消息」：多选态下把在线用户区也收起，
+               否则它占掉两百多像素，消息只剩一百来像素可看。退出时原样恢复。 */
+            var online = document.getElementById('cm-online-users');
+            if (online) {
+                if (on) {
+                    if (!online.hasAttribute('data-cm-multi-hidden')) {
+                        online.setAttribute('data-cm-multi-hidden', '1');
+                        online.setAttribute('data-cm-prev-display', online.style.display || '');
+                        online.style.display = 'none';
+                    }
+                } else if (online.hasAttribute('data-cm-multi-hidden')) {
+                    online.removeAttribute('data-cm-multi-hidden');
+                    var pv = online.getAttribute('data-cm-prev-display') || '';
+                    online.removeAttribute('data-cm-prev-display');
+                    online.style.display = pv;
+                }
+            }
+        } catch (e) {}
     }
     function multiToggle(opts) {
         if (_multi.on) multiExit();
@@ -1616,33 +1675,104 @@
         head.className = 'cm-fwd-head';
         head.textContent = '转发到';
         box.appendChild(head);
+        /* ★ 2026-12-26 用户要求：内置搜索 + 头像 + 昵称 + 全部用户 + 最新私聊优先。
+           全量用户可能上千条，所以只渲染过滤后的前 60 条，
+           未输入时不一次性铺完（滚动到接近底部再追加）。 */
+        var searchWrap = document.createElement('div');
+        searchWrap.className = 'cm-fwd-search';
+        searchWrap.innerHTML = '<span class="cm-fwd-search-ic" aria-hidden="true">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+            '<circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.5" y2="16.5"/></svg></span>';
+        var search = document.createElement('input');
+        search.type = 'text';
+        search.className = 'cm-fwd-search-inp';
+        search.placeholder = '搜索昵称或 ID';
+        search.setAttribute('autocomplete', 'off');
+        search.setAttribute('spellcheck', 'false');
+        searchWrap.appendChild(search);
+        box.appendChild(searchWrap);
+
         var list = document.createElement('div');
         list.className = 'cm-fwd-list';
-        if (!targets.length) {
-            list.innerHTML = '<div class="cm-fwd-empty">没有可转发的会话</div>';
-        } else {
-            for (var i = 0; i < targets.length; i++) {
+        box.appendChild(list);
+
+        var PAGE = 60;
+        var filtered = targets || [];
+        var shown = 0;
+
+        var _chatIconPath = '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.9-.9L3 21l1.9-4.9A8.4 8.4 0 0 1 3 11.5 8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"/>';
+        /* 头像：有 avatar 就显示圆形图片，失败/没有就走占位圆底（深色 #1f2233，与别处一致） */
+        function _avatarHtml(t) {
+            var av = String(t.avatar || '');
+            var initial = String(t.name || '?').slice(0, 1);
+            if (av) {
+                return '<span class="cm-fwd-av"><img src="' + escHtml(av) + '" alt="" loading="lazy" ' +
+                    'referrerpolicy="no-referrer" onerror="this.style.display=\'none\';var p=this.parentNode;p.classList.add(\'cm-fwd-av-ph\');p.textContent=' +
+                    '\'' + escHtml(initial).replace(/'/g, "\\'") + '\';"></span>';
+            }
+            return '<span class="cm-fwd-av cm-fwd-av-ph" aria-hidden="true">' + escHtml(initial) + '</span>';
+        }
+        function _rowHtml(t) {
+            return _avatarHtml(t) +
+                '<span class="cm-fwd-txt"><span class="cm-fwd-name">' + escHtml(t.name || '未命名') + '</span></span>' +
+                '<span class="cm-fwd-kind" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" ' +
+                'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+                '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>';
+        }
+        function _appendPage() {
+            var end = Math.min(shown + PAGE, filtered.length);
+            for (var i = shown; i < end; i++) {
                 (function (t) {
                     var b = document.createElement('button');
                     b.type = 'button';
                     b.className = 'cm-fwd-item';
-                    var ic = t.kind === 'dm'
-                        ? '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'
-                        : (t.kind === 'k4'
-                            ? '<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>'
-                            : '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.9-.9L3 21l1.9-4.9A8.4 8.4 0 0 1 3 11.5 8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"/>');
-                    b.innerHTML = '<span class="cm-fwd-ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ic + '</svg></span>' +
-                        '<span class="cm-fwd-name">' + escHtml(t.name || '未命名') + '</span>';
+                    /* 公共频道带图标徽章，私聊带真实头像 */
+                    if (t.kind === 'chat') {
+                        b.innerHTML = '<span class="cm-fwd-ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" ' +
+                            'stroke-linecap="round" stroke-linejoin="round">' + _chatIconPath + '</svg></span>' +
+                            '<span class="cm-fwd-txt"><span class="cm-fwd-name">' + escHtml(t.name || '公共频道') + '</span>' +
+                            '<span class="cm-fwd-sub">所有成员可见</span></span>';
+                    } else {
+                        b.innerHTML = _rowHtml(t);
+                    }
                     b.onclick = function (ev) {
                         ev.stopPropagation();
                         try { wrap.remove(); } catch (e3) {}
                         cb(t);
                     };
                     list.appendChild(b);
-                })(targets[i]);
+                })(filtered[i]);
             }
+            shown = end;
         }
-        box.appendChild(list);
+        function _render() {
+            list.innerHTML = '';
+            shown = 0;
+            if (!filtered.length) {
+                list.innerHTML = '<div class="cm-fwd-empty">没有匹配的会话</div>';
+                return;
+            }
+            _appendPage();
+        }
+        list.addEventListener('scroll', function () {
+            if (list.scrollTop + list.clientHeight < list.scrollHeight - 24) return;
+            if (shown < filtered.length) _appendPage();
+        });
+
+        var _t = null;
+        search.addEventListener('input', function () {
+            if (_t) clearTimeout(_t);
+            _t = setTimeout(function () {
+                var q = String(search.value || '').trim().toLowerCase();
+                filtered = !q ? targets : (targets || []).filter(function (t) {
+                    if (String(t.name || '').toLowerCase().indexOf(q) >= 0) return true;
+                    if (String(t.id || '').toLowerCase().indexOf(q) >= 0) return true;
+                    return false;
+                });
+                _render();
+            }, 120);
+        });
+        _render();
         var foot = document.createElement('div');
         foot.className = 'cm-fwd-foot';
         var cancel = document.createElement('button');

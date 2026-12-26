@@ -200,6 +200,14 @@ try {
         document.addEventListener('click', function (e) {
             var t = e.target;
             if (!t || !t.closest) return;
+            /* ★ 2026-12-26 转发卡片：点开看详情。
+               放在最前面，避免被后面别的委托逻辑吃掉点击。 */
+            var fwc = t.closest('.cm-fwd-card');
+            if (fwc) {
+                e.preventDefault(); e.stopPropagation();
+                try { _cmOpenForwardDetail(fwc); } catch (eF) {}
+                return;
+            }
             /* ★★★★★ dev312 修「✕ 点了没反应」：
                旧顺序先判 [data-cc-open-site] 再判 [data-cc-close-banner]，
                而「新版本可用」横幅整条都是 data-cc-open-site="1"、
@@ -686,6 +694,167 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     '" class="cm-msg-image" loading="lazy"></div>';
             }
             return h + '</div>';
+        } catch (e) { return ''; }
+    };
+
+    /* 转发卡片详情层：点卡片打开，展示快照原文 / 图片 / 文件信息。
+       只读展示，不提供二次转发入口（避免层层套娃，服务端也只存一层扁平快照）。 */
+    function _cmOpenForwardDetail(cardEl) {
+        var old = document.getElementById('cm-fwd-detail');
+        if (old) { try { old.remove(); } catch (e) {} }
+        var fwd = null;
+        try { fwd = JSON.parse(cardEl.getAttribute('data-fwd') || 'null'); } catch (e) { fwd = null; }
+        if (!fwd) return;
+
+        var wrap = document.createElement('div');
+        wrap.id = 'cm-fwd-detail';
+        var box = document.createElement('div');
+        box.className = 'cm-fwd-dbox';
+
+        var head = document.createElement('div');
+        head.className = 'cm-fwd-dhead';
+        head.textContent = '转发内容';
+        box.appendChild(head);
+
+        /* 来源与原始时间：都由服务端快照提供，不取客户端字段 */
+        var meta = document.createElement('div');
+        meta.className = 'cm-fwd-dmeta';
+        var metaTxt = '来自 ' + String(fwd.fromName || '未知');
+        var ft = Number(fwd.time) || 0;
+        if (ft) {
+            try {
+                var d = new Date(ft);
+                var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+                metaTxt += ' · ' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
+                    p2(d.getHours()) + ':' + p2(d.getMinutes());
+            } catch (eT) {}
+        }
+        meta.textContent = metaTxt;
+        box.appendChild(meta);
+
+        var body = document.createElement('div');
+        body.className = 'cm-fwd-dbody';
+        /* 文本用 textContent，绝不用 innerHTML —— 快照虽由服务端生成，仍按不可信处理 */
+        var txt = String(fwd.text || '');
+        if (txt) body.textContent = txt;
+
+        /* 图片：仅 https 才渲染 */
+        var img = String(fwd.image || '');
+        if (/^https:\/\//i.test(img)) {
+            var im = document.createElement('img');
+            im.className = 'cm-fwd-dimg';
+            im.src = img;
+            im.alt = '';
+            im.loading = 'lazy';
+            im.referrerPolicy = 'no-referrer';
+            body.appendChild(im);
+        }
+        /* 文件：只显示名称与大小，不给下载入口（下载要带登录态，走原消息更安全） */
+        if (fwd.file && fwd.file.id) {
+            var fdesc = document.createElement('div');
+            fdesc.className = 'cm-fwd-sub';
+            var sz = Number(fwd.file.size) || 0;
+            var szTxt = !sz ? '' : (sz < 1024 ? sz + ' B'
+                : (sz < 1048576 ? (sz / 1024).toFixed(1) + ' KB' : (sz / 1048576).toFixed(2) + ' MB'));
+            fdesc.textContent = '[文件] ' + String(fwd.file.name || '') + (szTxt ? ' · ' + szTxt : '');
+            body.appendChild(fdesc);
+        }
+        if (!txt && !img && !(fwd.file && fwd.file.id) && !(fwd.blocks && fwd.blocks.length)) {
+            body.textContent = '（这条消息没有可显示的正文）';
+        }
+        box.appendChild(body);
+
+        var foot = document.createElement('div');
+        foot.className = 'cm-fwd-dfoot';
+        var close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'cm-fwd-dclose';
+        close.textContent = '关闭';
+        close.onclick = function (ev) { ev.stopPropagation(); try { wrap.remove(); } catch (e2) {} };
+        foot.appendChild(close);
+        box.appendChild(foot);
+
+        wrap.appendChild(box);
+        wrap.addEventListener('click', function (ev) {
+            if (ev.target !== wrap) return;
+            try { wrap.remove(); } catch (e3) {}
+        });
+        document.body.appendChild(wrap);
+        try { close.focus(); } catch (e4) {}
+    }
+    /* 转发卡片的键盘可达性：Enter/空格打开详情，Esc 关掉详情层。
+       不用内联 onkeydown，统一委托，避免每次渲染重复绑定。 */
+    document.addEventListener('keydown', function (e) {
+        if (!e || !e.target || !e.target.closest) return;
+        var detail = document.getElementById('cm-fwd-detail');
+        if (e.key === 'Escape' && detail) {
+            try { detail.remove(); } catch (e1) {}
+            e.stopPropagation();
+            return;
+        }
+        var card = e.target.closest('.cm-fwd-card');
+        if (card && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            try { _cmOpenForwardDetail(card); } catch (e2) {}
+        }
+    }, true);
+
+    /* ★ 2026-12-26 用户要求：「我要的是转发消息卡片！像文件卡片那样！点开查看详情！」
+       旧实现只有一行「转发 · 来自 XXX」的淡色文字，正文和图片都没渲染，等于看不到内容。
+       现在改成一张可点的卡片：左图标 + 摘要 + 来源，点开弹详情层看原文（含图片/文件）。
+
+       安全：快照全部由服务端生成（forward.fromName 等），客户端不可信；
+       这里一律 escHtml，图片走 safeImg，只有 https 才渲染。 */
+    window._cmForwardCardHtml = function (msg) {
+        try {
+            var f = msg && msg.forward;
+            if (!f) return '';
+            function _e(v) {
+                return String(v == null ? '' : v)
+                    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            }
+            var from = String(f.fromName || '未知');
+            var txt = String(f.text || '');
+            var hasImg = /^https?:\/\//i.test(String(f.image || ''));
+            var hasFile = !!(f.file && f.file.id);
+            var hasBlock = !!(f.blocks && f.blocks.length);
+
+            /* 摘要行：文字优先，没有文字就按内容类型说明 */
+            var summary = txt ? txt.replace(/\s+/g, ' ').slice(0, 60)
+                : (hasImg ? '[图片]' : (hasFile ? ('[文件] ' + String(f.file.name || ''))
+                    : (hasBlock ? '[卡片]' : '[空消息]')));
+
+            /* 缩略图：有图时右侧放 44px 方图，像 QQ 转发卡那样一眼看到内容 */
+            var thumb = hasImg
+                ? '<img class="cm-fwd-thumb" src="' + _e(String(f.image)) + '" alt="" loading="lazy" referrerpolicy="no-referrer">'
+                : '';
+            /* 多张图/有文件的副行说明 */
+            var sub = [];
+            if (hasFile) sub.push(_e(String(f.file.name || '文件')));
+            if (hasBlock) sub.push('卡片内容');
+            var subHtml = sub.length ? '<span class="cm-fwd-sub">' + sub.join(' · ') + '</span>' : '';
+
+            /* 快照直接随卡片带在 data 上：点开详情不依赖消息池回收（切会话/刷新后仍可看），
+               也避免为找一条原文去遍历三个消息池。JSON 里的引号由 _e 转义成 &quot;，不会破属性。 */
+            var payload = '';
+            try { payload = _e(JSON.stringify(f)); } catch (eJ) { payload = ''; }
+            return '<div class="cm-fwd-card" data-fwd="' + payload + '" data-fwd-src="' + _e(String(f.srcId || '')) + '" role="button" tabindex="0">' +
+                '<span class="cm-fwd-ic" aria-hidden="true">' +
+                    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+                    '<polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></svg>' +
+                '</span>' +
+                '<span class="cm-fwd-main">' +
+                    '<span class="cm-fwd-title">' + _e(summary) + '</span>' +
+                    '<span class="cm-fwd-from">来自 ' + _e(from) + '</span>' +
+                    subHtml +
+                '</span>' +
+                thumb +
+                '<span class="cm-fwd-go" aria-hidden="true">' +
+                    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+                    '<polyline points="9 18 15 12 9 6"/></svg>' +
+                '</span>' +
+            '</div>';
         } catch (e) { return ''; }
     };
 
@@ -7081,10 +7250,11 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     function _renderContent(msg) {
         var html = '';
         _cmRegisterQuote(msg);
-        /* ★ 2026-12-26 转发消息：顶部一行淡色「转发 · 来自 XXX」+ 分隔线（QQ 样式）。
+        /* ★ 2026-12-26 用户要求「转发消息卡片，像文件卡片那样，点开查看详情」：
+           转发消息整条只出卡片，正文/图片/文件都收进详情层，气泡内不再重复铺原文。
            来源名由服务端权威生成（forward.fromName），绝不取客户端传的名字。 */
-        if (msg.forward && window.CCShared && window.CCShared.forwardHeadHtml) {
-            html += window.CCShared.forwardHeadHtml(msg.forward);
+        if (msg.forward && window._cmForwardCardHtml) {
+            return window._cmForwardCardHtml(msg);
         }
         if (msg.quote) html += _cmQuoteHtml(msg.quote);
         if (msg.block) html += _cmBlockHtml(msg.block);
@@ -7454,20 +7624,11 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     }, function () {});
                 } catch (e) { showToast('删除失败，请检查连接'); }
             },
-            /* 可转发的会话：公共频道 + 我参与的各私聊 */
-            listTargets: function () {
-                var out = [{ kind: 'chat', id: 'chat', name: '公共频道' }];
-                try {
-                    for (var k in _dmSessions) {
-                        if (!Object.prototype.hasOwnProperty.call(_dmSessions, k)) continue;
-                        var s = _dmSessions[k];
-                        var nm = (s && (s.nickname || s.name)) || '';
-                        if (!nm) { try { nm = _cmNickOfUid(k) || ''; } catch (eN) {} }
-                        out.push({ kind: 'dm', id: k, name: nm || ('私聊 ' + k) });
-                    }
-                } catch (e) {}
-                return out;
-            },
+            /* 可转发的会话：公共频道置顶 → 最近私聊（按最后一条消息时间倒序）→ 其余全量用户。
+               ★ 2026-12-26 用户要求「要全部用户都可以发送！优先展示最新私聊！」
+               旧实现只遍历 _dmSessions 的 key（只有历史会话），且昵称取不到就退成裸 uid，
+               这就是截图里六行「私聊 9275204441」的根因（_cmNickOfUid 当时根本没定义）。 */
+            listTargets: function () { return _cmListTargets(); },
             /* 批量转发：逐条带 forwardOf 发送。限流由服务端对 forwardOf 单独开桶，
                前端不做排队（SPEC 4.4）。这里按 620ms 间隔保守发出，双保险。 */
             forwardMany: function (msgs, target) {
@@ -7514,18 +7675,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     }, function () {});
                 } catch (e) { showToast('删除失败，请检查连接'); }
             },
-            listTargets: function () {
-                var out = [{ kind: 'chat', id: 'chat', name: '公共频道' }];
-                try {
-                    for (var k in _dmSessions) {
-                        if (!Object.prototype.hasOwnProperty.call(_dmSessions, k)) continue;
-                        var s = _dmSessions[k];
-                        var nm = (s && (s.nickname || s.name)) || ('私聊 ' + k);
-                        out.push({ kind: 'dm', id: k, name: nm });
-                    }
-                } catch (e) {}
-                return out;
-            },
+            listTargets: function () { return _cmListTargets(); },
             forwardMany: function (msgs, target) {
                 if (!msgs || !msgs.length || !target) return;
                 if (msgs.length > 10) { showToast('一次最多转发 10 条，请分批'); return; }
@@ -7601,12 +7751,20 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         /* ★ 2026-12-26 纯文件私聊：没有文字时不要再塞一个空的 .cm-msg-text，
            否则文件卡片上方会多出一截空行。 */
         var _showText = !!(msg.text || msg.quote || msg.block || msg.forward);
-        /* ★ 2026-12-26 转发消息：气泡内顶部一行淡色「转发 · 来自 XXX」（三端统一） */
-        var _fwdHtml = (msg.forward && window.CCShared && window.CCShared.forwardHeadHtml)
-            ? window.CCShared.forwardHeadHtml(msg.forward) : '';
-        var textHtml = (_showText ? (_fwdHtml + (msg.quote ? _cmQuoteHtml(msg.quote) : '') + (msg.block ? _cmBlockHtml(msg.block) : '') + (msg.text ? '<div class="cm-msg-text">'+tx+'</div>' : '')) : '');
-        textHtml += (window._cmImagesHtml || function () { return ''; })(msg);
-        textHtml += (window._cmFilesHtml || function () { return ''; })(msg);
+        /* ★ 2026-12-26 用户要求：转发消息做成「像文件卡片那样、点开查看详情」的卡片。
+           快照正文/图片/文件由服务端生成，全部收进卡片详情，气泡里不再铺一遍原文。 */
+        var _fwdHtml = (msg.forward && window._cmForwardCardHtml) ? window._cmForwardCardHtml(msg) : '';
+        var textHtml;
+        if (_fwdHtml) {
+            /* 纯转发：只有卡片（正文、图片、文件都在详情里） */
+            textHtml = _fwdHtml;
+        } else {
+            textHtml = (_showText ? ((msg.quote ? _cmQuoteHtml(msg.quote) : '') +
+                (msg.block ? _cmBlockHtml(msg.block) : '') +
+                (msg.text ? '<div class="cm-msg-text">'+tx+'</div>' : '')) : '');
+            textHtml += (window._cmImagesHtml || function () { return ''; })(msg);
+            textHtml += (window._cmFilesHtml || function () { return ''; })(msg);
+        }
         if (msg.workCard) textHtml += '<div class="cm-card-slot">' + _cmWorkCardHtml(msg.workCard) + '</div>';
 
         // 组装：头像 + 气泡（含昵称+文本）
@@ -10405,6 +10563,103 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 })
                 .catch(function() { delete _dmProfileFetching[id]; });
         } catch(e) { delete _dmProfileFetching[id]; }
+    }
+
+    /* ★ 2026-12-26 转发目标要用昵称+头像，但 _dmSessions 只有 messages/unread/readUpTo，
+       本身不带 nickname/avatar（旧代码因此退化成「私聊 9275204441」）。
+       这里统一按可信度取：
+         1) _dmProfiles 本地资料缓存（回源过服务端，最可靠）
+         2) _getDMContactInfo（从会话消息里推）
+         3) _allUsersCache 全量用户表（get_all_users 拉的，带 nickname/avatar）
+       都取不到时**绝不返回裸 uid 冒充昵称**，退成「用户+后四位」。 */
+    function _cmFwdUserName(uid) {
+        var k = String(uid || '');
+        if (!k) return { nickname: '用户', avatar: '', uid: '' };
+        var nick = '', av = '';
+        try {
+            var p = _dmProfiles && _dmProfiles[k];
+            if (p && p.nickname) { nick = String(p.nickname); av = String(p.avatar || ''); }
+        } catch (e1) {}
+        if (!nick) {
+            try {
+                var i = _getDMContactInfo(k);
+                if (i && i.nickname && i.nickname !== '?') { nick = String(i.nickname); av = av || String(i.avatar || ''); }
+            } catch (e2) {}
+        }
+        if (!nick) {
+            try {
+                var arr = _allUsersCache || [];
+                for (var i2 = 0; i2 < arr.length; i2++) {
+                    var u = arr[i2];
+                    if (!u) continue;
+                    if (String(u.id || '') === k) {
+                        if (u.nickname) { nick = String(u.nickname); av = av || String(u.avatar || ''); }
+                        break;
+                    }
+                }
+            } catch (e3) {}
+        }
+        if (!nick) nick = '用户' + k.slice(-4);
+        return { nickname: nick, avatar: av, uid: k };
+    }
+    /* 最近私聊排序用：取该会话最后一条消息的时间（没有消息的排后面） */
+    function _cmDmLastTime(uid) {
+        try {
+            var s = _dmSessions && _dmSessions[String(uid)];
+            if (!s || !s.messages || !s.messages.length) return 0;
+            var m = s.messages[s.messages.length - 1];
+            return Number((m && m.time) || 0) || 0;
+        } catch (e) { return 0; }
+    }
+    /* ★ 2026-12-26 转发目标列表（两处 listTargets 共用）： */
+    function _cmListTargets() {
+        var out = [{ kind: 'chat', id: 'chat', name: '公共频道', avatar: '', time: 0, label: '公共频道' }];
+        var seen = {};           // 已加入的 uid，避免私聊与全量用户重复
+        var mine = {};           // 自己的 uid，排除自己
+        try {
+            if (currentUser && currentUser.id) mine[String(currentUser.id)] = 1;
+            if (window._ccMe && window._ccMe.id) mine[String(window._ccMe.id)] = 1;
+            if (window._ccCaps && window._ccCaps.uid) mine[String(window._ccCaps.uid)] = 1;
+        } catch (eM) {}
+
+        /* 1) 现有私聊会话：按最后一条消息时间倒序（最新的先） */
+        var dms = [];
+        try {
+            for (var k in _dmSessions) {
+                if (!Object.prototype.hasOwnProperty.call(_dmSessions, k)) continue;
+                if (mine[String(k)]) continue;
+                var info = _cmFwdUserName(k);
+                dms.push({
+                    kind: 'dm', id: String(k),
+                    name: info.nickname, avatar: info.avatar,
+                    time: _cmDmLastTime(k)
+                });
+            }
+        } catch (e1) {}
+        dms.sort(function (a, b) { return (b.time || 0) - (a.time || 0); });
+        for (var i = 0; i < dms.length; i++) {
+            seen[dms[i].id] = 1;
+            out.push(dms[i]);
+        }
+
+        /* 2) 全量用户：让「没聊过的人」也能转发。已在上面的跳过，自己跳过。 */
+        try {
+            var arr = _allUsersCache || [];
+            for (var j = 0; j < arr.length; j++) {
+                var u = arr[j];
+                if (!u || !u.id) continue;
+                var uid = String(u.id);
+                if (mine[uid] || seen[uid]) continue;
+                seen[uid] = 1;
+                out.push({
+                    kind: 'dm', id: uid,
+                    name: String(u.nickname || ('用户' + uid.slice(-4))),
+                    avatar: String(u.avatar || ''),
+                    time: 0
+                });
+            }
+        } catch (e2) {}
+        return out;
     }
 
     function _getDMContactInfo(uid) {

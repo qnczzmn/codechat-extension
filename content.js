@@ -1090,9 +1090,13 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                改成「来源头像 + 右上角小转发角标」，一眼能认出原发送人；
                头像取不到或加载失败就落到昵称首字，不留破图。 */
             var avSafe = '';
-            /* ★ 2026-12-27 修复：同上，_cmSafeImg 是 L1995 的局部 var，window._cmSafeImg 恒 undefined，
-               导致卡片永远没有 <img>、只显示首字占位（用户第 1 条「头像为什么不显示」的根因）。 */
-            try { avSafe = (typeof _cmSafeImg === 'function') ? _cmSafeImg(_ccAvatarUrl(String(f.fromAvatar || ''))) : ''; } catch (eAv) { avSafe = ''; }
+            /* ★ 修复：来源头像取 f.fromAvatar，缺失时回退首条 item 的 fromAvatar。
+               安全函数优先用 window.CCShared.safeImg（跨 IIFE），兜底 _cmSafeImg。 */
+            var _avRaw = String((f && f.fromAvatar) || (first && (first.fromAvatar || first.fromAvatarAlt || first.senderAvatar || first.senderAvatarAlt || '')) || '');
+            try {
+                var _safeFn = (window.CCShared && typeof window.CCShared.safeImg === 'function') ? window.CCShared.safeImg : ((typeof _cmSafeImg === 'function') ? _cmSafeImg : null);
+                if (_safeFn && _avRaw) avSafe = _safeFn(_ccAvatarUrl(_avRaw));
+            } catch (eAv) { avSafe = ''; }
             var avHtml = avSafe
                 ? '<img src="' + _e(avSafe) + '" alt="" loading="lazy" referrerpolicy="no-referrer" ' +
                   'onerror="this.style.display=\'none\';this.parentNode.classList.add(\'cm-fwd-noav\');this.parentNode.querySelector(\'.cm-fwd-avph\').style.display=\'block\'">'

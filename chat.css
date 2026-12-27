@@ -1768,6 +1768,17 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     color: #999;
     font-style: italic;
 }
+/* ★ 互动提示：我给别人的消息添加表情时，追加「XXX回应了你的消息:表情」一行 */
+.cm-msg-react-notice {
+    text-align: center;
+    padding: 2px 0 4px;
+    margin-bottom: 2px;
+}
+.cm-msg-react-notice .cm-msg-react-emojis {
+    font-size: 11.2px;
+    color: #999;
+    font-style: italic;
+}
 .cm-msg-foot, .cm-dm-msg-foot {
     display: flex;
     align-items: center;

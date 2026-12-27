@@ -4190,7 +4190,13 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
     if (msg.type === 'get_messages') {
         // ★ 2026-09-18：带上本人身份（签名票据 cookie）——服务端已加固，私聊只回与本人相关的
         var _gmuid = (currentUser && currentUser.id) || msg.userId || '';
-        fetch(CC_API + '/codemao/messages' + (_gmuid ? ('?userId=' + encodeURIComponent(_gmuid)) : ''), { credentials: 'include' })
+        /* ★★★★★ 2026-12-27 隐私硬边界：透传调用方指定的 scope（public / dm / all）。
+           公共频道历史传 scope=public，服务端只回公共消息，私聊不再混进公共频道的响应。
+           不传 scope 的旧调用方保持原行为（缺省 all），不影响私聊会话同步。 */
+        var _gmq = [];
+        if (_gmuid) _gmq.push('userId=' + encodeURIComponent(_gmuid));
+        if (msg.scope === 'public' || msg.scope === 'dm' || msg.scope === 'all') _gmq.push('scope=' + msg.scope);
+        fetch(CC_API + '/codemao/messages' + (_gmq.length ? ('?' + _gmq.join('&')) : ''), { credentials: 'include' })
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 var msgs = Array.isArray(data) ? data : (data.messages || []);

@@ -521,6 +521,21 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         }
         return false;
     }
+    /* ★★★★★ 2026-12-27 隐私硬边界：频道归属只由消息自身的 to 决定，
+       绝不拿 currentUser 是否就绪当开关。
+       · _ccMsgIsDM(m)：带非空 to 的一律是私聊消息，永远不许进入公共频道。
+       · _ccDMIsMine(m)：私聊归属只认服务端权威标记 toMe===true || fromMe===true；
+         两者皆非 true（别人的私聊 / 归属不明）一律丢弃，不渲染到任何面板。 */
+    function _ccMsgIsDM(m) {
+        if (!m || typeof m !== 'object') return false;
+        var t = m.to;
+        if (t === undefined || t === null) return false;
+        return String(t).trim() !== '';
+    }
+    function _ccDMIsMine(m) {
+        if (!m) return false;
+        return m.toMe === true || m.fromMe === true;
+    }
     /* ★ 2026-11-02 修复（用户反馈「私聊显示全部重复」）：
        服务端 CC 层把所有人的主键从「编程猫 uid」迁到了 ccUid，但客户端 chrome.storage 里
        还留着按旧 uid 存的私聊会话键 / 联系人资料键 → 同一个人在新消息到达后又生成一条新会话，
@@ -737,7 +752,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         avWrap.className = 'cm-fwd-dav';
         var avUrl = String(fwd.fromAvatar || '');
         var safeAv = '';
-        try { safeAv = window._cmSafeImg ? window._cmSafeImg(_ccAvatarUrl(avUrl)) : ''; } catch (eA) { safeAv = ''; }
+        /* ★ 2026-12-27 修复：_cmSafeImg 是本 IIFE 内的局部 var（见 L1995），从未挂到 window 上，
+           原来写 window._cmSafeImg 恒为 undefined → 详情头像永远是首字占位。直接用同作用域局部函数。 */
+        try { safeAv = (typeof _cmSafeImg === 'function') ? _cmSafeImg(_ccAvatarUrl(avUrl)) : ''; } catch (eA) { safeAv = ''; }
         if (safeAv) {
             var avImg = document.createElement('img');
             avImg.src = safeAv;
@@ -932,7 +949,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                改成「来源头像 + 右上角小转发角标」，一眼能认出原发送人；
                头像取不到或加载失败就落到昵称首字，不留破图。 */
             var avSafe = '';
-            try { avSafe = window._cmSafeImg ? window._cmSafeImg(_ccAvatarUrl(String(f.fromAvatar || ''))) : ''; } catch (eAv) { avSafe = ''; }
+            /* ★ 2026-12-27 修复：同上，_cmSafeImg 是 L1995 的局部 var，window._cmSafeImg 恒 undefined，
+               导致卡片永远没有 <img>、只显示首字占位（用户第 1 条「头像为什么不显示」的根因）。 */
+            try { avSafe = (typeof _cmSafeImg === 'function') ? _cmSafeImg(_ccAvatarUrl(String(f.fromAvatar || ''))) : ''; } catch (eAv) { avSafe = ''; }
             var avHtml = avSafe
                 ? '<img src="' + _e(avSafe) + '" alt="" loading="lazy" referrerpolicy="no-referrer" ' +
                   'onerror="this.style.display=\'none\';this.parentNode.classList.add(\'cm-fwd-noav\');this.parentNode.querySelector(\'.cm-fwd-avph\').style.display=\'block\'">'
@@ -7394,6 +7413,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     function renderMessage(msg, container) {
         if (!container) container = document.getElementById('cm-chat-messages');
         if (!container) return;
+        /* ★★★★★ 2026-12-27 隐私最后一道硬边界：公共频道渲染入口绝不接受带 to 的私聊消息，
+           无论调用方是谁、currentUser 是否就绪。命中直接丢弃，不进 DOM、不登记。 */
+        if (_ccMsgIsDM(msg)) return;
         /* ★ 2026-12-26 消息对象登记：只要这条消息画到了公共频道，就把原对象存下来。
            原来只在 WS 新消息分支里登记，导致 HTTP 批量加载的历史消息拿不到对象，
            点表情时做不了乐观更新（要等服务端广播才显示），多选/转发也拿不到原文。 */
@@ -8431,11 +8453,13 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                现在正确地从消息体读，并保留信封兼容。 */
             var _fMe = (m && typeof m.fromMe === 'boolean') ? m.fromMe : (msg.fromMe === true);
             var _tMe = (m && typeof m.toMe === 'boolean') ? m.toMe : (msg.toMe === true);
-            var _hasAuthFlag = (m && (typeof m.toMe === 'boolean' || typeof m.fromMe === 'boolean'));
-            if (m && m.to && currentUser) {
-                var isSender = _fMe || (!(_hasAuthFlag) && _ccIsMe(m.senderId));
-                var isRecipient = _tMe || (!(_hasAuthFlag) && _ccIsMe(m.to));
-                if (isSender || isRecipient) { if (isRecipient && !isSender && !_silentMode && _ccRungOnce(m.id)) _ccNotifySound(); _addDMMessage(m); return; }
+            /* ★★★★★ 2026-12-27 隐私硬边界：带 to 的消息一律走私聊分支，不再要求 currentUser 存在。
+               归属只认服务端权威标记（消息体 toMe/fromMe，兼容信封）；两者皆非 true 的别人的私聊直接丢弃。 */
+            if (_ccMsgIsDM(m)) {
+                if (_ccDMIsMine(m) || _fMe || _tMe) {
+                    if (_tMe && !_fMe && !_silentMode && _ccRungOnce(m.id)) _ccNotifySound();
+                    _addDMMessage(m);
+                }
                 return;
             }
             if (m && m.senderId && !_fMe && !_ccIsMe(m.senderId) && !_silentMode && _ccRungOnce(m.id)) _ccNotifySound();
@@ -9352,12 +9376,27 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     // ===== 消息 =====
     function loadHistory() {
         try {
-            chrome.runtime.sendMessage({ type: 'get_messages' }, function(resp) {
+            /* ★★★★★ 2026-12-27 隐私硬边界：公共频道历史只拉公共消息（scope=public），
+               不再让服务端按缺省 all 把私聊一并塞进公共频道的数据源。 */
+            chrome.runtime.sendMessage({ type: 'get_messages', scope: 'public' }, function(resp) {
                 if (chrome.runtime.lastError) { showChatEmpty(); return; }
                 if (resp && resp.messages && resp.messages.length) {
                     var c = document.getElementById('cm-chat-messages');
                     if (!c) return;
                     c.innerHTML = '';
+                    /* ★★★★★ 2026-12-27 隐私事故修复：私聊消息跑进公共频道。
+                       旧逻辑：if (m.to && currentUser) { ...分流... return; }
+                       currentUser 为 null（历史加载最常见）时整个分支被跳过，
+                       带 to 的私聊消息直接掉进 renderMessage → 在公共频道显示。
+                       现在：带 to 的一律先摘出去，归属只认服务端权威的 toMe/fromMe，
+                       与 currentUser 是否存在无关；不属于我的私聊直接丢弃，绝不渲染。 */
+                    resp.messages.forEach(function(m0) {
+                        if (!_ccMsgIsDM(m0)) return;
+                        try {
+                            if (_ccDMIsMine(m0)) { _addDMMessage(m0); }
+                        } catch (eDM0) {}
+                    });
+                    resp.messages = resp.messages.filter(function(m0) { return !_ccMsgIsDM(m0); });
                     /* ★★★★★ 2026-12-12【一条坏消息曾经能让整个公共频道变成纯白】
                        用户截图里公共频道一片空白，连「欢迎来到聊天室~」都没有。
                        原因：容器已经先清空，然后 forEach 里逐条 renderMessage，
@@ -9369,17 +9408,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     var _rendered = 0;
                     resp.messages.forEach(function(m) {
                         try {
-                        /* ★★★★★ dev302：优先用服务端权威的 toMe / fromMe。
-                           服务端按【请求者的真实身份】直接标好了归属，
-                           客户端不用再靠别名表猜「这是不是发给我的」
-                           ——猜错一次，公共频道的消息就会跑进私聊会话。 */
-                        var _hasFlag = (typeof m.toMe === 'boolean' || typeof m.fromMe === 'boolean');
-                        if (m.to && currentUser) {
-                            var isRelevant = (typeof m.toMe === 'boolean' ? m.toMe : _ccIsMe(m.to))
-                                          || (typeof m.fromMe === 'boolean' ? m.fromMe : _ccIsMe(m.senderId));
-                            if (isRelevant) { _addDMMessage(m); }
-                            return;
-                        }
+                        /* ★★★★★ 2026-12-27 双保险第二层：上面的 filter 已把带 to 的消息全部摘走；
+                           这里再拦一次，任何带 to 的消息都不允许进入公共频道的 renderMessage。 */
+                        if (_ccMsgIsDM(m)) return;
                         /* ★ 把服务端 fromMe 显式透传给 renderMessage。
                            注意：不要用 `currentUser` 作为前提 ——
                            历史消息加载时 currentUser 可能还是 null，
@@ -9506,6 +9537,12 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     /* 面板每次注入/重建后主动补渲染一次（入口已在文件上方暴露） */
 
     function addMessage(msg) {
+        /* ★★★★★ 2026-12-27 公共频道入口硬边界：WS 实时消息 / 同步兜底 / 任何调用方，
+           带 to 的一律不进公共频道；归属只认服务端权威标记，不认 currentUser。 */
+        if (_ccMsgIsDM(msg)) {
+            if (_ccDMIsMine(msg)) { _addDMMessage(msg); }
+            return;
+        }
         var c = document.getElementById('cm-chat-messages');
         if (!c) { _ccQueuePendingMsg(msg); return; }
         if (msg.id) {
@@ -10793,8 +10830,14 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         var mine = {};           // 自己的 uid，排除自己
         try {
             if (currentUser && currentUser.id) mine[String(currentUser.id)] = 1;
-            if (window._ccMe && window._ccMe.id) mine[String(window._ccMe.id)] = 1;
-            if (window._ccCaps && window._ccCaps.uid) mine[String(window._ccCaps.uid)] = 1;
+            /* ★ 2026-12-27 同类引用错误修复：window._ccMe / window._ccCaps 从未被赋值
+               （_ccMe 是 _initCcMeButton 里的局部变量；cc_caps 也没有 uid 字段），
+               两行恒假 = 没排除自己。改用同一 IIFE 内权威的 _ccMyIds()
+               （currentUser.id / ccUid / legacyId / _ccState.ccUid，legacy 需经别名表确认属于我）。 */
+            var _myIds0 = _ccMyIds();
+            for (var _mk0 in _myIds0) {
+                if (Object.prototype.hasOwnProperty.call(_myIds0, _mk0) && _mk0) mine[String(_mk0)] = 1;
+            }
         } catch (eM) {}
 
         /* 1) 现有私聊会话：按最后一条消息时间倒序（最新的先） */

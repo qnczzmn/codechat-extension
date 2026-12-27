@@ -536,6 +536,11 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         if (!m) return false;
         return m.toMe === true || m.fromMe === true;
     }
+    /* 本页刚发出、尚未回显的本地乐观消息（没有服务端标记，只在私聊发送路径由本页自己构造） */
+    function _ccIsLocalOptimistic(m) {
+        var id = String((m && m.id) || '');
+        return id.indexOf('local_') === 0 || id.indexOf('tmp_') === 0;
+    }
     /* ★ 2026-11-02 修复（用户反馈「私聊显示全部重复」）：
        服务端 CC 层把所有人的主键从「编程猫 uid」迁到了 ccUid，但客户端 chrome.storage 里
        还留着按旧 uid 存的私聊会话键 / 联系人资料键 → 同一个人在新消息到达后又生成一条新会话，
@@ -1282,21 +1287,20 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 var keep = [];
                 sess.messages.forEach(function (m) {
                     if (!m) return;
-                    /* 服务端权威标记优先：有 toMe/fromMe 就不猜 */
+                    /* ★★★★★ 2026-12-27 隐私硬闸门：私聊存储只保留「带 to 且归属已证实」的消息。
+                       ① 没有 to（含 fromMe=true 的我自己发的公共消息）→ 公共频道消息，一律移出私聊存储；
+                       ② 有服务端权威标记 toMe/fromMe：只有 toMe===true || fromMe===true 才保留，
+                          两者皆非 true（别人的私聊）→ 一律丢弃，绝不搬进任何会话、不渲染到任何面板；
+                       ③ 有 to 但没有任何权威标记：只保留本页刚发出的本地乐观消息（local_/tmp_），
+                          其余归属不明的历史数据按隐私优先丢弃。 */
+                    if (!_ccMsgIsDM(m)) { dropped++; return; }
                     if (typeof m.toMe === 'boolean' || typeof m.fromMe === 'boolean') {
-                        if (m.toMe === false && m.fromMe === false) {
-                            /* 公共频道消息（既不是发给我的也不是我发的） */
-                            if (!m.to) { keep.push(m); return; }
-                        } else {
-                            keep.push(m); return;
-                        }
-                    }
-                    if (!m.to) {
-                        /* to 为空 = 公共频道消息，不该待在私聊会话里 */
-                        dropped++;
+                        if (!_ccDMIsMine(m)) { dropped++; return; }
+                        keep.push(m);
                         return;
                     }
-                    /* to 有值 = 私聊，按 to 归位 */
+                    if (!_ccIsLocalOptimistic(m)) { dropped++; return; }
+                    /* 本地乐观消息：to 指向对方，按 to 归一归位 */
                     var dest = _ccCanon(m.to) || String(m.to);
                     if (dest && dest !== k) {
                         if (!_dmSessions[dest]) _dmSessions[dest] = { messages: [], unread: 0, readUpTo: '' };
@@ -1858,7 +1862,13 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         try {
             var data = {};
             Object.keys(_dmSessions).forEach(function(uid) {
-                data[uid] = { messages: _dmSessions[uid].messages.slice(-100), unread: 0, readUpTo: _dmSessions[uid].readUpTo || '' };
+                /* ★ 2026-12-27 落盘前再过一遍硬闸门：公共消息（无 to）与归属非我的私聊永不写进私聊存储 */
+                var _clean = (_dmSessions[uid].messages || []).filter(function(m) {
+                    if (!_ccMsgIsDM(m)) return false;
+                    if (typeof m.toMe === 'boolean' || typeof m.fromMe === 'boolean') return _ccDMIsMine(m);
+                    return _ccIsLocalOptimistic(m);
+                });
+                data[uid] = { messages: _clean.slice(-100), unread: 0, readUpTo: _dmSessions[uid].readUpTo || '' };
             });
             chrome.storage.local.set({ cm_dm_sessions: data, cm_dm_keys: Object.keys(data) }).catch(function(){});
         } catch(e) {}
@@ -6863,7 +6873,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         var changed = false;
         if (sess) {
             sess.messages.forEach(function(m) {
-                if (String(m.senderId) !== String(currentUser.id) && m.read !== true) { m.read = true; changed = true; }
+                if (String(m.senderId) !== String((currentUser && currentUser.id) || '') && !_ccIsMe(m.senderId) && m.read !== true) { m.read = true; changed = true; }
             });
             if (sess.unread) { sess.unread = 0; changed = true; }
             if (changed) _saveDMSessions();
@@ -7875,6 +7885,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     function _renderDMMessage(msg, container) {
         if (!container) container = document.getElementById('cm-dm-messages');
         if (!container) return;
+        /* ★★★★★ 2026-12-27 隐私硬闸门：私聊面板只渲染「带 to 且归属已证实（或本地乐观）」的消息。
+           公共消息（无 to）与别人的私聊（toMe/fromMe 均非 true）一律不渲染。 */
+        if (!_ccMsgIsDM(msg)) return;
+        if ((typeof msg.toMe === 'boolean' || typeof msg.fromMe === 'boolean') && !_ccDMIsMine(msg)) return;
         _cmRegisterQuote(msg);
         if (container.querySelector('.cm-welcome')) container.innerHTML = '';
         // 去重检查
@@ -8050,6 +8064,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             _dirtyKeys.forEach(function (k) {
                 var sess = _dmSessions[k];
                 (sess.messages || []).forEach(function (m) {
+                    /* ★ 2026-12-27 隐私硬闸门：公共消息（无 to）与归属非我的私聊绝不搬进任何私聊会话 */
+                    if (!_ccMsgIsDM(m)) return;
+                    if ((typeof m.toMe === 'boolean' || typeof m.fromMe === 'boolean') && !_ccDMIsMine(m)) return;
                     var realOther = _ccIsMe(m.senderId) ? m.to : m.senderId;
                     if (!realOther || _ccIsMe(realOther)) return;
                     if (!_dmSessions[realOther]) _dmSessions[realOther] = { messages: [], unread: 0, readUpTo: '' };
@@ -8063,10 +8080,24 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     }
 
     function _addDMMessage(msg) {
+        /* ★★★★★ 2026-12-27 隐私硬闸门：私聊入口只接受「带 to 且归属已证实」的消息。
+           · 没有 to = 公共频道消息 → 绝不进私聊（不再出现公共消息反向塞进私聊会话）；
+           · 带服务端权威标记 toMe/fromMe 的：必须 toMe===true || fromMe===true，否则是别人的私聊 → 丢弃；
+           · 无权威标记的只放行本页刚发出的本地乐观消息（id local_/tmp_ 且 isMine===true）。 */
+        if (!_ccMsgIsDM(msg)) return;
+        if (typeof msg.toMe === 'boolean' || typeof msg.fromMe === 'boolean') {
+            if (!_ccDMIsMine(msg)) return;
+        } else if (!(_ccIsLocalOptimistic(msg) && msg.isMine === true)) {
+            return;
+        }
         // ★ CC 层 v2：otherId 判定用 _ccIsMe（认 ccUid/legacy 双 ID）——
         //   旧逻辑只认 currentUser.id，ccUid 切换窗口期会把"自己"当对方 → 自己和自己聊天的脏会话
         _ccMergeSelfSessions();   // 每次入口先做一次幂等合并（旧 uid 会话 → ccUid 会话）
-        var _meFlag = _ccIsMe(msg.senderId);
+        /* ★ 归属视角优先用服务端权威 fromMe/toMe，不再靠别名表猜（currentUser 为空也能正确归会话） */
+        var _meFlag;
+        if (msg.fromMe === true && msg.toMe !== true) _meFlag = true;
+        else if (msg.toMe === true && msg.fromMe !== true) _meFlag = false;
+        else _meFlag = _ccIsMe(msg.senderId);
         var otherId = _meFlag ? msg.to : msg.senderId;
         otherId = _ccCanon(otherId);   // ★ 2026-11-02：对方旧 uid → ccUid（否则新建会话键又是旧 uid，整列重复）
         if (!otherId || _ccIsMe(otherId)) return;   // 没有对方或对方是自己 → 丢弃（防脏会话）
@@ -8131,7 +8162,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 dmMessages.scrollTop = dmMessages.scrollHeight;
             }
             // ★ 2026-09-18：面板开着时收到对方的消息 → 立即算已读并回执（不等到发消息）
-            if (String(msg.senderId) !== String(currentUser.id) && !_ccIsMe(msg.senderId)) _markSessionRead(otherId);
+            if (!_ccIsMe(msg.senderId) && !(currentUser && String(msg.senderId) === String(currentUser.id))) _markSessionRead(otherId);
         } else if (!isAlreadyRead && !_ccIsMe(msg.senderId)) {
             /* ★★★★★ 2026-12-13【自己发的消息仍弹「自己收到私聊」通知】
                用户截图：刚发出去的消息，立刻收到标题「Test3 · 私聊」的系统通知，

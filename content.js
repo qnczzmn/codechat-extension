@@ -748,41 +748,58 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         /* ★ 2026-12-27 合并转发：items 存在时按多条消息渲染，不存在时退化成单条 */
         var items = (fwd.items && fwd.items.length) ? fwd.items : [fwd];
         var itemCount = items.length;
+        var firstItem = items[0] || {};
+        var whoName = String(fwd.fromName || firstItem.fromName || firstItem.senderName || '未知');
+
+        /* 头像节点工厂：快照里的头像地址先走同款代理/白名单消毒，加载失败退回昵称首字，
+           不留破图。详情顶部发送人（36px）与每条聊天记录（26px）共用这一套逻辑。 */
+        function _mkFwdAvatar(rawUrl, name, cls) {
+            var el = document.createElement('span');
+            el.className = cls;
+            var safeUrl = '';
+            try {
+                var raw = String(rawUrl || '');
+                if (raw && typeof _cmSafeImg === 'function') safeUrl = _cmSafeImg(_ccAvatarUrl(raw));
+            } catch (eAv0) { safeUrl = ''; }
+            if (safeUrl) {
+                var img = document.createElement('img');
+                img.src = safeUrl;
+                img.alt = '';
+                img.loading = 'lazy';
+                img.referrerPolicy = 'no-referrer';
+                img.onerror = function () {
+                    try {
+                        if (img.parentNode === el) img.parentNode.removeChild(img);
+                        el.textContent = _cmInitial(String(name || ''));
+                    } catch (eAv1) {}
+                };
+                el.appendChild(img);
+            } else {
+                el.textContent = _cmInitial(String(name || ''));
+            }
+            return el;
+        }
+
+        function _fmtFwdSize(n) {
+            n = Number(n) || 0;
+            if (!n) return '';
+            if (n < 1024) return n + ' B';
+            if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+            return (n / 1024 / 1024).toFixed(2) + ' MB';
+        }
 
         var who = document.createElement('div');
         who.className = 'cm-fwd-dwho';
 
-        /* 发送人头像：单条时显示该条头像；多条时显示快照来源头像（来自谁转的） */
-        var avWrap = document.createElement('span');
-        avWrap.className = 'cm-fwd-dav';
-        var avUrl = String(fwd.fromAvatar || '');
-        var safeAv = '';
-        /* ★ 2026-12-27 修复：_cmSafeImg 是本 IIFE 内的局部 var（见 L1995），从未挂到 window 上，
-           原来写 window._cmSafeImg 恒为 undefined → 详情头像永远是首字占位。直接用同作用域局部函数。 */
-        try { safeAv = (typeof _cmSafeImg === 'function') ? _cmSafeImg(_ccAvatarUrl(avUrl)) : ''; } catch (eA) { safeAv = ''; }
-        if (safeAv) {
-            var avImg = document.createElement('img');
-            avImg.src = safeAv;
-            avImg.alt = '';
-            avImg.loading = 'lazy';
-            avImg.referrerPolicy = 'no-referrer';
-            avImg.onerror = function () {
-                try {
-                    avImg.remove();
-                    avWrap.textContent = _cmInitial(String(fwd.fromName || ''));
-                } catch (eI2) {}
-            };
-            avWrap.appendChild(avImg);
-        } else {
-            avWrap.textContent = _cmInitial(String(fwd.fromName || ''));
-        }
-        who.appendChild(avWrap);
+        /* 发送人头像：单条时显示该条头像；多条时显示快照来源头像（来自谁转的）。
+           旧快照顶层没有 fromAvatar 时回退到第一条的 fromAvatar。 */
+        who.appendChild(_mkFwdAvatar(fwd.fromAvatar || firstItem.fromAvatar || firstItem.senderAvatar || '', whoName, 'cm-fwd-dav'));
 
         var whoTxt = document.createElement('span');
         whoTxt.className = 'cm-fwd-dwhotxt';
         var nameEl = document.createElement('span');
         nameEl.className = 'cm-fwd-dname';
-        nameEl.textContent = String(fwd.fromName || '未知');
+        nameEl.textContent = whoName;
         whoTxt.appendChild(nameEl);
         var ft = Number(fwd.time) || 0;
         if (ft) {
@@ -806,26 +823,76 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             var it = items[ii] || {};
             var bubble = document.createElement('div');
             bubble.className = 'cm-fwd-dmsg';
-            /* 发送人小标题 */
+            /* ★ 2026-12-27 用户反馈「聊天记录里面看不到下面头像，引用/图片/文件也不会展示」：
+               每条聊天记录都按「头像 + 昵称/时间 + 引用 + 正文 + 图片 + 文件」完整渲染。
+               旧实现只写了一个纯文本 meta 和 txtNode，CSS 里早备好的 dimg/dfile 类从未被用上。 */
+            var senderName = String(it.fromName || it.senderName || it.senderNickname || '未知');
+            var itemHead = document.createElement('div');
+            itemHead.className = 'cm-fwd-dmsghead';
+            itemHead.appendChild(_mkFwdAvatar(it.fromAvatar || it.senderAvatar || it.avatar || '', senderName, 'cm-fwd-dmini'));
+
+            /* 发送人小标题：昵称加粗、时间弱化，与顶部发送人层级一致 */
             var meta = document.createElement('div');
             meta.className = 'cm-fwd-dmeta';
-            var metaText = String(it.senderName || it.fromName || '');
+            var senderEl = document.createElement('span');
+            senderEl.className = 'cm-fwd-dsender';
+            senderEl.textContent = senderName;
+            meta.appendChild(senderEl);
             var tt = Number(it.time || 0);
             if (tt) {
                 try {
                     var dd = new Date(tt);
                     var pp = function (n) { return (n < 10 ? '0' : '') + n; };
-                    metaText += ' · ' + (dd.getMonth() + 1) + '月' + dd.getDate() + '日 ' +
+                    var stampEl = document.createElement('span');
+                    stampEl.className = 'cm-fwd-dsendtime';
+                    stampEl.textContent = ' · ' + (dd.getMonth() + 1) + '月' + dd.getDate() + '日 ' +
                         pp(dd.getHours()) + ':' + pp(dd.getMinutes());
+                    meta.appendChild(stampEl);
                 } catch (eT) {}
             }
-            meta.textContent = metaText;
-            bubble.appendChild(meta);
+            itemHead.appendChild(meta);
+            bubble.appendChild(itemHead);
 
-            var txtNode = document.createElement('div');
-            txtNode.className = 'cm-fwd-dtext';
+            /* 引用：服务端补 quote 快照后展示被引用内容；没有 quote 的旧快照自然跳过。 */
+            var quote = (it.quote && typeof it.quote === 'object') ? it.quote : null;
+            var quoteText = quote ? String(quote.text || '').replace(/\s+/g, ' ').trim() : '';
+            var hasQuote = !!(quote && (quoteText || quote.image));
+            if (hasQuote) {
+                var qNode = document.createElement('div');
+                qNode.className = 'cm-fwd-dquote';
+                var qName = document.createElement('span');
+                qName.className = 'cm-fwd-dqname';
+                qName.textContent = String(quote.name || '对方');
+                var qTxt = document.createElement('span');
+                qTxt.className = 'cm-fwd-dqtext';
+                qTxt.textContent = quoteText || '[图片]';
+                qNode.appendChild(qName);
+                qNode.appendChild(qTxt);
+                bubble.appendChild(qNode);
+            }
+
+            /* 图片：多图优先用 images（最多 9 张），旧快照/单图回退 image；只渲染 http(s) 且过消毒。 */
+            var imgList = [];
+            try {
+                var rawImgs = Array.isArray(it.images) ? it.images.slice(0) : [];
+                if (it.image && rawImgs.indexOf(it.image) < 0) rawImgs.push(it.image);
+                for (var im = 0; im < rawImgs.length && imgList.length < 9; im++) {
+                    var rawImg = String(rawImgs[im] || '').trim();
+                    if (!rawImg) continue;
+                    var safeOne = '';
+                    try { safeOne = (typeof _cmSafeImg === 'function') ? _cmSafeImg(rawImg) : ''; } catch (eIm0) { safeOne = ''; }
+                    if (!/^https?:\/\//i.test(safeOne)) continue;
+                    if (imgList.indexOf(safeOne) >= 0) continue;
+                    imgList.push(safeOne);
+                }
+            } catch (eIm) { imgList = []; }
+
+            var file = (it.file && it.file.id) ? it.file : null;
+            var hasBlocks = !!(it.blocks && it.blocks.length);
             var txt = String(it.text || '');
             if (txt) {
+                var txtNode = document.createElement('div');
+                txtNode.className = 'cm-fwd-dtext';
                 /* @提及胶囊高亮，DOM 拼接，不碰 innerHTML */
                 var re = /@([^\s@]{1,24})/g;
                 var last = 0;
@@ -843,25 +910,94 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 if (last < txt.length) {
                     txtNode.appendChild(document.createTextNode(txt.slice(last)));
                 }
-            } else if (it.image) {
-                var imgLabel = document.createElement('span');
-                imgLabel.textContent = '[图片]';
-                imgLabel.style.color = '#8a929e';
-                txtNode.appendChild(imgLabel);
-            } else if (it.file && it.file.id) {
-                var flabel = document.createElement('span');
-                flabel.textContent = '[文件] ' + String(it.file.name || '文件');
-                flabel.style.color = '#8a929e';
-                txtNode.appendChild(flabel);
-            } else if (it.blocks && it.blocks.length) {
-                var blabel = document.createElement('span');
-                blabel.textContent = '[卡片内容]';
-                blabel.style.color = '#8a929e';
-                txtNode.appendChild(blabel);
-            } else {
-                txtNode.textContent = '（这条消息没有可显示的正文）';
+                bubble.appendChild(txtNode);
+            } else if (!hasQuote && !imgList.length && !file && !hasBlocks) {
+                var emptyNode = document.createElement('div');
+                emptyNode.className = 'cm-fwd-dtext cm-fwd-dempty';
+                emptyNode.textContent = '（这条消息没有可显示的正文）';
+                bubble.appendChild(emptyNode);
             }
-            bubble.appendChild(txtNode);
+
+            if (imgList.length === 1) {
+                var singleImg = document.createElement('img');
+                singleImg.className = 'cm-fwd-dimg';
+                singleImg.src = imgList[0];
+                singleImg.alt = '转发的图片';
+                singleImg.loading = 'lazy';
+                singleImg.referrerPolicy = 'no-referrer';
+                singleImg.onerror = function () {
+                    try {
+                        var brokenImg = this;
+                        var fb = document.createElement('div');
+                        fb.className = 'cm-fwd-dimgfail';
+                        fb.textContent = '[图片加载失败]';
+                        if (brokenImg.parentNode) brokenImg.parentNode.replaceChild(fb, brokenImg);
+                    } catch (eIm1) {}
+                };
+                bubble.appendChild(singleImg);
+            } else if (imgList.length > 1) {
+                var grid = document.createElement('div');
+                grid.className = 'cm-fwd-dimgrid';
+                grid.setAttribute('data-n', String(imgList.length));
+                grid.setAttribute('data-cols', (imgList.length === 2 || imgList.length === 4) ? '2' : '3');
+                for (var gi = 0; gi < imgList.length; gi++) {
+                    var cell = document.createElement('div');
+                    cell.className = 'cm-fwd-dimgcell';
+                    var gImg = document.createElement('img');
+                    gImg.className = 'cm-fwd-dimg';
+                    gImg.src = imgList[gi];
+                    gImg.alt = '转发的图片';
+                    gImg.loading = 'lazy';
+                    gImg.referrerPolicy = 'no-referrer';
+                    gImg.onerror = function () {
+                        try {
+                            var c = this.parentNode;
+                            if (c) c.style.display = 'none';
+                        } catch (eIm2) {}
+                    };
+                    cell.appendChild(gImg);
+                    grid.appendChild(cell);
+                }
+                bubble.appendChild(grid);
+            }
+
+            if (file) {
+                var fname = String(file.name || '文件');
+                try {
+                    if (window._cmFixMojibake) fname = String(window._cmFixMojibake(fname) || fname);
+                } catch (eFn) {}
+                fname = fname || '文件';
+                var fsize = _fmtFwdSize(file.size);
+                var fcard = document.createElement('div');
+                fcard.className = 'cm-fwd-dfile';
+                var fic = document.createElement('span');
+                fic.className = 'cm-fwd-dfileic';
+                fic.setAttribute('aria-hidden', 'true');
+                /* 静态内联 SVG，不拼任何快照内容 */
+                fic.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+                var ftxt = document.createElement('span');
+                ftxt.className = 'cm-fwd-dfiletxt';
+                var fnameEl = document.createElement('span');
+                fnameEl.className = 'cm-fwd-dfilename';
+                fnameEl.textContent = fname;
+                fnameEl.title = fname;
+                var fsizeEl = document.createElement('span');
+                fsizeEl.className = 'cm-fwd-dfilesize';
+                fsizeEl.textContent = fsize || '文件';
+                ftxt.appendChild(fnameEl);
+                ftxt.appendChild(fsizeEl);
+                fcard.appendChild(fic);
+                fcard.appendChild(ftxt);
+                bubble.appendChild(fcard);
+            }
+
+            /* 卡片类积木正文不在快照里（只一层扁平），这里保持明确占位，不假装内容丢失。 */
+            if (hasBlocks && !txt && !imgList.length && !file && !hasQuote) {
+                var blabel = document.createElement('div');
+                blabel.className = 'cm-fwd-dtext cm-fwd-dempty';
+                blabel.textContent = '[卡片内容]';
+                bubble.appendChild(blabel);
+            }
             body.appendChild(bubble);
         }
         box.appendChild(body);
@@ -7724,12 +7860,43 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
        注意：只影响自己的 DOM，服务端只是把 uid 记进 deletedFor，别人照旧看得到。 */
     function _cmApplyDeleted(scope, ids, failed) {
         var n = 0;
+        var gone = {};
         for (var i = 0; i < ids.length; i++) {
             var mid = String(ids[i] || '').replace(/"/g, '');
             if (!mid) continue;
-            var el = document.querySelector('.cm-msg[data-mid="' + mid + '"]');
-            if (el && el.parentNode) { el.parentNode.removeChild(el); n++; }
+            gone[mid] = 1;
+            /* 只在社区公共/私聊两个消息容器里找，避免误伤转发详情、选择器等其它 DOM。 */
+            var roots = [document.getElementById('cm-chat-messages'), document.getElementById('cm-dm-messages')];
+            for (var r = 0; r < roots.length; r++) {
+                var root = roots[r];
+                if (!root) continue;
+                var el = root.querySelector('.cm-msg[data-mid="' + mid + '"]');
+                if (el && el.parentNode) { el.parentNode.removeChild(el); n++; }
+            }
         }
+        /* 同步内存里的消息表：否则删完立刻再进多选，getMessages 还能把已删 id 当幽灵选中；
+           或者切换会话时旧缓存把它重新画回来。 */
+        try {
+            if (Array.isArray(window._cmLastChatMsgs)) {
+                for (var ci = window._cmLastChatMsgs.length - 1; ci >= 0; ci--) {
+                    var cm0 = window._cmLastChatMsgs[ci];
+                    if (cm0 && gone[String(cm0.id || '')]) window._cmLastChatMsgs.splice(ci, 1);
+                }
+            }
+        } catch (eCl) {}
+        try {
+            if (typeof _dmSessions === 'object' && _dmSessions) {
+                for (var dk in _dmSessions) {
+                    if (!Object.prototype.hasOwnProperty.call(_dmSessions, dk)) continue;
+                    var ds = _dmSessions[dk];
+                    if (!ds || !Array.isArray(ds.messages)) continue;
+                    for (var di = ds.messages.length - 1; di >= 0; di--) {
+                        var dm0 = ds.messages[di];
+                        if (dm0 && gone[String(dm0.id || '')]) ds.messages.splice(di, 1);
+                    }
+                }
+            }
+        } catch (eDmCl) {}
         if (n > 0) { try { showToast('已删除 ' + n + ' 条消息（仅自己可见）'); } catch (e) {} }
         if (failed && failed.length) {
             try { showToast(failed.length + ' 条无权删除，已跳过'); } catch (e2) {}
@@ -7760,7 +7927,12 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 try {
                     chrome.runtime.sendMessage({
                         type: 'delete_message', scope: 'chat', messageIds: ids
-                    }, function () {});
+                    }, function (resp) {
+                        try {
+                            if (chrome.runtime.lastError) { showToast('删除失败，请检查连接'); return; }
+                            if (resp && resp.success === false) showToast('删除失败：' + String(resp.error || resp.msg || '请检查连接'));
+                        } catch (eCb) {}
+                    });
                 } catch (e) { showToast('删除失败，请检查连接'); }
             },
             /* 可转发的会话：公共频道置顶 → 最近私聊（按最后一条消息时间倒序）→ 其余全量用户。
@@ -7831,9 +8003,16 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 if (!ids || !ids.length) return;
                 if (ids.length > 100) { showToast('一次最多删除 100 条'); return; }
                 try {
+                    /* 社区私聊和公共消息同存 messages.json，服务端 delete_message 的 chat 分支按 senderId
+                       属主校验并写 deletedFor；dm 分支只处理 K4_DIR 的协作私聊文件，这里不能发 dm。 */
                     chrome.runtime.sendMessage({
-                        type: 'delete_message', scope: 'dm', messageIds: ids
-                    }, function () {});
+                        type: 'delete_message', scope: 'chat', messageIds: ids
+                    }, function (resp) {
+                        try {
+                            if (chrome.runtime.lastError) { showToast('删除失败，请检查连接'); return; }
+                            if (resp && resp.success === false) showToast('删除失败：' + String(resp.error || resp.msg || '请检查连接'));
+                        } catch (eCb2) {}
+                    });
                 } catch (e) { showToast('删除失败，请检查连接'); }
             },
             listTargets: function () { return _cmListTargets(); },
@@ -8439,6 +8618,22 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         }
         /* 批量删除的回执：只回给发起者，从我的视图里移除，失败的给出提示。
            注意语义是「删除」不是「撤回」——别人那边照旧看得到。 */
+        if (msg.type === 'delete_rejected') {
+            try {
+                var _delErr = {
+                    unauthorized: '登录已失效，请重新登录',
+                    bad_scope: '不支持的删除范围',
+                    empty: '没有选中可删除的消息',
+                    too_many: '单次最多删除 100 条',
+                    rate_limited: '操作太频繁，请稍后再试',
+                    message_not_found: '找不到该消息',
+                    message_forbidden: '无权删除这条消息',
+                    save_failed: '删除失败，请稍后重试'
+                };
+                showToast(_delErr[String(msg.code || '')] || String(msg.msg || '删除失败，请稍后重试'));
+            } catch (eDelRej) {}
+            return;
+        }
         if (msg.type === 'message_deleted') {
             try { _cmApplyDeleted(msg.scope || 'chat', msg.messageIds || [], msg.failed || []); } catch (eDel) {}
             return;

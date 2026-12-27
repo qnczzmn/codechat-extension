@@ -318,6 +318,9 @@
             panel.removeAttribute('data-custom-bg');
             panel.removeAttribute('data-bg-tone');
             panel.removeAttribute('data-cc-bg-css');
+            /* ★ 2026-12-27：K4 端没有 content.js，document_start 注入的 #cc-early-bg-style
+               （!important）只能在这里移除，否则清掉背景后它仍会压住面板底色。 */
+            try { var _es = document.getElementById('cc-early-bg-style'); if (_es) _es.remove(); } catch (eES) {}
             return;
         }
 

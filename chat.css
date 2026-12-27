@@ -1042,6 +1042,29 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     font-size: 11.4px;
     color: #7b8492;
 }
+/* 合并转发的子消息：每条一块，头像/昵称 + 时间 + 正文，像 QQ 转发详情里的聊天记录 */
+#cm-fwd-detail .cm-fwd-dmsg {
+    margin: 8px 0;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: rgba(16, 24, 40, .04);
+    border: 1px solid rgba(16, 24, 40, .06);
+}
+#cm-fwd-detail .cm-fwd-dtext {
+    margin-top: 4px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #1b2430;
+    word-break: break-word;
+    white-space: pre-wrap;
+}
+#cm-fwd-detail .cm-fwd-dtext .cm-mention-highlight {
+    color: #a3185f;
+    font-weight: 500;
+    background: rgba(163, 24, 95, .09);
+    border-radius: 4px;
+    padding: 0 3px;
+}
 /* 内容卡片：白底 + 细边 + 圆角，与聊天里的文件卡片同一套视觉语言
    ★ flex:1 会把只有一条文件行时也拉满高度、留下大片空白，
    这里改成 flex:0 1 auto，内容有多少占多少，超出再由 max-height 滚动。 */

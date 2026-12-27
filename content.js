@@ -725,13 +725,14 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         head.textContent = '转发内容';
         box.appendChild(head);
 
-        /* ★ 2026-12-26 用户反馈：截图里那个弹窗只有「转发内容 / 来自 XXX / 正文 / 关闭」
-           四行纯文本，完全没有头像和昵称，跟文件卡片放在一起像两个东西。
-           QQ 的转发详情卡是：顶部一条「聊天记录」带，下面一条带头像的发送人信息，
-           再下面是内容本身。这里按这个结构重做，头像与昵称都来自服务端快照。 */
+        /* ★ 2026-12-27 合并转发：items 存在时按多条消息渲染，不存在时退化成单条 */
+        var items = (fwd.items && fwd.items.length) ? fwd.items : [fwd];
+        var itemCount = items.length;
+
         var who = document.createElement('div');
         who.className = 'cm-fwd-dwho';
 
+        /* 发送人头像：单条时显示该条头像；多条时显示快照来源头像（来自谁转的） */
         var avWrap = document.createElement('span');
         avWrap.className = 'cm-fwd-dav';
         var avUrl = String(fwd.fromAvatar || '');
@@ -743,7 +744,6 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             avImg.alt = '';
             avImg.loading = 'lazy';
             avImg.referrerPolicy = 'no-referrer';
-            /* 头像挂了就退回首字占位，不留破图 */
             avImg.onerror = function () {
                 try {
                     avImg.remove();
@@ -777,76 +777,70 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         who.appendChild(whoTxt);
         box.appendChild(who);
 
-        /* 内容区做成一张独立卡片，和聊天里的文件卡片同款：白底、细边、圆角 */
+        /* 内容区：逐条渲染，每条一个子卡片（头像+正文+文件），多条合一在一个容器里 */
         var body = document.createElement('div');
         body.className = 'cm-fwd-dbody';
-        /* 文本：@提及要和聊天里一样高亮成胶囊，不能显示裸的 @ 字面量。
-           安全：先转义成文本节点，再用 DOM 拼 span，全程不碰 innerHTML。 */
-        var txt = String(fwd.text || '');
-        if (txt) {
-            var re = /@([^\s@]{1,24})/g;
-            var last = 0;
-            var mAt;
-            while ((mAt = re.exec(txt)) !== null) {
-                if (mAt.index > last) {
-                    body.appendChild(document.createTextNode(txt.slice(last, mAt.index)));
-                }
-                var chip = document.createElement('span');
-                chip.className = 'cm-mention-highlight';
-                chip.textContent = mAt[0];
-                body.appendChild(chip);
-                last = mAt.index + mAt[0].length;
+        for (var ii = 0; ii < itemCount; ii++) {
+            var it = items[ii] || {};
+            var bubble = document.createElement('div');
+            bubble.className = 'cm-fwd-dmsg';
+            /* 发送人小标题 */
+            var meta = document.createElement('div');
+            meta.className = 'cm-fwd-dmeta';
+            var metaText = String(it.senderName || it.fromName || '');
+            var tt = Number(it.time || 0);
+            if (tt) {
+                try {
+                    var dd = new Date(tt);
+                    var pp = function (n) { return (n < 10 ? '0' : '') + n; };
+                    metaText += ' · ' + (dd.getMonth() + 1) + '月' + dd.getDate() + '日 ' +
+                        pp(dd.getHours()) + ':' + pp(dd.getMinutes());
+                } catch (eT) {}
             }
-            if (last < txt.length) {
-                body.appendChild(document.createTextNode(txt.slice(last)));
-            }
-        }
+            meta.textContent = metaText;
+            bubble.appendChild(meta);
 
-        /* 图片：仅 https 才渲染 */
-        var img = String(fwd.image || '');
-        if (/^https:\/\//i.test(img)) {
-            var im = document.createElement('img');
-            im.className = 'cm-fwd-dimg';
-            im.src = img;
-            im.alt = '';
-            im.loading = 'lazy';
-            im.referrerPolicy = 'no-referrer';
-            body.appendChild(im);
-        }
-        /* 文件：只显示名称与大小，不给下载入口（下载要带登录态，走原消息更安全）
-           ★ 2026-12-26：原来只有一行「[文件] xxx · 1.2 MB」纯文本，和聊天里
-           那张带图标的文件卡片完全不像。改成同款结构：图标 + 文件名 + 大小。 */
-        if (fwd.file && fwd.file.id) {
-            var sz = Number(fwd.file.size) || 0;
-            var szTxt = !sz ? '' : (sz < 1024 ? sz + ' B'
-                : (sz < 1048576 ? (sz / 1024).toFixed(1) + ' KB' : (sz / 1048576).toFixed(2) + ' MB'));
-            var frow = document.createElement('div');
-            frow.className = 'cm-fwd-dfile';
-            var fic = document.createElement('span');
-            fic.className = 'cm-fwd-dfileic';
-            /* 内联 SVG，不引外部资源，也不用 emoji */
-            fic.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" ' +
-                'stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
-                '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>' +
-                '<polyline points="14 2 14 8 20 8"/></svg>';
-            frow.appendChild(fic);
-            var ftxt = document.createElement('span');
-            ftxt.className = 'cm-fwd-dfiletxt';
-            var fname = document.createElement('span');
-            fname.className = 'cm-fwd-dfilename';
-            fname.textContent = String(fwd.file.name || '文件');
-            ftxt.appendChild(fname);
-            if (szTxt) {
-                var fsz = document.createElement('span');
-                fsz.className = 'cm-fwd-dfilesize';
-                fsz.textContent = szTxt;
-                ftxt.appendChild(fsz);
+            var txtNode = document.createElement('div');
+            txtNode.className = 'cm-fwd-dtext';
+            var txt = String(it.text || '');
+            if (txt) {
+                /* @提及胶囊高亮，DOM 拼接，不碰 innerHTML */
+                var re = /@([^\s@]{1,24})/g;
+                var last = 0;
+                var mAt;
+                while ((mAt = re.exec(txt)) !== null) {
+                    if (mAt.index > last) {
+                        txtNode.appendChild(document.createTextNode(txt.slice(last, mAt.index)));
+                    }
+                    var chip = document.createElement('span');
+                    chip.className = 'cm-mention-highlight';
+                    chip.textContent = mAt[0];
+                    txtNode.appendChild(chip);
+                    last = mAt.index + mAt[0].length;
+                }
+                if (last < txt.length) {
+                    txtNode.appendChild(document.createTextNode(txt.slice(last)));
+                }
+            } else if (it.image) {
+                var imgLabel = document.createElement('span');
+                imgLabel.textContent = '[图片]';
+                imgLabel.style.color = '#8a929e';
+                txtNode.appendChild(imgLabel);
+            } else if (it.file && it.file.id) {
+                var flabel = document.createElement('span');
+                flabel.textContent = '[文件] ' + String(it.file.name || '文件');
+                flabel.style.color = '#8a929e';
+                txtNode.appendChild(flabel);
+            } else if (it.blocks && it.blocks.length) {
+                var blabel = document.createElement('span');
+                blabel.textContent = '[卡片内容]';
+                blabel.style.color = '#8a929e';
+                txtNode.appendChild(blabel);
+            } else {
+                txtNode.textContent = '（这条消息没有可显示的正文）';
             }
-            frow.appendChild(ftxt);
-            body.appendChild(frow);
-        }
-        if (!txt && !img && !(fwd.file && fwd.file.id) && !(fwd.blocks && fwd.blocks.length)) {
-            body.textContent = '（这条消息没有可显示的正文）';
+            bubble.appendChild(txtNode);
+            body.appendChild(bubble);
         }
         box.appendChild(body);
 
@@ -901,24 +895,37 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
             }
             var from = String(f.fromName || '未知');
-            var txt = String(f.text || '');
-            var hasImg = /^https?:\/\//i.test(String(f.image || ''));
-            var hasFile = !!(f.file && f.file.id);
-            var hasBlock = !!(f.blocks && f.blocks.length);
+            /* ★ 2026-12-27 合并转发：快照可携带 f.items（多条原始消息），
+               兼容旧版单条 f.text / f.image / f.file。渲染时统一按“消息列表”走，
+               列表长度为 1 时退化成旧行为。 */
+            var items = (f.items && f.items.length) ? f.items : (f.text || f.image || (f.file && f.file.id) || f.blocks ? [f] : []);
+            var itemCount = items.length;
+            var first = items[0] || {};
+            var firstTxt = String(first.text || '');
+            var hasImg = /^https?:\/\//i.test(String(first.image || ''));
+            var hasFile = !!(first.file && first.file.id);
+            var hasBlock = !!(first.blocks && first.blocks.length);
 
-            /* 摘要行：文字优先，没有文字就按内容类型说明 */
-            var summary = txt ? txt.replace(/\s+/g, ' ').slice(0, 60)
-                : (hasImg ? '[图片]' : (hasFile ? ('[文件] ' + String(f.file.name || ''))
-                    : (hasBlock ? '[卡片]' : '[空消息]')));
+            /* 摘要行：单条时按原逻辑；多条时显示“来自 X 等 N 人 · N 条消息” */
+            var summary;
+            if (itemCount === 1) {
+                summary = firstTxt ? firstTxt.replace(/\s+/g, ' ').slice(0, 60)
+                    : (hasImg ? '[图片]' : (hasFile ? ('[文件] ' + String(first.file.name || ''))
+                        : (hasBlock ? '[卡片]' : '[空消息]')));
+            } else {
+                summary = itemCount + ' 条消息';
+                if (from && from !== '未知') summary = '来自 ' + _e(from) + ' 等 ' + itemCount + ' 人 · ' + itemCount + ' 条消息';
+            }
 
-            /* 缩略图：有图时右侧放 44px 方图，像 QQ 转发卡那样一眼看到内容 */
-            var thumb = hasImg
-                ? '<img class="cm-fwd-thumb" src="' + _e(String(f.image)) + '" alt="" loading="lazy" referrerpolicy="no-referrer">'
+            /* 缩略图：单条有图时显示；多条时不显示（避免卡片过宽） */
+            var thumb = (itemCount === 1 && hasImg)
+                ? '<img class="cm-fwd-thumb" src="' + _e(String(first.image)) + '" alt="" loading="lazy" referrerpolicy="no-referrer">'
                 : '';
             /* 多张图/有文件的副行说明 */
             var sub = [];
-            if (hasFile) sub.push(_e(String(f.file.name || '文件')));
+            if (hasFile) sub.push(_e(String(first.file.name || '文件')));
             if (hasBlock) sub.push('卡片内容');
+            if (itemCount > 1) sub.push('共 ' + itemCount + ' 条');
             var subHtml = sub.length ? '<span class="cm-fwd-sub">' + sub.join(' · ') + '</span>' : '';
 
             /* ★ 2026-12-26 卡片左侧：原来是固定一个转发箭头图标，看不出是谁转的。

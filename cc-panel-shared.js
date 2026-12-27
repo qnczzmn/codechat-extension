@@ -407,7 +407,10 @@
                                 b: (r.cm_custom_bg_brightness != null) ? r.cm_custom_bg_brightness : 100,
                                 win: r.cm_win_size || null
                             }));
-                        } else if (okBg === '' && !mirrorHasData()) {
+                        } else if (r && typeof r === 'object') {
+                            /* ★ 2026-12-27：读取成功但没有 cm_custom_bg（remove 后为 undefined）或为空串
+                               → 用户确实清除了背景，本地镜像必须删掉，否则 K4 端会从镜像复活旧背景。 */
+                            root.__ccBgCleared = true;
                             try { localStorage.removeItem('cm_bg_mirror'); } catch (e0) {}
                         }
                     } catch (e) {}
@@ -421,11 +424,12 @@
                             opacity: r.cm_custom_bg_opacity,
                             brightness: r.cm_custom_bg_brightness
                         });
-                    } else if (bg === '') {
-                        /* 用户主动清除 */
+                    } else if (r && typeof r === 'object') {
+                        /* 用户主动清除（'' 或 remove 后的 undefined） */
+                        root.__ccBgCleared = true;
                         applyBg(panel, { bg: '' });
                     } else {
-                        /* ★ bg === undefined = 本次读取失败，**不代表用户删了背景**。
+                        /* ★ r 为空 = 本次读取失败，**不代表用户删了背景**。
                            此时保持现状，绝不清空 —— 这是"背景突然消失"的根治点。 */
                         applyBgFromMirror(panel);
                     }
@@ -446,6 +450,7 @@
      */
     function applyBgFromMirror(panel) {
         if (!panel) return;
+        if (root.__ccBgCleared) return;   /* ★ 2026-12-27：storage 已确认清除，不再从旧镜像复活 */
         try {
             var m = JSON.parse(localStorage.getItem('cm_bg_mirror') || 'null');
             if (!m || !m.bg) return;
@@ -476,6 +481,8 @@
                         ['cm_custom_bg', 'cm_custom_bg_opacity', 'cm_custom_bg_brightness'],
                         function (r) {
                             if (!r) return;
+                            root.__ccBgCleared = !r.cm_custom_bg;
+                            if (root.__ccBgCleared) { try { localStorage.removeItem('cm_bg_mirror'); } catch (e0) {} }
                             applyBg(p, {
                                 bg: r.cm_custom_bg,
                                 opacity: r.cm_custom_bg_opacity,

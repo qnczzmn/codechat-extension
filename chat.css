@@ -1781,9 +1781,11 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     border: 1px solid rgba(255, 255, 255, 0.55);
 }
 .cm-glass-bar {
-    background: rgba(248, 249, 251, 0.5);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    /* ★ 2026-12-27 用户「菜单颜色不对，一层玻璃一层白色」：子标签条不再单独做一层
+       半透明毛玻璃，与主标签条（#cm-tab-bar）共用同一块纯白表面。 */
+    background: #ffffff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
 }
 .cm-glass-sheet {
     background: rgba(255, 255, 255, 0.9);
@@ -1951,9 +1953,69 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 #cm-chat-window[data-custom-bg="1"] .cm-recruit-mini-card { background: rgba(255,255,255,0.34) !important; border-color: rgba(255,255,255,0.35) !important; }
 #cm-chat-window[data-custom-bg="1"] .cm-recruit-mini-card:hover { background: rgba(255,255,255,0.48) !important; }
 #cm-chat-window[data-custom-bg="1"] .cm-glass-card { background: rgba(255,255,255,0.3) !important; border-color: rgba(255,255,255,0.32) !important; }
-#cm-chat-window[data-custom-bg="1"] .cm-glass-bar { background: rgba(255,255,255,0.1) !important; }
+/* ★ 2026-12-27 用户「菜单颜色不对，一层玻璃一层白色」：
+   子标签条（协作者招聘 / 大家都来评 / 论坛子分类）以前挂着 .cm-glass-bar 的白玻璃
+   （亮底 rgba(255,255,255,.55) + blur 12px），而主标签条是透明透壁纸，
+   两排标签叠在一起就是「一层玻璃一层白色」。现在子标签条与主标签条共用同一套表面：
+   自定义背景下一律透明、无 blur、只留一条发丝线，明暗由 data-bg-tone 统一切字色。 */
+#cm-chat-window[data-custom-bg="1"] .cm-glass-bar {
+    background: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
 #cm-chat-window[data-custom-bg="1"] #cm-recruit-tab-bar,
-#cm-chat-window[data-custom-bg="1"] #cm-reviews-tab-bar { border-bottom-color: rgba(255,255,255,0.16) !important; }
+#cm-chat-window[data-custom-bg="1"] #cm-reviews-tab-bar,
+#cm-chat-window[data-custom-bg="1"] .cc-fm-subtabs {
+    border-bottom: 1px solid rgba(15, 23, 42, 0.10) !important;
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-recruit-tab-bar,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-reviews-tab-bar,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cc-fm-subtabs {
+    border-bottom-color: rgba(255, 255, 255, 0.18) !important;
+}
+/* 子标签文字：默认与主标签同一套灰/深绿；内联 color 是 var(--theme-accent)/#888，必须 !important 收口 */
+#cm-recruit-tab-bar .cm-recruit-tab,
+#cm-reviews-tab-bar .cm-reviews-tab,
+.cc-fm-subtabs .cc-fm-subtab { color: #5f6873 !important; }
+#cm-recruit-tab-bar .cm-recruit-tab.cm-recruit-tab-active,
+#cm-reviews-tab-bar .cm-reviews-tab.cm-reviews-tab-active,
+.cc-fm-subtabs .cc-fm-subtab.cc-fm-subtab-active { color: #0a7a41 !important; }
+#cm-chat-window[data-custom-bg="1"] #cm-recruit-tab-bar .cm-recruit-tab,
+#cm-chat-window[data-custom-bg="1"] #cm-reviews-tab-bar .cm-reviews-tab,
+#cm-chat-window[data-custom-bg="1"] .cc-fm-subtabs .cc-fm-subtab {
+    color: rgba(20, 26, 34, 0.72) !important;
+    text-shadow: 0 1px 2px rgba(255, 255, 255, 0.9);
+}
+#cm-chat-window[data-custom-bg="1"] #cm-recruit-tab-bar .cm-recruit-tab.cm-recruit-tab-active,
+#cm-chat-window[data-custom-bg="1"] #cm-reviews-tab-bar .cm-reviews-tab.cm-reviews-tab-active,
+#cm-chat-window[data-custom-bg="1"] .cc-fm-subtabs .cc-fm-subtab.cc-fm-subtab-active {
+    color: #075c30 !important;
+    text-shadow: 0 1px 2px rgba(255, 255, 255, 0.9);
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-recruit-tab-bar .cm-recruit-tab,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-reviews-tab-bar .cm-reviews-tab,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cc-fm-subtabs .cc-fm-subtab {
+    color: rgba(255, 255, 255, 0.82) !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-recruit-tab-bar .cm-recruit-tab.cm-recruit-tab-active,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-reviews-tab-bar .cm-reviews-tab.cm-reviews-tab-active,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cc-fm-subtabs .cc-fm-subtab.cc-fm-subtab-active {
+    color: #7ee2a8 !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-recruit-tab-bar .cm-recruit-tab,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-reviews-tab-bar .cm-reviews-tab,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cc-fm-subtabs .cc-fm-subtab {
+    color: #1f2733 !important;
+    text-shadow: 0 1px 3px rgba(255, 255, 255, 0.95);
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-recruit-tab-bar .cm-recruit-tab.cm-recruit-tab-active,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-reviews-tab-bar .cm-reviews-tab.cm-reviews-tab-active,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cc-fm-subtabs .cc-fm-subtab.cc-fm-subtab-active {
+    color: #0a3d22 !important;
+    text-shadow: 0 1px 3px rgba(255, 255, 255, 0.95);
+}
 
 /* ★ 2026-09-22：有自定义背景时，主标签条（聊天 / 协作者招聘 / 大家都来评）走和下面一样的玻璃。
    原因：它原来是内联 background:#1a1a2e（实心近黑），背景图透不上来，和下面的玻璃割裂。
@@ -2156,9 +2218,8 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 /* 卡片/标签条在亮底下别再用「白得看不见」的透明 */
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-recruit-mini-card { background: rgba(255,255,255,0.78) !important; border-color: rgba(15,23,42,0.12) !important; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-glass-card { background: rgba(255,255,255,0.74) !important; border-color: rgba(15,23,42,0.12) !important; }
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-glass-bar { background: rgba(255,255,255,0.55) !important; }
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-recruit-tab-bar,
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-reviews-tab-bar { border-bottom-color: rgba(15,23,42,0.10) !important; }
+/* ★ 2026-12-27：亮底子标签条不再铺 rgba(255,255,255,.55) 白玻璃，与主标签条统一为透明 + 发丝线；
+   字色与分隔线见上方 2026-12-27「子标签条统一」段。 */
 /* 待办面板同理 */
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #k4-todo-create,
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .k4-todo-item {
@@ -3731,9 +3792,12 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     min-width: 128px;
     padding: 5px;
     box-sizing: border-box;
-    background: rgba(255, 255, 255, .98);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
+    /* ★ 2026-12-27 用户「菜单颜色不对，一层玻璃一层白色」：
+       菜单本体是纯白不透明浮层（98% 白 + blur(14px) 只会在壁纸边缘透出第二层玻璃感），
+       去掉 backdrop-filter，白底一次到位；唯一的内层底色是 hover/选中项的浅灰提示。 */
+    background: #ffffff;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     border: 1px solid rgba(16, 24, 40, .11);
     border-radius: 10px;
     box-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 8px 24px -6px rgba(16, 24, 40, .18);

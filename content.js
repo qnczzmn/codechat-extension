@@ -12004,6 +12004,8 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     }
     /* 记住最近一次应用的背景数据，tone 判定出来后要按对应遮罩重刷一遍 */
     var _ccLastBgMirror = null;
+    /* ★ 2026-12-27：storage 已确认没有自定义背景（用户清除）。为 true 时镜像/排队一律不复活旧背景。 */
+    var _ccBgConfirmedEmpty = false;
 
     /* 背景写入时必须绕开 transition:all，否则 background 会跟着做 0.5s 渐变 */
     function _ccSetBgNoTransition(win, css) {
@@ -12031,19 +12033,27 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     }
 
     function _ccApplyBgTo(win, m) {
-        if (!win) return false;
         if (!m || !m.bg) {
-            _ccSetBgNoTransition(win, '');
-            win.removeAttribute('data-custom-bg');
-            win.removeAttribute('data-bg-tone');
+            if (win) {
+                _ccSetBgNoTransition(win, '');
+                win.removeAttribute('data-custom-bg');
+                win.removeAttribute('data-bg-tone');
+                try { win.removeAttribute('data-bg-wall'); } catch (eW0) {}
+            }
             /* 用户清除了背景，必须把 document_start 注入的 !important 早期规则也移除，
                否则它会一直压住 win.style.background=''，导致“清了背景还是显示旧图”。 */
             try { var _es = document.getElementById('cc-early-bg-style'); if (_es) _es.remove(); } catch (eES) {}
             /* 同步清掉本地镜像，刷新后不再从 localStorage 复活旧背景 */
             try { localStorage.removeItem('cm_bg_mirror'); } catch (eLS) {}
             _ccLastBgMirror = null;
+            /* ★ 2026-12-27 用户「我都清除自定义背景了还是显示」：
+               记下“storage 已明确没有背景”，让 _ccBgFromCache / _ccWaitWindowThenBg /
+               迟到的 tone 回调都不再把旧镜像或旧字色属性画回来。 */
+            _ccBgConfirmedEmpty = true;
             return true;
         }
+        if (!win) return false;
+        _ccBgConfirmedEmpty = false;
         var css = _ccBgCssOf(m, win.getAttribute('data-bg-tone'));
         _ccSetBgNoTransition(win, css);
         _ccLastBgMirror = m;
@@ -12100,11 +12110,12 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
 
     /* 等窗口出现就应用一次（窗口可能被页面重渲染弄丢后重建） */
     function _ccWaitWindowThenBg() {
-        if (_ccBgPending) return;
+        if (_ccBgPending || _ccBgConfirmedEmpty) return;
         _ccBgPending = true;
         var tries = 0;
         var iv = setInterval(function () {
             tries++;
+            if (_ccBgConfirmedEmpty) { clearInterval(iv); _ccBgPending = false; return; }
             var win = document.getElementById('cm-chat-window');
             var raw = null;
             try { raw = localStorage.getItem('cm_bg_mirror'); } catch (e) {}
@@ -12120,6 +12131,8 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     function _ccBgFromCache() {
         /* 同步首帧：背景先用 localStorage 镜像 */
         try {
+            /* ★ 2026-12-27：storage 已确认清除后，镜像/排队/迟到回调一律不再复活旧背景 */
+            if (_ccBgConfirmedEmpty) return false;
             var raw = localStorage.getItem('cm_bg_mirror');
             if (!raw) return false;
             var m = JSON.parse(raw) || {};
@@ -12150,16 +12163,19 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                             b: (r.cm_custom_bg_brightness != null) ? r.cm_custom_bg_brightness : 100,
                             win: r.cm_win_size || null
                         }));
-                    } else if (_okBg === '' && !_ccBgMirrorHasData()) {
-                        /* storage 明确说"没有背景"，且本地也没备份 → 才同步清空 */
+                    } else if (r && typeof r === 'object') {
+                        /* ★ 2026-12-27：storage 读取成功、但 cm_custom_bg 不存在或为空串
+                           → 用户确实清除了背景，本地镜像必须同步删掉（旧逻辑只在 '' 时清，
+                           而 remove() 触发 onChanged 时拿到的是 undefined，镜像永远残留）。 */
                         try { localStorage.removeItem('cm_bg_mirror'); } catch (e0) {}
                     }
-                    /* 其余情况（undefined / 读失败）一律保留旧镜像 */
+                    /* 其余情况（r 为空 = 本次读取失败）一律保留旧镜像 */
                 } catch (e) {}
                 _applyWinSize(r && r.cm_win_size);
                 var bg = r && r.cm_custom_bg;
                 if (bg) {
                     // 遮罩 alpha：不透明度越高越透明；亮度越高越透明（默认 0.7/1.0 → alpha≈0.42）
+                    _ccBgConfirmedEmpty = false;   /* ★ 2026-12-27：重新设置了背景，恢复镜像/首帧路径 */
                     var _m2 = {
                         bg: bg,
                         o: (r.cm_custom_bg_opacity != null) ? r.cm_custom_bg_opacity : 70,
@@ -12181,12 +12197,15 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         win.setAttribute('data-custom-bg', '1');
                         _cmApplyBgTone(win, bg, a);
                     }
-                } else if (bg === '') {
-                    /* 用户确实清除了背景 */
-                    var win0 = document.getElementById('cm-chat-window');
-                    if (win0) { win0.style.background = ''; win0.removeAttribute('data-custom-bg'); win0.removeAttribute('data-bg-tone'); }
+                } else if (r && typeof r === 'object') {
+                    /* ★ 2026-12-27 用户「我都清除自定义背景了还是显示」：
+                       bg === ''（主动清除）与 bg === undefined（storage.remove 后 onChanged 重读）
+                       都是“确实没有背景”，统一走 _ccApplyBgTo(win, null) 完整清除：
+                       行内 background、data-custom-bg、data-bg-tone、#cc-early-bg-style、
+                       cm_bg_mirror 镜像全部清掉，并置 _ccBgConfirmedEmpty 防止再次复活。 */
+                    _ccApplyBgTo(document.getElementById('cm-chat-window'), null);
                 } else {
-                    /* ★ bg 为 undefined = 本次读取失败，不代表用户删了背景。
+                    /* ★ r 为空 = 本次读取失败，不代表用户删了背景。
                        此时保持现状，绝不清空 —— 避免"背景突然没了"。 */
                     try { _ccBgFromCache(); } catch (eK) {}
                 }

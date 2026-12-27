@@ -1055,13 +1055,26 @@
            没有对应 QQ 脸时返回空，交给 GIF 回退，不会显示破图。 */
         return '';
     }
-    /* 表情图标 URL：优先 QQ 官方表情，取不到再回退旧 GIF（保证老消息不空）。 */
+    /* ★ 2026-12-27 用户截图：右键菜单顶部表情条第一个是破图图标。
+       根因：localStorage 的 cc_emoji_recent 里残留了 q193 —— 旧版本允许它进入最近列表，
+       但 assets/emoji-qq/ 里根本没有 193.webp（169 张素材与 EMOJI_ALL 一一对应）。
+       _qqAssetId 只校验 "q+数字" 的形状，不校验素材是否真的存在，于是坏 id 排到快捷条第一位。
+       修法：素材是否存在只认 EMOJI_ALL 这一份权威清单（与磁盘 169 个文件逐一对齐）：
+         · emojiUrl 对清单外的 q-id 不再拼 URL（避免任何 <img> 发出必 404 的请求）
+         · _recentLoad 过滤坏 id 并把清洗后的列表写回 localStorage（旧数据自愈）
+         · emojiTouch 不再把坏 id 记进最近使用 */
+    function _emojiQqKnown(q) { return !!q && EMOJI_ALL.indexOf(q) >= 0; }
+    /* 表情图标 URL：优先 QQ 官方表情，取不到再回退旧 GIF（保证老消息不空）。
+       清单外的 q-id 直接返回空串，调用方应跳过不渲染。 */
     function emojiUrl(id) {
+        var raw = String(id || '').trim();
         var qq = _qqAssetId(id);
         if (qq) {
+            if (!_emojiQqKnown(qq)) return '';
             try { return chrome.runtime.getURL(EMOJI_QQ_DIR + qq.slice(1) + '.webp'); } catch (e) {}
         }
-        var s = String(id || '').replace(/[^a-zA-Z0-9]/g, '');
+        if (/^q\d+$/.test(raw)) return '';
+        var s = raw.replace(/[^a-zA-Z0-9]/g, '');
         if (!s) return '';
         try { return chrome.runtime.getURL(EMOJI_DIR + s + '.gif'); } catch (e) { return ''; }
     }
@@ -1082,6 +1095,7 @@
     function _recentLoad() {
         if (_emojiRecent) return _emojiRecent;
         var arr = [];
+        var dropped = 0;
         try {
             var raw = localStorage.getItem(EMOJI_RECENT_KEY);
             if (raw) {
@@ -1089,12 +1103,18 @@
                 if (Array.isArray(j)) {
                     for (var i = 0; i < j.length; i++) {
                         var q = _qqAssetId(j[i]);
-                        if (q && arr.indexOf(q) < 0) arr.push(q);
+                        if (_emojiQqKnown(q)) {
+                            if (arr.indexOf(q) < 0) arr.push(q);
+                        } else {
+                            dropped++;
+                        }
                     }
                 }
             }
         } catch (e) {}
         _emojiRecent = arr.slice(0, EMOJI_RECENT_MAX);
+        /* 自愈：本地存过坏 id（如 q193）就立刻写回清洗后的列表，刷新后也不会再出现破图 */
+        if (dropped > 0) { try { _recentSave(); } catch (eS) {} }
         return _emojiRecent;
     }
     function _recentSave() {
@@ -1103,7 +1123,7 @@
     /* 记一次使用：提到最前，去重，截断到上限 */
     function emojiTouch(id) {
         var q = _qqAssetId(id);
-        if (!q) return;
+        if (!_emojiQqKnown(q)) return;
         var arr = _recentLoad().slice();
         var at = arr.indexOf(q);
         if (at >= 0) arr.splice(at, 1);
@@ -1162,13 +1182,15 @@
             var h = '<div class="cm-rx-row">';
             for (var i = 0; i < keys.length; i++) {
                 var it = keys[i];
+                var rxUrl = emojiUrl(it.id);
+                if (!rxUrl) continue;   /* 素材不存在的旧表情不渲染，避免破图胶囊 */
                 h += '<button type="button" class="cm-rx' + (it.mine ? ' cm-rx-mine' : '') + '"' +
                     ' data-rx="' + escHtml(it.id) + '" title="' + escHtml(emojiLabel(it.id) + ' · ' + it.n + ' 人') + '"' +
                     ' aria-label="' + escHtml(emojiLabel(it.id) + ' ' + it.n + ' 人') + '">' +
-                    '<img class="cm-rx-ic" src="' + escHtml(emojiUrl(it.id)) + '" alt="" loading="lazy" decoding="async" width="17" height="17">' +
+                    '<img class="cm-rx-ic" src="' + escHtml(rxUrl) + '" alt="" loading="lazy" decoding="async" width="17" height="17" data-cc-imgfb="hide">' +
                     '<span class="cm-rx-n">' + escHtml(String(it.n)) + '</span></button>';
             }
-            return h + '</div>';
+            return (h === '<div class="cm-rx-row">') ? '' : (h + '</div>');
         } catch (e) { return ''; }
     }
     /* 右键菜单顶部的表情条（8 个常用 + 「+」展开全量）。
@@ -1191,8 +1213,10 @@
         var list = emojiBarList();
         for (var i = 0; i < list.length; i++) {
             var id = list[i];
+            var u = emojiUrl(id);
+            if (!u) continue;
             h += '<button type="button" class="cm-rx-pick" data-emoji="' + escHtml(id) + '" title="' + escHtml(emojiLabel(id)) + '">' +
-                '<img src="' + escHtml(emojiUrl(id)) + '" alt="" loading="lazy" decoding="async" width="22" height="22"></button>';
+                '<img src="' + escHtml(u) + '" alt="" loading="lazy" decoding="async" width="22" height="22" data-cc-imgfb="remove"></button>';
         }
         h += '<button type="button" class="cm-rx-more" data-emoji-more="1" title="更多表情" aria-label="更多表情">' +
             '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -1282,8 +1306,10 @@
                     var order = emojiAllOrdered();
                     for (var i = 0; i < order.length; i++) {
                         var eid = order[i];
+                        var eu = emojiUrl(eid);
+                        if (!eu) continue;
                         h += '<button type="button" class="cm-rx-pick" data-emoji="' + escHtml(eid) + '" title="' + escHtml(emojiLabel(eid)) + '">' +
-                            '<img src="' + escHtml(emojiUrl(eid)) + '" alt="" loading="lazy" decoding="async" width="22" height="22"></button>';
+                            '<img src="' + escHtml(eu) + '" alt="" loading="lazy" decoding="async" width="22" height="22" data-cc-imgfb="remove"></button>';
                     }
                     morePanel.innerHTML = h;
                     /* 展开后菜单变高，可能超出视口底部 —— 重新贴边 */

@@ -118,9 +118,21 @@
         return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    /* ★ 2026-12-27：运行时取本扩展自己的 origin（形如 chrome-extension://<本扩展id>/，去掉末尾斜杠）。
+       取不到或形态不合法就返回空串 —— 宁可不放行，也不误放行别的扩展页。 */
+    function _ccOwnExtensionOrigin() {
+        try {
+            if (typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.getURL !== 'function') return '';
+            var o = String(chrome.runtime.getURL('') || '').trim().toLowerCase().replace(/\/+$/, '');
+            var rest = o.indexOf('chrome-extension://') === 0 ? o.slice('chrome-extension://'.length) : '';
+            return /^[a-z0-9-]+$/.test(rest) ? o : '';
+        } catch (e) { return ''; }
+    }
     /* 安全修复（低危）：链接地址统一消毒。只放行 http(s) 绝对地址、协议相对地址与站内相对路径/锚点；
        javascript: / data: / vbscript: 等可执行协议一律返回空串。
-       浏览器解析协议前会剔除空白与控制字符（如 "java\tscript:"），这里先同样剔除再判断。 */
+       浏览器解析协议前会剔除空白与控制字符（如 "java\tscript:"），这里先同样剔除再判断。
+       ★ 2026-12-27：chrome-extension: 只放行本扩展自己的源（自家本地引导页 welcome/index.html 等）；
+         其它扩展的 chrome-extension:// 以及 moz-extension: / chrome: / file: / javascript: / data: 等一律继续拦截。 */
     function safeHref(u, allowBlob) {
         if (u == null) return '';
         var s = String(u).trim();
@@ -131,10 +143,20 @@
         var proto = m[1].toLowerCase();
         if (proto === 'http' || proto === 'https') return s;
         if (allowBlob && proto === 'blob') return s;
+        if (proto === 'chrome-extension') {
+            var own = _ccOwnExtensionOrigin();
+            if (!own) return '';
+            var low = probe.toLowerCase();
+            /* 小写化后的 origin 前缀比对，且 origin 后面必须是 '/' 或结束：
+               防 chrome-extension://<ownid>@evil、<ownid>.evil、<ownid>:port 之类的前缀绕过。 */
+            if (low === own || low.indexOf(own + '/') === 0) return s;
+            return '';
+        }
         return '';
     }
     /* 内容脚本里所有 window.open(动态链接) 统一过一道闸（只影响扩展自己的隔离世界，不改页面的 window.open）。
-       通知/卡片/公告里的 link 字段来自服务器或其他用户，以前直接 window.open。 */
+       通知/卡片/公告里的 link 字段来自服务器或其他用户，以前直接 window.open。
+       ★ 2026-12-27：本扩展自己的引导页（chrome-extension://<自己的id>/welcome/index.html）放行，其它扩展页仍拦。 */
     try {
         if (typeof window !== 'undefined' && typeof window.open === 'function' && !window.__ccOpenGuard) {
             var _ccRawOpen = window.open;

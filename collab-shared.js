@@ -861,7 +861,11 @@
         var _ctxAttrs = '';
         if (o.ctx && o.ctx.msg && o.ctx.msg.id) {
             var _m = o.ctx.msg;
-            _ctxAttrs = ' data-ctx-mid="' + escHtml(String(_m.id)) + '"' +
+            /* ★ 2026-12-27：根节点同时写 data-mid —— K4 的表情胶囊点击 / _k4ApplyReactions /
+               删除回执等增量更新都按 .cm-msg[data-mid] 找行，只有 data-ctx-mid 会让它们永远找不到节点。
+               与 data-ctx-mid 同一来源、同样 escHtml 转义；没有 ctx.msg.id 时不输出空属性。 */
+            _ctxAttrs = ' data-mid="' + escHtml(String(_m.id)) + '"' +
+                ' data-ctx-mid="' + escHtml(String(_m.id)) + '"' +
                 ' data-ctx-mine="' + (o.ctx.mine ? '1' : '0') + '"' +
                 ' data-ctx-recall="' + (o.ctx.canRecall ? '1' : '0') + '"' +
                 ' data-ctx-report="' + (o.ctx.canReport ? '1' : '0') + '"';

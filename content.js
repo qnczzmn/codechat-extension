@@ -1090,8 +1090,8 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                改成「来源头像 + 右上角小转发角标」，一眼能认出原发送人；
                头像取不到或加载失败就落到昵称首字，不留破图。 */
             var avSafe = '';
-            /* ★ 修复：来源头像取 f.fromAvatar，缺失时回退首条 item 的 fromAvatar。
-               安全函数优先用 window.CCShared.safeImg（跨 IIFE），兜底 _cmSafeImg。 */
+            /* 来源头像：优先 f.fromAvatar，缺失时回退首条 item 的 fromAvatar；
+               安全函数优先用 window.CCShared.safeImg（跨 IIFE 暴露），兜底 _cmSafeImg。 */
             var _avRaw = String((f && f.fromAvatar) || (first && (first.fromAvatar || first.fromAvatarAlt || first.senderAvatar || first.senderAvatarAlt || '')) || '');
             try {
                 var _safeFn = (window.CCShared && typeof window.CCShared.safeImg === 'function') ? window.CCShared.safeImg : ((typeof _cmSafeImg === 'function') ? _cmSafeImg : null);
@@ -7766,32 +7766,6 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 if (action === 'add') { if (cur.indexOf(myUid) < 0) cur.push(myUid); }
                 else { var at = cur.indexOf(myUid); if (at >= 0) cur.splice(at, 1); }
                 snap.item.reactions = prev;
-                /* ★ 互动提示：我（myUid）对别人的消息添加表情时，追加
-                    「XXX回应了你的消息:表情名」一行（与撤回提示同款样式）。
-                    myUid 等于消息发送者时不提示（除自己外）。 */
-                if (action === 'add' && snap.item && snap.item.senderId && myUid &&
-                    String(snap.item.senderId) !== String(myUid) && emoji) {
-                    try {
-                        var _tn = snap.item.senderName || '对方';
-                        var _pn = document.createElement('div');
-                        _pn.className = 'cm-msg-react-notice';
-                        _pn.setAttribute('data-mid', String(messageId));
-                        _pn.textContent = String(_tn) + '回应了你的消息:';
-                        var _pns = document.createElement('span');
-                        _pns.className = 'cm-msg-react-emojis';
-                        _pns.textContent = String(emoji);
-                        _pn.appendChild(_pns);
-                        var _contN = snap.item.container;
-                        if (!_contN) {
-                            try { _contN = document.querySelector('.cm-msg[data-mid="' + String(messageId).replace(/"/g, '') + '"]'); } catch (eN) {}
-                        }
-                        if (_contN) {
-                            if (!_contN.querySelector('.cm-msg-react-notice[data-mid="' + String(messageId).replace(/"/g, '') + '"]')) {
-                                _contN.appendChild(_pn);
-                            }
-                        }
-                    } catch (eN2) {}
-                }
                 _cmApplyReactions(sc, messageId, prev);
             } catch (eOpt) {}
         }
@@ -7855,6 +7829,44 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         /* 重建胶囊行 */
         var myUid = '';
         try { myUid = String(currentUser && currentUser.id || _cc2faMyUid() || ''); } catch (eU) {}
+        /* ★ 互动提示：我（myUid）对别人的消息添加表情时，追加
+            「XXX回应了你的消息:表情名」一行（与撤回提示同款样式）。
+            myUid 等于消息发送者时不提示（除自己外）。只追加一次。 */
+        try {
+            if (myUid) {
+                var _tgtMsg3 = null;
+                try {
+                    var _l3 = (scope === 'dm') ? _dmLastRenderedForReaction() : (window._cmLastChatMsgs || null);
+                    if (_l3 && _l3.length) for (var _i3 = 0; _i3 < _l3.length; _i3++) { if (_l3[_i3] && String(_l3[_i3].id) === mid) { _tgtMsg3 = _l3[_i3]; break; } }
+                } catch (eT3) {}
+                if (_tgtMsg3 && _tgtMsg3.senderId && String(_tgtMsg3.senderId) !== String(myUid)) {
+                    var _needNotice3 = false;
+                    for (var _k3 in reactions) {
+                        if (!Object.prototype.hasOwnProperty.call(reactions, _k3)) continue;
+                        if (reactions[_k3] && reactions[_k3].indexOf(myUid) >= 0) { _needNotice3 = true; break; }
+                    }
+                    if (_needNotice3) {
+                        var _cont3 = el.parentNode;
+                        if (_cont3 && !_cont3.querySelector('.cm-msg-react-notice[data-mid="' + mid.replace(/"/g, '') + '"]')) {
+                            var _pn3 = document.createElement('div');
+                            _pn3.className = 'cm-msg-react-notice';
+                            _pn3.setAttribute('data-mid', mid);
+                            _pn3.textContent = String(_tgtMsg3.senderName || '对方') + '回应了你的消息:';
+                            var _pn3s = document.createElement('span');
+                            _pn3s.className = 'cm-msg-react-emojis';
+                            var _newIds3 = [];
+                            for (var _k3b in reactions) {
+                                if (!Object.prototype.hasOwnProperty.call(reactions, _k3b)) continue;
+                                if (reactions[_k3b] && reactions[_k3b].indexOf(myUid) >= 0 && _newIds3.indexOf(_k3b) < 0) _newIds3.push(_k3b);
+                            }
+                            _pn3s.textContent = _newIds3.join('/');
+                            _pn3.appendChild(_pn3s);
+                            _cont3.appendChild(_pn3);
+                        }
+                    }
+                }
+            }
+        } catch (eN3) {}
         var old = el.querySelector('.cm-rx-row');
         var html = '';
         try { html = window.CCShared.reactionsHtml({ reactions: reactions }, myUid); } catch (eH) {}

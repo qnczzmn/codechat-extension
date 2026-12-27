@@ -1768,7 +1768,8 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     color: #999;
     font-style: italic;
 }
-/* ★ 互动提示：我给别人的消息添加表情时，追加「XXX回应了你的消息:表情」一行 */
+/* ★ 互动提示：我（myUid）对别人的消息添加表情时，追加「XXX回应了你的消息:表情名」一行，
+   与撤回提示同款居中弱化样式。 */
 .cm-msg-react-notice {
     text-align: center;
     padding: 2px 0 4px;

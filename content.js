@@ -7766,6 +7766,32 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 if (action === 'add') { if (cur.indexOf(myUid) < 0) cur.push(myUid); }
                 else { var at = cur.indexOf(myUid); if (at >= 0) cur.splice(at, 1); }
                 snap.item.reactions = prev;
+                /* ★ 互动提示：我（myUid）对别人的消息添加表情时，追加
+                    「XXX回应了你的消息:表情名」一行（与撤回提示同款样式）。
+                    myUid 等于消息发送者时不提示（除自己外）。 */
+                if (action === 'add' && snap.item && snap.item.senderId && myUid &&
+                    String(snap.item.senderId) !== String(myUid) && emoji) {
+                    try {
+                        var _tn = snap.item.senderName || '对方';
+                        var _pn = document.createElement('div');
+                        _pn.className = 'cm-msg-react-notice';
+                        _pn.setAttribute('data-mid', String(messageId));
+                        _pn.textContent = String(_tn) + '回应了你的消息:';
+                        var _pns = document.createElement('span');
+                        _pns.className = 'cm-msg-react-emojis';
+                        _pns.textContent = String(emoji);
+                        _pn.appendChild(_pns);
+                        var _contN = snap.item.container;
+                        if (!_contN) {
+                            try { _contN = document.querySelector('.cm-msg[data-mid="' + String(messageId).replace(/"/g, '') + '"]'); } catch (eN) {}
+                        }
+                        if (_contN) {
+                            if (!_contN.querySelector('.cm-msg-react-notice[data-mid="' + String(messageId).replace(/"/g, '') + '"]')) {
+                                _contN.appendChild(_pn);
+                            }
+                        }
+                    } catch (eN2) {}
+                }
                 _cmApplyReactions(sc, messageId, prev);
             } catch (eOpt) {}
         }

@@ -928,7 +928,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             try { avSafe = window._cmSafeImg ? window._cmSafeImg(_ccAvatarUrl(String(f.fromAvatar || ''))) : ''; } catch (eAv) { avSafe = ''; }
             var avHtml = avSafe
                 ? '<img src="' + _e(avSafe) + '" alt="" loading="lazy" referrerpolicy="no-referrer" ' +
-                  'onerror="this.style.display=\'none\';this.parentNode.classList.add(\'cm-fwd-noav\')">'
+                  'onerror="this.style.display=\'none\';this.parentNode.classList.add(\'cm-fwd-noav\');this.parentNode.querySelector(\'.cm-fwd-avph\').style.display=\'block\'">'
                 : '';
 
             /* 快照直接随卡片带在 data 上：点开详情不依赖消息池回收（切会话/刷新后仍可看），
@@ -942,7 +942,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' +
                         '<polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></svg>' +
                     '</span>' +
-                    (avHtml ? '' : '<span class="cm-fwd-avph">' + _e(from.charAt(0).toUpperCase()) + '</span>') +
+                    '<span class="cm-fwd-avph" style="display:' + (avHtml ? 'none' : 'block') + ';">' + _e(from.charAt(0).toUpperCase()) + '</span>' +
                 '</span>' +
                 '<span class="cm-fwd-main">' +
                     '<span class="cm-fwd-title">' + _e(summary) + '</span>' +
@@ -7734,9 +7734,21 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             forwardMany: function (msgs, target) {
                 if (!msgs || !msgs.length || !target) return;
                 if (msgs.length > 10) { showToast('一次最多转发 10 条，请分批'); return; }
-                var i = 0;
                 function next() {
-                    if (i >= msgs.length) { try { showToast('已转发 ' + msgs.length + ' 条'); } catch (e) {} return; }
+                    if (i >= msgs.length) {
+                        /* ★ 2026-12-27 用户要求：全部发完后，若目标是私聊，自动跳转到那个私聊页面 */
+                        if (target.kind === 'dm') {
+                            try {
+                                openDMPanel({
+                                    id: target.id,
+                                    nickname: target.name || '',
+                                    avatar: target.avatar || ''
+                                });
+                            } catch (eOp) { showToast('已转发，跳转私聊失败'); }
+                        }
+                        try { showToast('已转发 ' + msgs.length + ' 条'); } catch (e) {} 
+                        return;
+                    }
                     var m = msgs[i++];
                     var payload;
                     if (target.kind === 'dm') {
@@ -7781,7 +7793,19 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 if (msgs.length > 10) { showToast('一次最多转发 10 条，请分批'); return; }
                 var i = 0;
                 function next() {
-                    if (i >= msgs.length) { try { showToast('已转发 ' + msgs.length + ' 条'); } catch (e) {} return; }
+                    if (i >= msgs.length) {
+                        /* ★ 2026-12-27 用户要求：全部发完后，若目标是私聊，自动跳转到那个私聊页面 */
+                        if (target.kind === 'dm') {
+                            try {
+                                openDMPanel({
+                                    id: target.id,
+                                    nickname: target.name || '',
+                                    avatar: target.avatar || ''
+                                });
+                            } catch (eOp) { showToast('已转发，跳转私聊失败'); }
+                        }
+                        try { showToast('已转发 ' + msgs.length + ' 条'); } catch (e) {} return;
+                    }
                     var m = msgs[i++];
                     var payload = (target.kind === 'dm')
                         ? { type: 'send_dm', text: '', to: target.id, forwardOf: { messageId: String(m.id), scope: 'dm' } }
@@ -12005,6 +12029,12 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             _ccSetBgNoTransition(win, '');
             win.removeAttribute('data-custom-bg');
             win.removeAttribute('data-bg-tone');
+            /* 用户清除了背景，必须把 document_start 注入的 !important 早期规则也移除，
+               否则它会一直压住 win.style.background=''，导致“清了背景还是显示旧图”。 */
+            try { var _es = document.getElementById('cc-early-bg-style'); if (_es) _es.remove(); } catch (eES) {}
+            /* 同步清掉本地镜像，刷新后不再从 localStorage 复活旧背景 */
+            try { localStorage.removeItem('cm_bg_mirror'); } catch (eLS) {}
+            _ccLastBgMirror = null;
             return true;
         }
         var css = _ccBgCssOf(m, win.getAttribute('data-bg-tone'));

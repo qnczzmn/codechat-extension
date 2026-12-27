@@ -163,6 +163,31 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
     var _recruitWorkAt = 0;     // 上次「是否在招募贴」检测时间（TTL 5 分钟，避免本页期间新发帖不被识别）
     var _lastRenderedMessages = []; // 保存最近一次渲染的消息，便于徽章加载后重渲染
     var _lastRenderedDmMessages = [];
+    /* ★ 2026-12-27：渲染签名 —— 轮询每 3 秒回来一次，若消息内容没变就跳过 renderMessages，
+       不再整块 innerHTML 重建（用户报「双头像闪来闪去」的根因）。 */
+    var _lastChatSig = '';
+    function _msgSig(list) {
+        if (!Array.isArray(list) || !list.length) return '';
+        var parts = [];
+        for (var i = 0; i < list.length; i++) {
+            var m = list[i];
+            if (!m) { parts.push('-'); continue; }
+            var rx = '';
+            if (m.reactions && typeof m.reactions === 'object') {
+                try {
+                    var ks = Object.keys(m.reactions).sort();
+                    for (var k = 0; k < ks.length; k++) {
+                        var arr = m.reactions[ks[k]];
+                        rx += ks[k] + ':' + (Array.isArray(arr) ? arr.length + '/' + arr.slice().sort().join(',') : '') + ';';
+                    }
+                } catch (eR) {}
+            }
+            parts.push([m.id, m.senderId, m.time, m.text, m.image, m.recalled ? 1 : 0,
+                Array.isArray(m.blocks) ? m.blocks.length : 0,
+                m.forward ? 1 : 0, m.workCard ? 1 : 0, rx].join('|'));
+        }
+        return parts.join('\n');
+    }
     var _toastedMessageIds = {}; // 防止 WS + 轮询重复 toast
     var _toastedDmMessageIds = {};
     var _toastedJoinIds = {}; // 防止反复弹出"xxx加入了协作"（同一用户60秒内只弹一次）
@@ -2895,14 +2920,22 @@ _k4CheckPunishment();
         }
         _lastRenderedMessages = msgs;
         var myId = _currentUser ? _currentUser.id : '', h = '', pending = {};
+        /* ★ 2026-12-27：徽章回调收口 —— 查回来若与当前已渲染内容一致（level 没变），不重绘。
+           此前 level=0 不写缓存，每次渲染都会再查一遍，回调又触发 renderMessages，
+           形成「渲染→查→回调→再渲染」的连锁，也是头像闪烁的来源之一。 */
+        var _badgeBefore = _msgSig(msgs);
         msgs.forEach(function(msg) {
             var sid = String(msg.senderId);
             if (sid && !_badgeCache[sid] && !pending[sid]) {
                 pending[sid] = true;
                 getBadge(sid, function() {
-                    // 徽章加载完成后重渲染，确保等级显示
+                    // 徽章加载完成后重渲染，确保等级显示（仅当缓存确有变化时）
                     if (_lastRenderedMessages.length && !_dmActiveUserId) {
-                        renderMessages(_lastRenderedMessages);
+                        var _badgeAfter = _msgSig(_lastRenderedMessages);
+                        if (_badgeAfter !== _badgeBefore) {
+                            _badgeBefore = _badgeAfter;
+                            renderMessages(_lastRenderedMessages);
+                        }
                     }
                 });
             }
@@ -3062,9 +3095,13 @@ _k4CheckPunishment();
                         }
                     }
                 }
-                // 聊天打开时渲染消息
+                // 聊天打开时渲染消息（★ 2026-12-27：内容没变就跳过，避免每 3 秒整块重建导致双头像闪烁）
                 if(_chatVisible && ms.length) {
-                    renderMessages(ms);
+                    var _sig = _msgSig(ms);
+                    if (_sig !== _lastChatSig) {
+                        _lastChatSig = _sig;
+                        renderMessages(ms);
+                    }
                     _lastMsgTime = ms[ms.length-1].time||Date.now();
                     // 打开时清除未读计数
                     if(_k4UnreadPublic>0){_k4UnreadPublic=0;updateToggleBadge();}
@@ -3964,12 +4001,16 @@ _k4CheckPunishment();
         container.addEventListener('click', function (e) {
             var b = e.target && e.target.closest ? e.target.closest('.cm-rx') : null;
             if (!b) return;
-            var row = b.closest('.cm-msg[data-mid]');
+            var row = b.closest('.cm-msg[data-mid], .cm-msg[data-ctx-mid]');
             if (!row) return;
             e.preventDefault(); e.stopPropagation();
             var id = b.getAttribute('data-rx');
             if (!id) return;
-            _k4SendReaction(_k4ScopeOfContainer(container), row.getAttribute('data-mid'), id,
+            /* ★ 2026-12-27：K4 气泡由 collab-shared.js msgBlockHtml 生成，过去只有 data-ctx-mid，
+               没有 data-mid，导致表情点击/广播更新全部失效。两把属性都认，等共享模板补上也不冲突。 */
+            var _rxMid = row.getAttribute('data-mid') || row.getAttribute('data-ctx-mid');
+            if (!_rxMid) return;
+            _k4SendReaction(_k4ScopeOfContainer(container), _rxMid, id,
                 b.classList.contains('cm-rx-mine'));
         });
     }
@@ -4057,7 +4098,8 @@ _k4CheckPunishment();
                 }
             });
         } catch (e) {}
-        var el = document.querySelector('.cm-msg[data-mid="' + mid + '"]');
+        var el = document.querySelector('.cm-msg[data-mid="' + mid + '"]') ||
+                 document.querySelector('.cm-msg[data-ctx-mid="' + mid + '"]');
         if (!el) return;
         var myUid = String((_currentUser && _currentUser.id) || '');
         var old = el.querySelector('.cm-rx-row');
@@ -4077,13 +4119,27 @@ _k4CheckPunishment();
 
     /* 批量删除回执：从我的视图移除（不是撤回，别人照旧看得到） */
     function _k4ApplyDeleted(ids, failed) {
-        var n = 0;
+        var n = 0, gone = {};
         (ids || []).forEach(function(id) {
             var mid = String(id || '').replace(/"/g, '');
             if (!mid) return;
-            var el = document.querySelector('.cm-msg[data-mid="' + mid + '"]');
+            gone[mid] = 1;
+            var el = document.querySelector('.cm-msg[data-mid="' + mid + '"]') ||
+                     document.querySelector('.cm-msg[data-ctx-mid="' + mid + '"]');
             if (el && el.parentNode) { el.parentNode.removeChild(el); n++; }
         });
+        /* ★ 2026-12-27：同步内存消息表，否则 3 秒轮询或下一条新消息触发重绘时，
+           被删的消息会从 _lastRenderedMessages 里复活。服务端已把它记进 deletedFor 不会再下发。 */
+        try {
+            [_lastRenderedMessages, _lastRenderedDmMessages, _lastCommunityMsgs].forEach(function(list) {
+                if (!Array.isArray(list)) return;
+                for (var i = list.length - 1; i >= 0; i--) {
+                    if (list[i] && gone[String(list[i].id || '')]) list.splice(i, 1);
+                }
+            });
+            /* 同步渲染签名，避免下一次轮询误判为「内容变了」而整块重绘 */
+            _lastChatSig = _msgSig(_lastRenderedMessages);
+        } catch (eSync) {}
         if (n > 0) { try { showToast('已删除 ' + n + ' 条消息（仅自己可见）'); } catch (e) {} }
         if (failed && failed.length) { try { showToast(failed.length + ' 条无权删除，已跳过'); } catch (e2) {} }
     }
@@ -4105,7 +4161,15 @@ _k4CheckPunishment();
             deleteMany: function (ids) {
                 if (!ids || !ids.length) return;
                 if (ids.length > 100) { showToast('一次最多删除 100 条'); return; }
-                sendBg({ type: 'delete_message', scope: scope, messageIds: ids }, function () {});
+                /* ★ 2026-12-27：k4 / dm 作用域的服务端分支按 projectId 定位项目目录，
+                   不带 projectId 会被回 message_not_found。chat（社区公共/社区私聊）不需要。 */
+                var _delMsg = { type: 'delete_message', scope: scope, messageIds: ids };
+                if ((scope === 'k4' || scope === 'dm') && _projectId) _delMsg.projectId = String(_projectId);
+                sendBg(_delMsg, function (resp) {
+                    try {
+                        if (resp && resp.success === false) showToast('删除失败：' + String(resp.error || resp.msg || '请检查连接'));
+                    } catch (eCb) {}
+                });
             },
             listTargets: function () {
                 var out = [{ kind: 'chat', id: 'chat', name: '社区公共频道' }];
@@ -4825,6 +4889,18 @@ _k4CheckPunishment();
         }
         if (msg.type === 'message_deleted') {
             try { _k4ApplyDeleted(msg.messageIds || [], msg.failed || []); } catch (eDel) {}
+            return;
+        }
+        if (msg.type === 'delete_rejected') {
+            try {
+                var _k4DelMap = {
+                    unauthorized: '登录已失效，请重新登录', bad_scope: '不支持的删除范围',
+                    empty: '没有选中可删除的消息', too_many: '单次最多删除 100 条',
+                    rate_limited: '操作太频繁，请稍后再试', message_not_found: '找不到该消息',
+                    message_forbidden: '无权删除这条消息', save_failed: '删除失败，请稍后重试'
+                };
+                showToast(_k4DelMap[String(msg.code || '')] || String(msg.msg || '删除失败，请稍后重试'));
+            } catch (eDelRej) {}
             return;
         }
         if (msg.type === 'punish_blocked') {

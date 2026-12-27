@@ -1250,6 +1250,18 @@ function connectWS() {
             }
             // 转发给社区页面
             notifyContent({ type: 'ws_message', data: msg });
+            /* ★★ 2026-12-27：表情互动 / 批量删除的 WS 下行此前只包成 ws_message 发给社区页，
+               K4 页面监听的是原始类型，收不到 → 乐观更新后广播覆盖不了、被拒无法回滚、
+               删除回执也到不了 K4。这里只挑白名单字段转给 K4 页面（不转发整个信封）。 */
+            if (msg.type === 'msg_reaction_update') {
+                notifyK4({ type: 'msg_reaction_update', scope: msg.scope, projectId: msg.projectId, convKey: msg.convKey, messageId: msg.messageId, reactions: msg.reactions || {} });
+            } else if (msg.type === 'reaction_rejected') {
+                notifyK4({ type: 'reaction_rejected', code: msg.code, msg: msg.msg, messageId: msg.messageId });
+            } else if (msg.type === 'message_deleted') {
+                notifyK4({ type: 'message_deleted', scope: msg.scope, messageIds: msg.messageIds || [], failed: msg.failed || [] });
+            } else if (msg.type === 'delete_rejected') {
+                notifyK4({ type: 'delete_rejected', scope: msg.scope, code: msg.code, msg: msg.msg });
+            }
             // 敏感词打码提醒：社区页 + K4 页都 toast
             if (msg.type === 'msg_moderated') {
                 notifyK4({ type: 'msg_moderated' });
@@ -4127,6 +4139,53 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
             _send({ type: 'recall_message', messageId: msg.messageId });
             try { sendResponse({ success: true }); } catch(e) {}
         } else { try { sendResponse({ success: false, error: '未连接' }); } catch(e) {} }
+    }
+    /* ★★ 2026-12-27【批量删除「仅自己可见」】此前 background 没有任何 delete_message 分支：
+       前端多选删除的 chrome.runtime.sendMessage 到这里就断了，WS 一帧都收不到。
+       只把服务端需要的字段发给 WS，只发不广播（结果走 WS 回执 message_deleted / delete_rejected，
+       ws.onmessage 的 notifyContent({type:'ws_message'}) 已透传给 content.js / K4 页面）。 */
+    if (msg.type === 'delete_message') {
+        var _delScope = String(msg.scope || 'chat');
+        if (_delScope !== 'chat' && _delScope !== 'dm' && _delScope !== 'k4') {
+            try { sendResponse({ success: false, error: '不支持的删除范围' }); } catch (e) {}
+            return;
+        }
+        var _delIdsRaw = msg.messageIds;
+        if (!Array.isArray(_delIdsRaw) || !_delIdsRaw.length || _delIdsRaw.length > 100) {
+            try { sendResponse({ success: false, error: '消息列表不合法' }); } catch (e) {}
+            return;
+        }
+        var _delIds = [];
+        for (var _di = 0; _di < _delIdsRaw.length; _di++) {
+            var _dv = _delIdsRaw[_di];
+            if (typeof _dv !== 'string' && typeof _dv !== 'number') {
+                try { sendResponse({ success: false, error: '消息 id 不合法' }); } catch (e) {}
+                return;
+            }
+            var _ds = String(_dv).trim();
+            if (!_ds || _ds.length > 120 || !/^[A-Za-z0-9_.:-]+$/.test(_ds)) {
+                try { sendResponse({ success: false, error: '消息 id 不合法' }); } catch (e) {}
+                return;
+            }
+            if (_delIds.indexOf(_ds) < 0) _delIds.push(_ds);
+        }
+        if (!_delIds.length) {
+            try { sendResponse({ success: false, error: '消息列表不合法' }); } catch (e) {}
+            return;
+        }
+        if (!(ws && ws.readyState === WebSocket.OPEN)) {
+            try { sendResponse({ success: false, error: '未连接' }); } catch (e) {}
+            return;
+        }
+        var _delPayload = { type: 'delete_message', scope: _delScope, messageIds: _delIds };
+        try {
+            if (msg.projectId != null && String(msg.projectId).trim() !== '') _delPayload.projectId = String(msg.projectId).trim();
+            if (msg.convKey != null && String(msg.convKey).trim() !== '') _delPayload.convKey = String(msg.convKey).trim();
+            if (msg.peerId != null && String(msg.peerId).trim() !== '') _delPayload.peerId = String(msg.peerId).trim();
+        } catch (eDelOpt) {}
+        _send(_delPayload);
+        try { sendResponse({ success: true }); } catch (e) {}
+        return;
     }
     // ★ 2026-09-12 修复（旧版本就有）：get_my_reports 以前被错误地嵌在 report_message 的 if 里 → 永远不匹配
     //   → 发消息方收不到响应 → MV3 下回调拿到 undefined → 「我的举报」面板一直显示“加载失败”。

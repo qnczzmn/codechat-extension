@@ -1780,6 +1780,12 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     color: #999;
     font-style: italic;
 }
+.cm-msg-react-notice .cm-msg-react-em {
+    width: 13px;
+    height: 13px;
+    object-fit: contain;
+    vertical-align: -2px;
+}
 .cm-msg-foot, .cm-dm-msg-foot {
     display: flex;
     align-items: center;

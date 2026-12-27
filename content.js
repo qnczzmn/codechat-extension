@@ -7736,42 +7736,52 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                旧实现只遍历 _dmSessions 的 key（只有历史会话），且昵称取不到就退成裸 uid，
                这就是截图里六行「私聊 9275204441」的根因（_cmNickOfUid 当时根本没定义）。 */
             listTargets: function () { return _cmListTargets(); },
-            /* 批量转发：逐条带 forwardOf 发送。限流由服务端对 forwardOf 单独开桶，
-               前端不做排队（SPEC 4.4）。这里按 620ms 间隔保守发出，双保险。 */
+            /* ★ 2026-12-27 用户第 3 条「消息不要一条一条转发，合在一块一个卡片」：
+               一次只发一帧，forwardOf.messageIds 按选中顺序携带全部原消息 id。
+               服务端 _buildForwardSnapshot 逐条校验可见性/敏感词后合并成一张 forward.items 卡片
+               （上限 20 条，超出回 forward_too_many）。前端不再逐条循环、不再 620ms 间隔。
+               正文一律由服务端按 id 取原消息生成，这里不携带 text/image/file。 */
             forwardMany: function (msgs, target) {
                 if (!msgs || !msgs.length || !target) return;
-                if (msgs.length > 10) { showToast('一次最多转发 10 条，请分批'); return; }
-                function next() {
-                    if (i >= msgs.length) {
-                        /* ★ 2026-12-27 用户要求：全部发完后，若目标是私聊，自动跳转到那个私聊页面 */
-                        if (target.kind === 'dm') {
-                            try {
-                                openDMPanel({
-                                    id: target.id,
-                                    nickname: target.name || '',
-                                    avatar: target.avatar || ''
-                                });
-                            } catch (eOp) { showToast('已转发，跳转私聊失败'); }
-                        }
-                        try { showToast('已转发 ' + msgs.length + ' 条'); } catch (e) {} 
+                if (msgs.length > 20) { showToast('一次最多转发 20 条，请分批'); return; }
+                var ids = [];
+                for (var i = 0; i < msgs.length; i++) {
+                    var m = msgs[i];
+                    if (m && m.id != null && String(m.id) !== '') ids.push(String(m.id));
+                }
+                if (!ids.length) { showToast('没有可转发的消息'); return; }
+                var isDm = target.kind === 'dm';
+                var payload = isDm
+                    ? { type: 'send_dm', text: '', to: target.id,
+                        forwardOf: { messageIds: ids, scope: 'chat' } }
+                    : { type: 'send_chat', text: '',
+                        forwardOf: { messageIds: ids, scope: 'chat' } };
+                var done = false;
+                function finish(resp) {
+                    if (done) return;
+                    done = true;
+                    if (resp && resp.success === false) {
+                        showToast('转发失败: ' + (resp.msg || resp.error || '未知原因'));
                         return;
                     }
-                    var m = msgs[i++];
-                    var payload;
-                    if (target.kind === 'dm') {
-                        payload = { type: 'send_dm', text: '', to: target.id,
-                            forwardOf: { messageId: String(m.id), scope: 'chat' } };
-                    } else {
-                        payload = { type: 'send_chat', text: '',
-                            forwardOf: { messageId: String(m.id), scope: 'chat' } };
+                    /* ★ 2026-12-27 用户要求：转发到私聊后自动跳转到那个私聊页面 */
+                    if (isDm) {
+                        try {
+                            openDMPanel({
+                                id: target.id,
+                                nickname: target.name || '',
+                                avatar: target.avatar || ''
+                            });
+                        } catch (eOp) { showToast('已转发，跳转私聊失败'); }
                     }
                     try {
-                        chrome.runtime.sendMessage(payload, function () {
-                            setTimeout(next, 620);
-                        });
-                    } catch (e) { setTimeout(next, 620); }
+                        if (resp && resp.queued) showToast('网络断开，转发已加入队列，连接恢复后自动发送');
+                        else showToast('已转发 ' + ids.length + ' 条');
+                    } catch (e) {}
                 }
-                next();
+                try {
+                    chrome.runtime.sendMessage(payload, finish);
+                } catch (e) { showToast('转发失败，请检查连接'); }
             }
         });
     }
@@ -7797,31 +7807,44 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             listTargets: function () { return _cmListTargets(); },
             forwardMany: function (msgs, target) {
                 if (!msgs || !msgs.length || !target) return;
-                if (msgs.length > 10) { showToast('一次最多转发 10 条，请分批'); return; }
-                var i = 0;
-                function next() {
-                    if (i >= msgs.length) {
-                        /* ★ 2026-12-27 用户要求：全部发完后，若目标是私聊，自动跳转到那个私聊页面 */
-                        if (target.kind === 'dm') {
-                            try {
-                                openDMPanel({
-                                    id: target.id,
-                                    nickname: target.name || '',
-                                    avatar: target.avatar || ''
-                                });
-                            } catch (eOp) { showToast('已转发，跳转私聊失败'); }
-                        }
-                        try { showToast('已转发 ' + msgs.length + ' 条'); } catch (e) {} return;
-                    }
-                    var m = msgs[i++];
-                    var payload = (target.kind === 'dm')
-                        ? { type: 'send_dm', text: '', to: target.id, forwardOf: { messageId: String(m.id), scope: 'dm' } }
-                        : { type: 'send_chat', text: '', forwardOf: { messageId: String(m.id), scope: 'dm' } };
-                    try {
-                        chrome.runtime.sendMessage(payload, function () { setTimeout(next, 620); });
-                    } catch (e) { setTimeout(next, 620); }
+                /* ★ 2026-12-27 同公共频道：一次发一帧 forwardOf.messageIds（私聊源 scope='dm'），
+                   由服务端合并成一张 forward.items 卡片，不再逐条循环。 */
+                if (msgs.length > 20) { showToast('一次最多转发 20 条，请分批'); return; }
+                var ids = [];
+                for (var i = 0; i < msgs.length; i++) {
+                    var m = msgs[i];
+                    if (m && m.id != null && String(m.id) !== '') ids.push(String(m.id));
                 }
-                next();
+                if (!ids.length) { showToast('没有可转发的消息'); return; }
+                var isDm = target.kind === 'dm';
+                var payload = isDm
+                    ? { type: 'send_dm', text: '', to: target.id, forwardOf: { messageIds: ids, scope: 'dm' } }
+                    : { type: 'send_chat', text: '', forwardOf: { messageIds: ids, scope: 'dm' } };
+                var done = false;
+                function finish(resp) {
+                    if (done) return;
+                    done = true;
+                    if (resp && resp.success === false) {
+                        showToast('转发失败: ' + (resp.msg || resp.error || '未知原因'));
+                        return;
+                    }
+                    if (isDm) {
+                        try {
+                            openDMPanel({
+                                id: target.id,
+                                nickname: target.name || '',
+                                avatar: target.avatar || ''
+                            });
+                        } catch (eOp) { showToast('已转发，跳转私聊失败'); }
+                    }
+                    try {
+                        if (resp && resp.queued) showToast('网络断开，转发已加入队列，连接恢复后自动发送');
+                        else showToast('已转发 ' + ids.length + ' 条');
+                    } catch (e) {}
+                }
+                try {
+                    chrome.runtime.sendMessage(payload, finish);
+                } catch (e) { showToast('转发失败，请检查连接'); }
             }
         });
     }
@@ -8298,6 +8321,12 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                             else if (_pe.parentNode) _pe.parentNode.removeChild(_pe);
                         }
                     } catch (eD) {}
+                } else if (_fcode === 'forward_too_many' || _fcode === 'forward_invalid' ||
+                           _fcode === 'forward_source_recalled' || _fcode === 'message_forbidden' ||
+                           _fcode === 'message_not_found') {
+                    /* ★ 2026-12-27 合并转发被服务端拒绝（超 20 条 / 原消息无权或已撤回）：
+                       不能当成「发太快」去转冷却圈，那会误导用户。直接给出人话原因。 */
+                    try { showToast(String(msg.msg || '转发失败')); } catch (eTF) {}
                 } else {
                     _cmStartCooldown(Number(msg.retryAfter) > 0 ? msg.retryAfter * 1000 : 2000);
                 }

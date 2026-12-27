@@ -771,6 +771,30 @@ function _scheduleReconnect(immediate) {
         });
     }, delay);
 }
+/* ★★ 2026-12-27 转发参数白名单提取（send_chat / send_dm / kitten4_send_message / kitten4_send_dm 共用）。
+   只认这些字段：messageId（单条）、messageIds（合并数组）、scope、projectId、convKey、id（旧包别名）。
+   其它任何字段（text/image/blocks/file/quote…）一律丢弃，正文只由服务端按 id 取原消息生成。 */
+function _ccPickForwardOf(fo) {
+    if (!fo || typeof fo !== 'object') return null;
+    var out = null;
+    var mid = String(fo.messageId || fo.id || '').slice(0, 120);
+    if (mid) { out = out || {}; out.messageId = mid; }
+    if (Array.isArray(fo.messageIds)) {
+        var ids = [];
+        for (var i = 0; i < fo.messageIds.length && ids.length < 64; i++) {
+            var s = String(fo.messageIds[i] == null ? '' : fo.messageIds[i]).slice(0, 120);
+            if (s) ids.push(s);
+        }
+        if (ids.length) { out = out || {}; out.messageIds = ids; }
+    }
+    if (!out) return null;
+    out.scope = String(fo.scope || 'chat');
+    var pid = String(fo.projectId || '').slice(0, 64);
+    if (pid) out.projectId = pid;
+    var ck = String(fo.convKey || '').slice(0, 200);
+    if (ck) out.convKey = ck;
+    return out;
+}
 function _send(payload) {
     var data = typeof payload === 'string' ? payload : JSON.stringify(payload);
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -3811,15 +3835,13 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
         /* ★★★ 2026-12-26 转发快照（SPEC-msgsuite §3.2）：这里曾把 forwardOf 整块丢掉，
            导致前端带了 forwardOf 也到不了后端，服务端永远收不到转发请求
            —— 表现就是「转发出去什么都没有、也查不到任何 forward 记录」。
-           只透传 { messageId, scope } 两个字段：正文一律服务端按 id 从原消息取，
-           绝不允许客户端随转发携带 text/image/blocks 等可伪造内容。 */
+           只透传白名单字段（messageId / messageIds / scope / projectId / convKey）：
+           正文一律服务端按 id 从原消息取，绝不允许客户端随转发携带 text/image/blocks 等可伪造内容。
+           ★ 2026-12-27：多选合并转发传的是 messageIds 数组（旧白名单只认 messageId，数组被整段丢掉，
+           合并转发退化成空转发或逐条发）。数组只取字符串 id、最多 64 个（服务端上限 20，超限由服务端明确拒绝）。 */
         try {
-            if (msg.forwardOf && (msg.forwardOf.messageId || msg.forwardOf.id)) {
-                payload.forwardOf = {
-                    messageId: String(msg.forwardOf.messageId || msg.forwardOf.id || '').slice(0, 120),
-                    scope: String(msg.forwardOf.scope || 'chat')
-                };
-            }
+            var _fwdOf = _ccPickForwardOf(msg.forwardOf);
+            if (_fwdOf) payload.forwardOf = _fwdOf;
         } catch (eFwd) {}
         // ★ 2026-11-01 CC 层：从 pickcat 页面发起的发送 → 打 pickcat 脸（服务端验签后生效）
         //   令牌丢失（SW 冷启动竞态）时先即时从 storage 补一次，再发送——绝不让 pickcat 消息错挂 shequ 脸
@@ -3875,14 +3897,10 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
         /* ★ 2026-12-26 文件附件：同 send_chat，只透传 id；clientMessageId 用于幂等对账 */
         if (msg.file && msg.file.id) dmPayload.file = { id: String(msg.file.id) };
         if (msg.clientMessageId) dmPayload.clientMessageId = String(msg.clientMessageId);
-        /* ★★★ 2026-12-26 转发快照：同 send_chat，只透传 { messageId, scope } */
+        /* ★★★ 2026-12-26 转发快照：同 send_chat，白名单透传（含 messageIds 合并数组 / projectId / convKey） */
         try {
-            if (msg.forwardOf && (msg.forwardOf.messageId || msg.forwardOf.id)) {
-                dmPayload.forwardOf = {
-                    messageId: String(msg.forwardOf.messageId || msg.forwardOf.id || '').slice(0, 120),
-                    scope: String(msg.forwardOf.scope || 'chat')
-                };
-            }
+            var _fwdOfDm = _ccPickForwardOf(msg.forwardOf);
+            if (_fwdOfDm) dmPayload.forwardOf = _fwdOfDm;
         } catch (eFwdD) {}
         // ★ CC 层 v2：同 send_chat——令牌丢失时即时从 storage 补（SW 冷启动竞态兜底）
         /* ★★ 2026-11-07 同 send_chat：pickcat 页私聊也绝不静默降级成 shequ */
@@ -4594,13 +4612,19 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
         // 判断WS是否真正可用（不仅看readyState，还要排除僵尸连接）
         var wsHealthy = ws && ws.readyState === WebSocket.OPEN && (Date.now() - _lastServerMsgTime < DEAD_TIMEOUT / 2);
         if (wsHealthy) {
-            _send({ type: 'k4_message', projectId: msg.projectId, senderId: msg.senderId, senderName: msg.senderName, senderAvatar: msg.senderAvatar || '', atAll: !!msg.atAll, text: msg.text, image: msg.image || '', quote: msg.quote || null, block: msg.block || null });
+            var _k4FwdWs = _ccPickForwardOf(msg.forwardOf);
+            var _k4MsgWs = { type: 'k4_message', projectId: msg.projectId, senderId: msg.senderId, senderName: msg.senderName, senderAvatar: msg.senderAvatar || '', atAll: !!msg.atAll, text: msg.text, image: msg.image || '', quote: msg.quote || null, block: msg.block || null };
+            if (_k4FwdWs) { _k4MsgWs.forwardOf = _k4FwdWs; if (!_k4FwdWs.projectId) _k4FwdWs.projectId = String(msg.projectId || ''); }
+            _send(_k4MsgWs);
             try { sendResponse({ success: true }); } catch(e) {}
         } else {
             // WS 不可用 → HTTP 兜底（URL 注意是单数 message 不是 messages）
+            var _k4FwdH = _ccPickForwardOf(msg.forwardOf);
+            var _k4MsgH = { projectId: msg.projectId, senderId: msg.senderId, senderName: msg.senderName, senderAvatar: msg.senderAvatar || '', atAll: !!msg.atAll, text: msg.text, image: msg.image || '', quote: msg.quote || null, block: msg.block || null };
+            if (_k4FwdH) { _k4MsgH.forwardOf = _k4FwdH; if (!_k4FwdH.projectId) _k4FwdH.projectId = String(msg.projectId || ''); }
             fetch(K4_API + '/message/' + encodeURIComponent(msg.projectId), {
                 method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ projectId: msg.projectId, senderId: msg.senderId, senderName: msg.senderName, senderAvatar: msg.senderAvatar || '', atAll: !!msg.atAll, text: msg.text, image: msg.image || '', quote: msg.quote || null, block: msg.block || null })
+                body: JSON.stringify(_k4MsgH)
             })
             .then(function(r) { return r.json(); })
             .then(function(data) { try { sendResponse({ success: true, data: data }); } catch(e) {} })
@@ -4675,12 +4699,18 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
     if (msg.type === 'kitten4_send_dm') {
         var _wsH1 = ws && ws.readyState === WebSocket.OPEN && (Date.now() - _lastServerMsgTime < DEAD_TIMEOUT / 2);
         if (_wsH1) {
-            _send({ type: 'k4_dm', projectId: msg.projectId, fromName: msg.fromName, fromAvatar: msg.fromAvatar || '', toId: msg.toId, text: msg.text });
+            var _k4DmFwdWs = _ccPickForwardOf(msg.forwardOf);
+            var _k4DmWs = { type: 'k4_dm', projectId: msg.projectId, fromName: msg.fromName, fromAvatar: msg.fromAvatar || '', toId: msg.toId, text: msg.text };
+            if (_k4DmFwdWs) { _k4DmWs.forwardOf = _k4DmFwdWs; if (!_k4DmFwdWs.projectId) _k4DmFwdWs.projectId = String(msg.projectId || ''); }
+            _send(_k4DmWs);
             try { sendResponse({ success: true }); } catch(e) {}
         } else {
+            var _k4DmFwdH = _ccPickForwardOf(msg.forwardOf);
+            var _k4DmH = { projectId: msg.projectId, fromId: msg.fromId, fromName: msg.fromName, fromAvatar: msg.fromAvatar || '', toId: msg.toId, text: msg.text };
+            if (_k4DmFwdH) { _k4DmH.forwardOf = _k4DmFwdH; if (!_k4DmFwdH.projectId) _k4DmFwdH.projectId = String(msg.projectId || ''); }
             fetch(K4_API + '/dm/' + encodeURIComponent(msg.projectId), {
                 method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ projectId: msg.projectId, fromId: msg.fromId, fromName: msg.fromName, fromAvatar: msg.fromAvatar || '', toId: msg.toId, text: msg.text })
+                body: JSON.stringify(_k4DmH)
             })
             .then(function(r) { return r.json(); })
             .then(function(data) { try { sendResponse({ success: true, data: data }); } catch(e) {} })

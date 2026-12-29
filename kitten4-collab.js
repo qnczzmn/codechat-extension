@@ -444,6 +444,64 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
         return !!(_k4MyIds()[a] && _k4MyIds()[b]);
     }
 
+    /* ★ 2026-12-27 互动提示（K4 端重写，与社区端同一套 CCShared.emojiNoticeHtml）：
+       · 只在「我的消息被别人回应」时显示；我互动别人的消息 / 自己给自己互动不显示
+       · 昵称依次查：我自己 → 全量用户表 → 协作者名单 → 私聊会话 → 三张已渲染消息表，最后兜底「用户+后四位」 */
+    function _k4UserName(uid) {
+        var k = String(uid || '');
+        if (!k) return '';
+        try { if (_k4IsMe(k)) return String((_currentUser && _currentUser.nickname) || ''); } catch (e0) {}
+        try {
+            var u = _k4UserById(k);
+            if (u && u.nickname) return String(u.nickname);
+        } catch (e1) {}
+        try {
+            var cs = _collaborators || [];
+            for (var i = 0; i < cs.length; i++) {
+                var c = cs[i];
+                if (!c || !c.nickname) continue;
+                if (String(c.id) === k || _k4Canon(c.id) === _k4Canon(k) || _k4SamePerson(c.id, k)) return String(c.nickname);
+            }
+        } catch (e2) {}
+        try {
+            var lists = [_lastRenderedMessages, _lastRenderedDmMessages, _lastCommunityMsgs];
+            for (var li = 0; li < lists.length; li++) {
+                var arr = lists[li];
+                if (!arr || !arr.length) continue;
+                for (var j = arr.length - 1; j >= 0; j--) {
+                    var m = arr[j];
+                    if (m && m.senderName && (String(m.senderId) === k || _k4Canon(m.senderId) === _k4Canon(k))) return String(m.senderName);
+                }
+            }
+        } catch (e3) {}
+        try {
+            var sess = _dmSessions && _dmSessions[_k4DmKey(k)];
+            if (sess && sess.messages) {
+                for (var si = sess.messages.length - 1; si >= 0; si--) {
+                    var sm = sess.messages[si];
+                    if (sm && sm.senderName && String(sm.senderId) === k && !_k4IsMe(sm.senderId)) return String(sm.senderName);
+                }
+            }
+        } catch (e4) {}
+        return '';
+    }
+    function _k4NoticeHtml(msg, mine, myUid) {
+        try {
+            if (!msg || !msg.reactions || !window.CCShared || typeof window.CCShared.emojiNoticeHtml !== 'function') return '';
+            return window.CCShared.emojiNoticeHtml(msg, {
+                myUid: String(myUid || ''),
+                isMine: !!mine,
+                nameOf: _k4UserName,
+                isMe: function (uid) { try { return _k4IsMe(uid); } catch (e) { return false; } }
+            });
+        } catch (e) { return ''; }
+    }
+    function _k4HydrateEmoji(root) {
+        try {
+            if (root && window.CCShared && typeof window.CCShared.emojiHydrate === 'function') window.CCShared.emojiHydrate(root);
+        } catch (e) {}
+    }
+
     function _buildDmMessageEl(msg) {
         var myId = _currentUser.id;
         var mine = _k4IsMe(msg.senderId);
@@ -496,6 +554,12 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
             }
         } catch (eRxH) {}
         wrap.appendChild(foot);
+        /* ★ 2026-12-27 首渲染互动提示（K4 私聊）：只给「我的消息被别人回应」加 */
+        try {
+            var _k4Dn = _k4NoticeHtml(msg, mine, String(myId || ''));
+            if (_k4Dn) wrap.insertAdjacentHTML('beforeend', _k4Dn);
+        } catch (eK4Dn) {}
+        _k4HydrateEmoji(wrap);
         /* ★ dev329：右键 → 统一消息菜单 */
         try {
             if (msg.id) {
@@ -2976,10 +3040,12 @@ _k4CheckPunishment();
                 body: '<div class="cm-msg-text">'+tx+'</div>',
                 foot: '<span class="cm-msg-time">'+formatTime(msg.time)+'</span>',
                 rx: (window.CCShared.reactionsHtml ? window.CCShared.reactionsHtml(msg, String(myId || '')) : ''),
+                notice: _k4NoticeHtml(msg, mine, String(myId || '')),
                 ctx: { mine: mine, canRecall: mine && msg.id && (Date.now() - msg.time < 120000), canReport: !mine && msg.id, msg: msg }
             });
         });
         c.innerHTML = h; scrollToBottom(c); _k4FirstBottom('chat', c);
+        _k4HydrateEmoji(c);
         _cmBindMsgCtx(c);   /* ★ dev329：容器级右键委托（重渲染无需逐条重绑） */
     }
 
@@ -3348,10 +3414,12 @@ _k4CheckPunishment();
                 body: '<div class="cm-msg-text">'+tx+'</div>',
                 foot: '<span class="cm-msg-time">'+formatTime(msg.time)+'</span>',
                 rx: (window.CCShared.reactionsHtml ? window.CCShared.reactionsHtml(msg, String(myId || '')) : ''),
+                notice: _k4NoticeHtml(msg, mine, String(myId || '')),
                 ctx: { mine: mine, canRecall: mine && msg.id && (Date.now() - (msg.time || Date.now()) < 120000), canReport: !mine && msg.id, msg: msg }
             });
         });
         c.innerHTML = h || '<div class="cm-welcome">社区公共频道<br>发送消息即参与社区讨论</div>';
+        _k4HydrateEmoji(c);
         _cmTrimMsgs(c);
         _cmBindMsgCtx(c);   /* ★ dev329 */
         scrollToBottom(c);
@@ -3402,8 +3470,11 @@ _k4CheckPunishment();
             name: escHtml(msg.senderName||'?') + (_showBadge ? badgeHtml(bi.level) : ''),
             body: '<div class="cm-msg-text">'+tx+'</div>',
             foot: '<span class="cm-msg-time">'+formatTime(msg.time)+'</span>',
+            rx: (window.CCShared.reactionsHtml ? window.CCShared.reactionsHtml(msg, String(myId || '')) : ''),
+            notice: _k4NoticeHtml(msg, mine, String(myId || '')),
             ctx: { mine: mine, canRecall: mine && msg.id && (Date.now() - (msg.time || Date.now()) < 120000), canReport: !mine && msg.id, msg: msg }
         }));
+        _k4HydrateEmoji(c);
         // 维护缓存 + 徽章预加载（否则这条消息的历史等级永远空白，且重渲染会丢掉它）
         _lastCommunityMsgs.push(msg);
         if (_lastCommunityMsgs.length > _CM_COMM_CACHE_MAX) _lastCommunityMsgs.shift();
@@ -4114,6 +4185,16 @@ _k4CheckPunishment();
                 else el.insertAdjacentHTML('beforeend', html);
             } catch (eI) {}
         }
+        /* ★ 2026-12-27 互动提示全量重算（K4 协作 / 社区 / 私聊共用）：先清旧节点，再按最新 reactions 重建。
+           isMine 以节点上的 .cm-msg-mine 为准（与 _k4IsMe 渲染时同源）；提示挂在 .cm-msg-foot 之后、.cm-msg 内部。 */
+        try {
+            var _oldK4N = el.querySelectorAll('.cm-rx-notice');
+            for (var _oiK = 0; _oiK < _oldK4N.length; _oiK++) { try { _oldK4N[_oiK].remove(); } catch (eNrK) {} }
+            var _k4MineEl = el.classList.contains('cm-msg-mine');
+            var _k4N = _k4NoticeHtml({ id: mid, reactions: reactions }, _k4MineEl, myUid);
+            if (_k4N) el.insertAdjacentHTML('beforeend', _k4N);
+            _k4HydrateEmoji(el.querySelector('.cm-rx-notice') || el);
+        } catch (eN3K) {}
     }
     window._k4ApplyReactions = _k4ApplyReactions;
 

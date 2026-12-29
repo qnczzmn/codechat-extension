@@ -20,7 +20,10 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 const SRC = fs.readFileSync(path.join(ROOT, 'collab-shared.js'), 'utf8');
-const EMOJI_DIR = path.join(ROOT, 'assets', 'emoji-qq');
+/* 2026-12-28：336 个 QQ 表情素材已移出扩展目录（只留服务器托管 + 本地缓存），
+   磁盘比对默认读工作区备份；可用 CC_EMOJI_QQ_DIR 指定其它目录。目录不存在时跳过磁盘检查。 */
+const EMOJI_DIR = process.env.CC_EMOJI_QQ_DIR || path.join(path.dirname(ROOT), 'emoji-assets-backup', 'emoji-qq');
+const HAS_DISK = fs.existsSync(EMOJI_DIR);
 
 function grabArray(name) {
     const m = new RegExp('var\\s+' + name + '\\s*=\\s*\\[([\\s\\S]*?)\\];').exec(SRC);
@@ -43,27 +46,34 @@ const all = grabArray('EMOJI_ALL');
 const label = grabObject('EMOJI_LABEL');
 const legacy = grabObject('LEGACY_MAP');
 
-const onDisk = new Set(
-    fs.readdirSync(EMOJI_DIR).filter(f => f.endsWith('.webp')).map(f => Number(f.replace('.webp', '')))
-);
+const onDisk = HAS_DISK
+    ? new Set(fs.readdirSync(EMOJI_DIR).filter(f => f.endsWith('.webp')).map(f => Number(f.replace('.webp', ''))))
+    : null;
 
 const problems = [];
 
 // 1. 快捷条
-for (const id of quick) {
-    if (!onDisk.has(id)) problems.push(`EMOJI_QUICK 里的 q${id} 在 assets/emoji-qq/ 里没有素材`);
+if (onDisk) {
+    for (const id of quick) {
+        if (!onDisk.has(id)) problems.push(`EMOJI_QUICK 里的 q${id} 在 ${EMOJI_DIR} 里没有素材`);
+    }
 }
 if (new Set(quick).size !== quick.length) problems.push('EMOJI_QUICK 有重复项');
 
 // 2. 全集
 const allSet = new Set(all);
-for (const id of all) {
-    if (!onDisk.has(id)) problems.push(`EMOJI_ALL 里的 q${id} 缺素材文件`);
-}
-for (const id of onDisk) {
-    if (!allSet.has(id)) problems.push(`磁盘上的 ${id}.webp 不在 EMOJI_ALL 里（会被漏掉）`);
+if (onDisk) {
+    for (const id of all) {
+        if (!onDisk.has(id)) problems.push(`EMOJI_ALL 里的 q${id} 缺素材文件`);
+    }
+    for (const id of onDisk) {
+        if (!allSet.has(id)) problems.push(`磁盘上的 ${id}.webp 不在 EMOJI_ALL 里（会被漏掉）`);
+    }
 }
 if (allSet.size !== all.length) problems.push('EMOJI_ALL 有重复项');
+if (fs.existsSync(path.join(ROOT, 'assets', 'emoji-qq'))) {
+    problems.push('素材仍在扩展目录 assets/emoji-qq/，应只保留服务器托管');
+}
 
 // 3. 中文名
 for (const id of all) {
@@ -76,14 +86,15 @@ for (const [oldId, target] of Object.entries(legacy)) {
     if (!allSet.has(n)) problems.push(`LEGACY_MAP[${oldId}] -> ${target} 不在 EMOJI_ALL 里`);
 }
 
-const sizeKB = (Array.from(onDisk).reduce((s, id) => {
+const sizeKB = onDisk ? (Array.from(onDisk).reduce((s, id) => {
     try { return s + fs.statSync(path.join(EMOJI_DIR, id + '.webp')).size; } catch { return s; }
-}, 0) / 1024).toFixed(1);
+}, 0) / 1024).toFixed(1) : '不在扩展目录';
 
 if (problems.length) {
     console.error(`FAIL  ${problems.length} 个问题：`);
     for (const p of problems) console.error('  - ' + p);
     process.exit(1);
 }
-console.log(`OK  快捷 ${quick.length}｜全集 ${all.length}｜磁盘 ${onDisk.size}｜中文名 ${Object.keys(label).length}｜历史映射 ${Object.keys(legacy).length}｜素材 ${sizeKB} KB`);
+console.log(`OK  快捷 ${quick.length}｜全集 ${all.length}｜磁盘 ${onDisk ? onDisk.size + '（备份，扩展目录已不含素材）' : '未检查（服务器托管）'}｜中文名 ${Object.keys(label).length}｜历史映射 ${Object.keys(legacy).length}｜素材 ${sizeKB}${onDisk ? ' KB' : ''}`);
+if (!HAS_DISK) console.log('提示：未找到备份目录，已跳过磁盘一致性检查；可用 CC_EMOJI_QQ_DIR 指向备份。');
 process.exit(0);

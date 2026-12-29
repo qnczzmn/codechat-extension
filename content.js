@@ -3094,7 +3094,8 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             '<div id="cm-chat-input-area">' +
             ' <div id="cm-quote-bar"><span class="cm-quote-bar-title">引用</span><span id="cm-quote-bar-text"></span><span id="cm-quote-bar-cancel" title="取消引用">&times;</span></div>' +
             ' <div id="cm-chat-input-wrap">' +
-            ' <button id="cm-plus-btn" type="button" title="更多功能" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></button>' +
+            ' <button id="cm-emoji-btn" type="button" title="表情" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><line x1="9" y1="9" x2="9.01" y2="9"></line><line x1="15" y1="9" x2="15.01" y2="9"></line></svg></button>' +
+             ' <button id="cm-plus-btn" type="button" title="更多功能" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></button>' +
             ' <textarea id="cm-chat-input" rows="1" placeholder="按Enter发送消息（最长2000字）" title="Enter 发送，Shift+Enter 换行（最长 2000 字）" maxlength="2000"></textarea>' +
             ' <input type="file" id="cm-image-input" accept="image/*" multiple style="display:none;">' +
             ' <input type="file" id="cm-file-input" style="display:none;">' +
@@ -3676,7 +3677,14 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     input.value = text;
                     showToast('消息最长 2000 字，已自动截断');
                 }
-                if (!text && !_cmPendingImages.length && !_cmPendingFile) return;
+                /* 待发送托盘的 emoji 以 [[qNN]] 标记附在正文后；空文字也能只发表情 */
+                var _emojiMarks = (window.CCShared && typeof window.CCShared.emojiPendingMarkers === 'function') ? window.CCShared.emojiPendingMarkers() : '';
+                if (_emojiMarks && text.length + _emojiMarks.length > 2000) {
+                    text = text.slice(0, Math.max(0, 2000 - _emojiMarks.length));
+                    input.value = text;
+                }
+                var _sendText = text + _emojiMarks;
+                if (!text && !_emojiMarks && !_cmPendingImages.length && !_cmPendingFile) return;
                 /* ★ 限流（客户端体验层）：冷却中不发送，显示跑马灯倒计时。
                    服务端同样有 2 秒权威限流，绕过前端也会被拒。 */
                 if (_cmInCooldown()) { _cmShowCooldown(); return; }
@@ -3694,8 +3702,8 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     if (window.__ccLastSent.length > 8) window.__ccLastSent.shift();
                 } catch (eLS) {}
                 /* ★ 本地先脱敏：与服务端显示一致，避免「原文 + ***」两条并存 */
-                var _maskedText = _ccLocalMask(text);
-                var _local = { id: 'local_' + Date.now() + '_' + Math.random().toString(36).substr(2,5), clientMessageId: _cmCmid, senderId: _selfM.id, senderName: _selfM.nickname || '我', senderAvatar: _myAv || _selfM.avatar || '', text: _maskedText, origText: text, time: Date.now(), isMine: true, _localTs: Date.now(), quote: _cmQuote || null };
+                var _maskedText = _ccLocalMask(text) + _emojiMarks;
+                var _local = { id: 'local_' + Date.now() + '_' + Math.random().toString(36).substr(2,5), clientMessageId: _cmCmid, senderId: _selfM.id, senderName: _selfM.nickname || '我', senderAvatar: _myAv || _selfM.avatar || '', text: _maskedText, origText: _sendText, time: Date.now(), isMine: true, _localTs: Date.now(), quote: _cmQuote || null };
                 /* ★ 纯文件消息允许无文字：把待发送文件挂到乐观气泡上，
                    这样发出去立刻能看到卡片（服务端回传后按 clientMessageId 覆盖）。
                    打 data-pending-file，被 send_rejected(file_*) 时由 handleWSMessage 清掉。 */
@@ -3703,9 +3711,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 if (_activeDMUserId) {
                     _local.to = _activeDMUserId;
                     _addDMMessage(_local);
-                    sendDMMessage(_activeDMUserId, text, '', _cmQuote, _cmPendingFile);
+                    sendDMMessage(_activeDMUserId, _sendText, '', _cmQuote, _cmPendingFile);
                     _cmPendingFile = null;
                     _cmRenderPending();
+                    if (window.CCShared && typeof window.CCShared.emojiPendingClear === 'function') window.CCShared.emojiPendingClear();
                     input.value = '';
                     _cmGrowInput();
                     _cmSaveDraft(_cmDraftKey(), '');   // ★ 已发送，清掉草稿
@@ -3715,13 +3724,14 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                     try { addMessage(_local); } catch(e) {}
                     try {
                         if (!_ccCanSend()) return;
-                        chrome.runtime.sendMessage({ type: 'send_chat', text: text, images: _cmPendingImages.slice(), file: _cmPendingFile ? { id: _cmPendingFile.id } : null, quote: _cmQuote, fromPickcat: IS_PICKCAT, clientMessageId: _cmCmid, senderAvatar: _myAv || (currentUser && currentUser.avatar) || '' }, function(resp) {
+                        chrome.runtime.sendMessage({ type: 'send_chat', text: _sendText, images: _cmPendingImages.slice(), file: _cmPendingFile ? { id: _cmPendingFile.id } : null, quote: _cmQuote, fromPickcat: IS_PICKCAT, clientMessageId: _cmCmid, senderAvatar: _myAv || (currentUser && currentUser.avatar) || '' }, function(resp) {
                             _cmClearQuote();
                             if (resp && resp.success) {
                                 input.value = '';
                                 _cmPendingImages = [];
                                 _cmPendingFile = null;
                                 _cmRenderPending();
+                                if (window.CCShared && typeof window.CCShared.emojiPendingClear === 'function') window.CCShared.emojiPendingClear();
                                 _cmStartCooldown();
                                 _cmGrowInput();
                                 _cmSaveDraft(_cmDraftKey(), '');   // ★ 已发送，清掉草稿
@@ -3742,6 +3752,20 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
            ★ 2026-12-26 用户要求去掉「提某人」那一项：
            在输入框里打 @ 本来就会自动弹出提及面板（见 _checkMention），
            抽屉里再放一个入口纯属重复且让人困惑。 */
+        /* 2026-12-28：输入区「＋」旁的 emoji 按钮（用户第 2 条）。
+           与「＋」共用同一套 CSS；点开在输入区上方弹「最近 / 全部」表情面板，
+           选中把 [[qNN]] 标记插到光标处，发送后由 emojiRichText 渲染成真动图。
+           素材只走服务器 + Cache API（见 collab-shared.js）。 */
+        var emojiBtn = document.getElementById('cm-emoji-btn');
+        if (emojiBtn) emojiBtn.onclick = function (e) {
+            if (e) { try { e.preventDefault(); } catch (eX) {} }
+            try {
+                if (window.CCShared && typeof window.CCShared.emojiInputMenuToggle === 'function') {
+                    window.CCShared.emojiInputMenuToggle();
+                }
+            } catch (eM) {}
+        };
+
         var plusBtn = document.getElementById('cm-plus-btn');
         if (plusBtn) plusBtn.onclick = function (e) {
             if (e) { try { e.preventDefault(); } catch (eX) {} }
@@ -5263,7 +5287,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 /* 逐字符替换为 *，保持长度（与服务端一致） */
                 var stars = '';
                 for (var k = 0; k < w.length; k++) stars += '*';
-                var reW = new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\    function _cc2faMyUidAll() {'), 'gi');
+                var reW = new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
                 out = out.replace(reW, stars);
             }
             return out;
@@ -7534,10 +7558,11 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         }
         if (msg.quote) html += _cmQuoteHtml(msg.quote);
         if (msg.block) html += _cmBlockHtml(msg.block);
-        // 文本（高亮 @提及）
+        // 文本（高亮 @提及 + [[qNN]] 内联表情动图）
         if (msg.text) {
-            var t = escHtml(msg.text);
-            t = t.replace(/@(\S+)/g, '<span class="cm-mention-highlight">@$1</span>');
+            var t = (window.CCShared && typeof window.CCShared.emojiRichText === 'function')
+                ? window.CCShared.emojiRichText(msg.text)
+                : escHtml(msg.text).replace(/@(\S+)/g, '<span class="cm-mention-highlight">@$1</span>');
             html += '<div class="cm-msg-text cm-msg-text-only">'+t+'</div>';
         }
         // 图片（含多图网格）
@@ -7657,6 +7682,12 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
 
         // 契约：foot（时间/已读）必须在 .cm-msg-bubble 外面（标准结构见 collab-shared.js 的 msgBlockHtml）
         d.innerHTML += '<div class="cm-msg-foot">'+footHtml+'</div>';
+        /* ★ 2026-12-27 首渲染互动提示：只给「我的消息被别人回应」加，重渲染后从 msg.reactions 恢复 */
+        try {
+            var _fnMyUid = String(currentUser && currentUser.id || _cc2faMyUid() || '');
+            var _fnHtml = _cmNoticeHtmlFor(msg, isMine, _fnMyUid);
+            if (_fnHtml) d.insertAdjacentHTML('beforeend', _fnHtml);
+        } catch (eFn) {}
 
         /* ★ 2026-11-08：含卡片的气泡放宽（不用 :has()，兼容性更稳） */
         try {
@@ -7668,6 +7699,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         } catch (e) {}
 
         container.appendChild(d);
+        try {
+            if (window.CCShared && typeof window.CCShared.emojiHydrate === 'function') window.CCShared.emojiHydrate(d);
+        } catch (eHyd) {}
 
         /* ★ dev329：气泡右键 → 统一消息菜单（撤回/引用/举报/复制），底栏不再放按钮 */
         try {
@@ -7804,6 +7838,22 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
 
     /* 下行：把 reactions 全量贴回消息对象并重绘该条的胶囊行。
        只换 .cm-rx-row，不整条重渲染 —— 整条重渲染会打断动画、丢失滚动位置。 */
+    /* ★ 2026-12-27 互动提示（重写）：只显示「我的消息被**别人**回应」。
+       · 我互动别人的消息 → 不显示（isMine=false 时 helper 直接返回 ''）
+       · 自己给自己的消息互动 → reactions 里的 uid 全是我自己的别名，helper 过滤后为空 → 不显示
+       · 样式复用撤回提示的 .cm-msg-recalled / .cm-recalled-text，表情是真动图 <img>
+       · 每次全量重算（先删旧节点再按最新 reactions 重建），重复广播不会重复追加 */
+    function _cmNoticeHtmlFor(msg, isMine, myUid) {
+        try {
+            if (!msg || !window.CCShared || typeof window.CCShared.emojiNoticeHtml !== 'function') return '';
+            return window.CCShared.emojiNoticeHtml(msg, {
+                myUid: myUid,
+                isMine: !!isMine,
+                nameOf: function (uid) { try { return _cmFwdUserName(uid).nickname; } catch (e) { return ''; } },
+                isMe: function (uid) { try { return _ccIsMe(uid) || !!(myUid && _ccSamePerson(uid, myUid)); } catch (e) { return false; } }
+            });
+        } catch (e) { return ''; }
+    }
     function _cmApplyReactions(scope, messageId, reactions) {
         var mid = String(messageId || '').replace(/"/g, '');
         if (!mid) return;
@@ -7818,72 +7868,30 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         var el = document.querySelector('.cm-msg[data-mid="' + mid + '"]');
         if (!el) return;   /* 不在当前视图（别的频道/会话），忽略即可 */
         /* 同步到消息对象，后续重渲染才有正确数据 */
+        var _cmRxMsgObj = null;
         try {
             var list = (scope === 'dm') ? _dmLastRenderedForReaction() : (window._cmLastChatMsgs || null);
             if (list && list.length) {
                 for (var i = 0; i < list.length; i++) {
-                    if (list[i] && String(list[i].id) === mid) { list[i].reactions = reactions; break; }
+                    if (list[i] && String(list[i].id) === mid) { list[i].reactions = reactions; _cmRxMsgObj = list[i]; break; }
                 }
             }
         } catch (eS) {}
         /* 重建胶囊行 */
         var myUid = '';
         try { myUid = String(currentUser && currentUser.id || _cc2faMyUid() || ''); } catch (eU) {}
-        /* ★ 互动提示：我（myUid）对别人的消息添加表情时，追加
-            「XXX回应了你的消息:表情名」一行（与撤回提示同款样式）。
-            myUid 等于消息发送者时不提示（除自己外）。只追加一次。 */
+        /* ★ 2026-12-27 互动提示全量重算：先清掉这条消息的旧提示，再按最新 reactions 决定是否重建。
+           isMine 以渲染时写进节点的 .cm-msg-mine 为准（与服务端 fromMe / 身份判定同源）。
+           提示挂在 .cm-msg 内部、.cm-msg-foot 之后；不随胶囊行重建而丢失，撤回/删除整节点替换时一起消失。 */
         try {
-            if (myUid) {
-                var _tgtMsg3 = null;
-                try {
-                    var _l3 = (scope === 'dm') ? _dmLastRenderedForReaction() : (window._cmLastChatMsgs || null);
-                    if (_l3 && _l3.length) for (var _i3 = 0; _i3 < _l3.length; _i3++) { if (_l3[_i3] && String(_l3[_i3].id) === mid) { _tgtMsg3 = _l3[_i3]; break; } }
-                } catch (eT3) {}
-                if (_tgtMsg3 && _tgtMsg3.senderId && String(_tgtMsg3.senderId) !== String(myUid)) {
-                    var _needNotice3 = false;
-                    for (var _k3 in reactions) {
-                        if (!Object.prototype.hasOwnProperty.call(reactions, _k3)) continue;
-                        if (reactions[_k3] && reactions[_k3].indexOf(myUid) >= 0) { _needNotice3 = true; break; }
-                    }
-                    if (_needNotice3) {
-                        var _cont3 = el.parentNode;
-                        if (_cont3 && !_cont3.querySelector('.cm-msg-react-notice[data-mid="' + mid.replace(/"/g, '') + '"]')) {
-                            var _pn3 = document.createElement('div');
-                            _pn3.className = 'cm-msg-react-notice';
-                            _pn3.setAttribute('data-mid', mid);
-                            _pn3.textContent = String(_tgtMsg3.senderName || '对方') + '回应了你的消息:';
-                            var _pn3s = document.createElement('span');
-                            _pn3s.className = 'cm-msg-react-emojis';
-                            var _newIds3 = [];
-                            for (var _k3b in reactions) {
-                                if (!Object.prototype.hasOwnProperty.call(reactions, _k3b)) continue;
-                                if (reactions[_k3b] && reactions[_k3b].indexOf(myUid) >= 0 && _newIds3.indexOf(_k3b) < 0) _newIds3.push(_k3b);
-                            }
-                            /* 渲染成表情图片（动图），与右侧胶囊一致，而不是裸 id */
-                            for (var _e3 = 0; _e3 < _newIds3.length; _e3++) {
-                                var _em3 = document.createElement('img');
-                                _em3.className = 'cm-msg-react-em';
-                                try {
-                                    var _u3 = (window.CCShared && typeof window.CCShared.emojiUrl === 'function') ? window.CCShared.emojiUrl(_newIds3[_e3]) : '';
-                                    if (_u3) {
-                                        _em3.src = _u3;
-                                        _em3.alt = '';
-                                        var _lb3 = (window.CCShared && typeof window.CCShared.emojiLabel === 'function') ? window.CCShared.emojiLabel(_newIds3[_e3]) : '';
-                                        _em3.title = _lb3 || '';
-                                        _em3.loading = 'lazy';
-                                        _em3.width = 13; _em3.height = 13;
-                                        _pn3s.appendChild(_em3);
-                                        if (_e3 + 1 < _newIds3.length) { _pn3s.appendChild(document.createTextNode(' ')); }
-                                        continue;
-                                    }
-                                } catch (eEm3) {}
-                                _pn3s.appendChild(document.createTextNode(_newIds3[_e3]));
-                            }
-                            _pn3.appendChild(_pn3s);
-                            _cont3.appendChild(_pn3);
-                        }
-                    }
-                }
+            var _oldN = el.querySelectorAll('.cm-rx-notice');
+            for (var _oi = 0; _oi < _oldN.length; _oi++) { try { _oldN[_oi].remove(); } catch (eNr) {} }
+            var _isMineEl = el.classList.contains('cm-msg-mine');
+            var _nSrc = _cmRxMsgObj || { id: mid, reactions: reactions };
+            var _nHtml = _cmNoticeHtmlFor(_nSrc, _isMineEl, myUid);
+            if (_nHtml) el.insertAdjacentHTML('beforeend', _nHtml);
+            if (window.CCShared && typeof window.CCShared.emojiHydrate === 'function') {
+                window.CCShared.emojiHydrate(el.querySelector('.cm-rx-notice') || el);
             }
         } catch (eN3) {}
         var old = el.querySelector('.cm-rx-row');
@@ -8175,9 +8183,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         var _srcIcon = _ccSrcIconHtml(msg.senderProvider);
         var nameHtml = '<div class="cm-msg-name cm-msg-name-row" data-cm-uid="'+escHtml(String(msg.senderId||''))+'" data-ccprov="'+escHtml(String(msg.senderProvider||'shequ'))+'"><span class="cm-msg-nick">'+escHtml(msg.senderName || '?')+'</span>'+(msg.senderProvider === 'pickcat' ? _pcBadgeHtml(msg.senderId, msg) : getBadgeHtml(msg.senderId))+_srcIcon+'</div>';
 
-        // 消息文本（支持@高亮）
-        var tx = escHtml(msg.text || '');
-        tx = tx.replace(/@(\S+)/g, '<span class="cm-mention-highlight">@$1</span>');
+        // 消息文本（支持@高亮 + [[qNN]] 内联表情动图）
+        var tx = (window.CCShared && typeof window.CCShared.emojiRichText === 'function')
+            ? window.CCShared.emojiRichText(msg.text || '')
+            : escHtml(msg.text || '').replace(/@(\S+)/g, '<span class="cm-mention-highlight">@$1</span>');
         /* ★ 2026-12-26 纯文件私聊：没有文字时不要再塞一个空的 .cm-msg-text，
            否则文件卡片上方会多出一截空行。 */
         var _showText = !!(msg.text || msg.quote || msg.block || msg.forward);
@@ -8238,8 +8247,17 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         } catch (eDmRx) {}
 
         wrap.appendChild(foot);
+        /* ★ 2026-12-27 首渲染互动提示（私聊）：只给「我的消息被别人回应」加 */
+        try {
+            var _dnMyUid = String(currentUser && currentUser.id || _cc2faMyUid() || '');
+            var _dnHtml = _cmNoticeHtmlFor(msg, isMine, _dnMyUid);
+            if (_dnHtml) wrap.insertAdjacentHTML('beforeend', _dnHtml);
+        } catch (eDn) {}
 
         container.appendChild(wrap);
+        try {
+            if (window.CCShared && typeof window.CCShared.emojiHydrate === 'function') window.CCShared.emojiHydrate(wrap);
+        } catch (eHyd2) {}
 
         /* ★ dev329：私聊气泡右键 → 统一消息菜单（底栏只留时间/已读） */
         try {

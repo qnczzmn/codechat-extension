@@ -2620,8 +2620,98 @@ function _ccHasConsent(cb) {
    未授权时：不连 WS、不上传 cookie、不登录、不拉任何数据。
    授权后：立即补一次完整登录 + 重连。 */
 var _ccConsentCache = null;
+/* ★★★ 2026-12-27 表情素材「服务器 + 本地缓存」（用户要求）：
+   素材放官网 https://codechat.com.cn/assets/emoji-qq/<n>.webp；SW 用 Cache API（cc-emoji-qq-v1）
+   做持久本地缓存：取过的落盘，离线 / 429 / 服务器抖动时直接命中本地缓存。
+   · cc_emoji_get { id:'q76' } → { ok, dataUrl }（cache-first；miss 时回源并写缓存）
+   · cc_emoji_warm { ids:[...] } → 后台低并发把全集写进缓存（每个 SW 生命周期只跑一轮，已缓存的跳过）
+   注意：sendResponse 不能传 Response / ArrayBuffer，统一回 base64 data URL。 */
+var CC_EMOJI_CACHE = 'cc-emoji-qq-v1';
+var CC_EMOJI_BASE = 'https://codechat.com.cn/assets/emoji-qq/';
+var _ccEmojiWarmRunning = false;
+var _ccEmojiWarmDone = false;
+function _ccEmojiUrl(qq) { return CC_EMOJI_BASE + String(qq || '').replace(/^q/, '') + '.webp'; }
+function _ccEmojiBufToDataUrl(buf) {
+    try {
+        var bytes = new Uint8Array(buf), len = bytes.length, bin = '';
+        for (var i = 0; i < len; i += 0x8000) {
+            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        }
+        return 'data:image/webp;base64,' + btoa(bin);
+    } catch (e) { return ''; }
+}
+function _ccEmojiCacheOpen() {
+    try { if (typeof caches === 'undefined' || !caches.open) return Promise.reject(new Error('no_cache_api')); return caches.open(CC_EMOJI_CACHE); }
+    catch (e) { return Promise.reject(e); }
+}
+/* cache-first：命中返回 { ok:true, dataUrl, from:'cache' }；未命中返回 null */
+function _ccEmojiCacheRead(qq) {
+    return _ccEmojiCacheOpen().then(function (c) { return c.match(_ccEmojiUrl(qq)); }).then(function (r) {
+        if (!r) return null;
+        return r.arrayBuffer().then(function (buf) {
+            var du = _ccEmojiBufToDataUrl(buf);
+            return du ? { ok: true, dataUrl: du, from: 'cache' } : null;
+        });
+    })['catch'](function () { return null; });
+}
+/* 取一张：本地缓存 → 服务器 → 写缓存。结果 { ok, dataUrl } 或 { ok:false, error } */
+function _ccEmojiGet(qq) {
+    qq = String(qq || '');
+    if (!/^q\d{1,4}$/.test(qq)) return Promise.resolve({ ok: false, error: 'bad_id' });
+    return _ccEmojiCacheRead(qq).then(function (hit) {
+        if (hit) return hit;
+        return fetch(_ccEmojiUrl(qq), { credentials: 'omit', cache: 'no-store' }).then(function (r) {
+            if (!r || !r.ok) return { ok: false, error: 'http_' + ((r && r.status) || 0) };
+            return r.arrayBuffer().then(function (buf) {
+                var du = _ccEmojiBufToDataUrl(buf);
+                if (!du) return { ok: false, error: 'empty' };
+                /* 写缓存失败（配额/隐私模式）不影响本次返回 */
+                return _ccEmojiCacheOpen().then(function (c) {
+                    return c.put(_ccEmojiUrl(qq), new Response(buf, { headers: { 'Content-Type': 'image/webp' } }));
+                })['catch'](function () {}).then(function () { return { ok: true, dataUrl: du, from: 'net' }; });
+            });
+        });
+    })['catch'](function (e) { return { ok: false, error: String((e && e.message) || e) }; });
+}
+/* 预热：串行 + 间隔（约 12 张/秒，低于 nginx 25r/s 且远低于 burst 200），已缓存的跳过；
+   单张失败（429/断网）不重试、不阻塞后面的；整轮结束前不再重入。 */
+function _ccEmojiWarm(ids) {
+    if (_ccEmojiWarmRunning || _ccEmojiWarmDone) return;
+    var list = [], seen = {};
+    try {
+        (ids || []).forEach(function (x) {
+            var q = String(x || '');
+            if (!/^q\d{1,4}$/.test(q) || seen[q]) return;
+            seen[q] = 1; list.push(q);
+        });
+    } catch (e) {}
+    if (!list.length) return;
+    _ccEmojiWarmRunning = true;
+    var i = 0;
+    var step = function () {
+        if (i >= list.length) { _ccEmojiWarmRunning = false; _ccEmojiWarmDone = true; return; }
+        var q = list[i++];
+        _ccEmojiCacheRead(q).then(function (hit) {
+            if (hit) return null;
+            return _ccEmojiGet(q);
+        })['catch'](function () {}).then(function () {
+            if (i >= list.length) { _ccEmojiWarmRunning = false; _ccEmojiWarmDone = true; return; }
+            setTimeout(step, 80);
+        });
+    };
+    setTimeout(step, 50);
+}
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     if (!msg) return;
+    if (msg.type === 'cc_emoji_get') {
+        _ccEmojiGet(msg.id).then(function (r) { try { sendResponse(r); } catch (e) {} });
+        return true;
+    }
+    if (msg.type === 'cc_emoji_warm') {
+        try { _ccEmojiWarm(msg.ids || []); } catch (e) {}
+        try { sendResponse({ ok: true }); } catch (e2) {}
+        return true;
+    }
     /* 冲突遮罩被渲染 → 确认进入停止态 */
     if (msg.type === 'cc_conflict_halt') {
         _ccEnterConflictMode(msg.detail || {});

@@ -1768,23 +1768,36 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     color: #999;
     font-style: italic;
 }
-/* ★ 互动提示：我（myUid）对别人的消息添加表情时，追加「XXX回应了你的消息:表情名」一行，
-   与撤回提示同款居中弱化样式。 */
-.cm-msg-react-notice {
+/* ★ 2026-12-27 互动提示（重写）：只有「我的消息被别人回应」才显示，复用上面的撤回提示
+   .cm-msg-recalled + .cm-recalled-text（同字号/同色/同斜体/同居中）。.cm-rx-notice 只作 JS 钩子。
+   提示挂在 .cm-msg 内部（气泡 → 表情胶囊 → 时间 → 提示），.cm-msg-mine 的 text-align:right 必须显式覆盖。 */
+.cm-msg-recalled.cm-rx-notice,
+.cm-msg-mine > .cm-msg-recalled.cm-rx-notice {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
     text-align: center;
-    padding: 2px 0 4px;
-    margin-bottom: 2px;
+    padding: 4px 0 0;
+    margin-bottom: 0;
 }
-.cm-msg-react-notice .cm-msg-react-emojis {
-    font-size: 11.2px;
-    color: #999;
+.cm-rx-notice > .cm-recalled-text {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    line-height: 18px;
     font-style: italic;
 }
-.cm-msg-react-notice .cm-msg-react-em {
-    width: 13px;
-    height: 13px;
+.cm-rx-notice-em {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
     object-fit: contain;
-    vertical-align: -2px;
+    vertical-align: middle;
+    font-style: normal;
+    flex-shrink: 0;
+    margin: 0 1px;
 }
 .cm-msg-foot, .cm-dm-msg-foot {
     display: flex;
@@ -2926,7 +2939,8 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 #cm-myblocks-btn:disabled { opacity: 0.5; cursor: wait; }
 
 /* ★ 2.7.2.3："+" 按钮 —— 与原四个按钮同款圆形主题色，收拢四个入口 */
-#cm-plus-btn {
+#cm-plus-btn,
+#cm-emoji-btn {
     flex-shrink: 0;
     /* ★ 2026-12-26 用户要求：加号按钮的尺寸/圆角必须和输入框对齐。
        输入框单行高 = var(--cc-input-h) = 40px、border-radius:20px。
@@ -2944,10 +2958,14 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     align-self: flex-end;   /* 输入框长高到多行时，按钮仍贴底边对齐 */
     box-sizing: border-box;
 }
-#cm-plus-btn:hover { background: rgba(var(--theme-accent-rgb), 0.22); }
-#cm-plus-btn:active { transform: scale(.94); }
-#cm-plus-btn[aria-expanded="true"] { background: rgba(var(--theme-accent-rgb), 0.3); }
-#cm-plus-btn:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 2px; }
+#cm-plus-btn:hover,
+#cm-emoji-btn:hover { background: rgba(var(--theme-accent-rgb), 0.22); }
+#cm-plus-btn:active,
+#cm-emoji-btn:active { transform: scale(.94); }
+#cm-plus-btn[aria-expanded="true"],
+#cm-emoji-btn[aria-expanded="true"] { background: rgba(var(--theme-accent-rgb), 0.3); }
+#cm-plus-btn:focus-visible,
+#cm-emoji-btn:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 2px; }
 
 /* ★★★ 2026-12-26 用户要求：抽屉在**输入框下方**展开（上拉抽屉），
    把输入框顶起来、消息区被压缩，而不是浮层盖住聊天内容。
@@ -2995,6 +3013,7 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 /* + 按钮旋转成叉：状态可见，不靠文字说明 */
 #cm-plus-btn svg { transition: transform 200ms cubic-bezier(.22, 1, .36, 1); }
 #cm-plus-btn[aria-expanded="true"] svg { transform: rotate(45deg); }
+/* emoji 按钮不旋转：它展开的是表情面板，不是把笑脸转成叉 */
 /* 四宫格：图片 / 文件 / 积木 / 全站搜索，等宽等距，图标在上文字在下 */
 .cm-plus-grid {
     display: grid;
@@ -3043,7 +3062,7 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     .cm-plus-drawer, .cm-plus-drawer[data-open],
     .cm-plus-drawer[data-closing],
     .cm-plus-drawer[data-open] .cm-plus-item { animation: none !important; }
-    #cm-plus-btn, .cm-plus-item, .cm-plus-ic, #cm-plus-btn svg { transition: none !important; }
+    #cm-plus-btn, #cm-emoji-btn, .cm-plus-item, .cm-plus-ic, #cm-plus-btn svg { transition: none !important; }
     /* 关闭动效时不要留下 max-height 残留，直接给最终态 */
     .cm-plus-drawer[data-open] { max-height: none !important; opacity: 1 !important; }
 }
@@ -3052,11 +3071,13 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
    必须写在上面 1813 的 #cm-plus-btn 基础规则「之后」，否则同优先级会被它覆盖
    （实测放前面时按钮仍是 2.07:1，达不到图形 3:1 下限）。 */
 /* 亮底材质（浅灰蓝）：+ 按钮改主题色实底 + 白色加号，≈4.9:1 */
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-plus-btn {
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-plus-btn,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-emoji-btn {
     background: var(--theme-accent);
     color: #ffffff;
 }
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-plus-btn:hover { background: var(--theme-accent); filter: brightness(0.94); }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-plus-btn:hover,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-emoji-btn:hover { background: var(--theme-accent); filter: brightness(0.94); }
 /* 亮底上抽屉图标：0.16 alpha 的主题绿叠在浅灰底上只有 2.4:1（低于 3:1），
    直接改主题色实底 + 白色描边，和文件卡片的徽章语言一致。 */
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-plus-ic {
@@ -3074,14 +3095,20 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 }
 /* 深底/兜底：白色玻璃底 + 白色加号 */
 #cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-plus-btn,
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-plus-btn {
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-plus-btn,
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-emoji-btn,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-emoji-btn {
     background: rgba(255,255,255,0.16);
     color: #ffffff;
 }
 #cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-plus-btn:hover,
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-plus-btn:hover { background: rgba(255,255,255,0.26); }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-plus-btn:hover,
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-emoji-btn:hover,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-emoji-btn:hover { background: rgba(255,255,255,0.26); }
 #cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-plus-btn[aria-expanded="true"],
-#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-plus-btn[aria-expanded="true"] { background: rgba(255,255,255,0.32); }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-plus-btn[aria-expanded="true"],
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-emoji-btn[aria-expanded="true"],
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-emoji-btn[aria-expanded="true"] { background: rgba(255,255,255,0.32); }
 .cc-bp-note { display: none !important; }
 /* ============================================================
    iOS 27 风格通知（Notification - Collapsed 规格还原）
@@ -4745,4 +4772,188 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     #cm-pending-strip .cm-pending-cell,
     #cm-pending-strip .cm-pending-cell.cc-removing,
     .cm-msg.cm-msg-enter { animation: none !important; }
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   ★★★ 2026-12-28 输入区表情按钮 + 待发送表情托盘 + 气泡内联表情
+   按钮本身与「＋」共用上面 #cm-plus-btn, #cm-emoji-btn 的同一套规则；
+   这里只补它展开后的菜单、选中的预览，以及消息正文里的内联图。
+   ══════════════════════════════════════════════════════════════════ */
+
+/* ---- 消息正文里的 [[qNN]] 内联表情（QQ 动图，跟随文字基线） ---- */
+.cm-inline-emoji {
+    display: inline-block;
+    width: 24px;
+    height: 24px;
+    margin: 0 1px;
+    vertical-align: -5px;
+    object-fit: contain;
+    user-select: none;
+    -webkit-user-drag: none;
+}
+
+/* ---- 输入区上方的表情菜单（固定在视口内，JS 按输入区位置夹紧） ---- */
+#cm-emoji-input-menu {
+    position: fixed;
+    z-index: 2147483006;
+    display: none;
+    box-sizing: border-box;
+    padding: 8px;
+    background: var(--theme-panel-solid, #fbfdfc);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    animation: cmEmojiMenuIn 160ms cubic-bezier(.22, 1, .36, 1) both;
+}
+#cm-emoji-input-menu::-webkit-scrollbar { width: 6px; }
+#cm-emoji-input-menu::-webkit-scrollbar-thumb { background: rgba(16, 24, 40, 0.16); border-radius: 3px; }
+#cm-emoji-input-menu::-webkit-scrollbar-track { background: transparent; }
+
+@keyframes cmEmojiMenuIn {
+    from { opacity: 0; transform: translateY(6px) scale(.98); }
+    to   { opacity: 1; transform: none; }
+}
+
+#cm-emoji-input-menu .cm-emi-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    position: sticky;
+    top: -8px;
+    z-index: 1;
+    margin: -8px -8px 8px;
+    padding: 8px 10px 6px;
+    background: var(--theme-panel-solid, #fbfdfc);
+    border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+#cm-emoji-input-menu .cm-emi-tab {
+    appearance: none;
+    border: none;
+    background: transparent;
+    padding: 5px 11px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.3;
+    color: #667085;
+    cursor: pointer;
+    transition: background .14s ease, color .14s ease;
+}
+#cm-emoji-input-menu .cm-emi-tab:hover { background: rgba(var(--theme-accent-rgb), 0.08); color: #1b2430; }
+#cm-emoji-input-menu .cm-emi-tab:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 1px; }
+#cm-emoji-input-menu .cm-emi-tab.cm-emi-tab-active {
+    color: var(--theme-accent);
+    background: rgba(var(--theme-accent-rgb), 0.12);
+    font-weight: 600;
+}
+
+#cm-emoji-input-menu .cm-emi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
+    gap: 2px;
+}
+#cm-emoji-input-menu .cm-emi-cell {
+    appearance: none;
+    border: none;
+    background: transparent;
+    padding: 0;
+    width: 100%;
+    height: 34px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    line-height: 1;
+    transition: background .12s ease, transform .12s ease;
+}
+#cm-emoji-input-menu .cm-emi-cell:hover { background: rgba(var(--theme-accent-rgb), 0.10); }
+#cm-emoji-input-menu .cm-emi-cell:active { transform: scale(.88); background: rgba(var(--theme-accent-rgb), 0.18); }
+#cm-emoji-input-menu .cm-emi-cell:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: -2px; }
+#cm-emoji-input-menu .cm-emi-cell img {
+    width: 26px;
+    height: 26px;
+    object-fit: contain;
+    display: block;
+    pointer-events: none;
+    image-rendering: auto;
+}
+#cm-emoji-input-menu .cm-emi-empty {
+    grid-column: 1 / -1;
+    padding: 18px 8px;
+    text-align: center;
+    font-size: 12px;
+    color: #9099a6;
+}
+
+/* ---- 待发送表情托盘（输入框上方、输入区内的真图预览，点一下移除） ---- */
+#cm-emoji-pending {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    margin: 0 0 6px;
+    padding: 2px 0;
+    animation: cmEmojiTrayIn 180ms cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes cmEmojiTrayIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: none; }
+}
+#cm-emoji-pending .cm-emoji-pending-item {
+    appearance: none;
+    border: 1px solid rgba(var(--theme-accent-rgb), 0.22);
+    background: rgba(var(--theme-accent-rgb), 0.07);
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: background .12s ease, border-color .12s ease, transform .12s ease;
+}
+#cm-emoji-pending .cm-emoji-pending-item:hover {
+    background: rgba(var(--theme-accent-rgb), 0.16);
+    border-color: rgba(var(--theme-accent-rgb), 0.42);
+}
+#cm-emoji-pending .cm-emoji-pending-item:active { transform: scale(.92); }
+#cm-emoji-pending .cm-emoji-pending-item:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 1px; }
+#cm-emoji-pending .cm-emoji-pending-item img {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    display: block;
+    pointer-events: none;
+}
+
+/* 自定义背景的深色材质下，菜单与托盘仍保持可读的表面色 */
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-emoji-input-menu,
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-emoji-input-menu {
+    background: #20262f;
+    border-color: rgba(255, 255, 255, 0.10);
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-emoji-input-menu .cm-emi-tabs,
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-emoji-input-menu .cm-emi-tabs {
+    background: #20262f;
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-emoji-input-menu .cm-emi-tab,
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-emoji-input-menu .cm-emi-tab { color: #b6c0cc; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-emoji-input-menu .cm-emi-tab:hover,
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-emoji-input-menu .cm-emi-tab:hover { color: #fff; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-emoji-input-menu .cm-emi-tab.cm-emi-tab-active,
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-emoji-input-menu .cm-emi-tab.cm-emi-tab-active { color: #7ee2b8; }
+
+@media (prefers-reduced-motion: reduce) {
+    #cm-emoji-input-menu,
+    #cm-emoji-pending { animation: none !important; }
+    #cm-emoji-input-menu .cm-emi-cell,
+    #cm-emoji-pending .cm-emoji-pending-item { transition: none !important; }
 }

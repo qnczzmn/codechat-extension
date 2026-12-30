@@ -10,7 +10,7 @@
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-2.8.0-2dd4bf?style=for-the-badge&labelColor=0b1215)](https://codechat.com.cn/changelog/)
+[![Version](https://img.shields.io/badge/version-2.8.1-2dd4bf?style=for-the-badge&labelColor=0b1215)](https://codechat.com.cn/changelog/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-5eead4?style=for-the-badge&labelColor=0b1215)](LICENSE)
 [![Manifest](https://img.shields.io/badge/manifest-v3-94a3b8?style=for-the-badge&labelColor=0b1215)](manifest.json)
 

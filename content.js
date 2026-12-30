@@ -8121,7 +8121,8 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             var _nHtml = _cmNoticeHtmlFor(_nSrc, _isMineEl, myUid);
             if (_nHtml) el.insertAdjacentHTML('beforeend', _nHtml);
             if (window.CCShared && typeof window.CCShared.emojiHydrate === 'function') {
-                window.CCShared.emojiHydrate(el.querySelector('.cm-rx-notice') || el);
+                var _nEl = el.querySelector('.cm-rx-notice');
+                if (_nEl) window.CCShared.emojiHydrate(_nEl);
             }
         } catch (eN3) {}
         var old = el.querySelector('.cm-rx-row');
@@ -8138,7 +8139,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 if (_footEl) _footEl.insertAdjacentHTML('beforebegin', html);
                 else el.insertAdjacentHTML('beforeend', html);
             } catch (eI) {}
-            /* 重新绑点击（新节点不会有旧监听） */
+            /* 重新绑点击（新节点不会有旧监听）+ 接上表情本地缓存：
+               reactionsHtml 产出的 <img> 只有 data-cc-emoji / data-cc-emfb 没有 src，
+               必须由 emojiHydrate 填 src，漏了就是空框破图（乐观更新与广播更新都走这里） */
             try {
                 var row = el.querySelector('.cm-rx-row');
                 if (row) {
@@ -8150,6 +8153,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         if (!id) return;
                         _cmSendReaction(scope, mid, id, b.classList.contains('cm-rx-mine'));
                     });
+                    if (window.CCShared && typeof window.CCShared.emojiHydrate === 'function') window.CCShared.emojiHydrate(row);
                 }
             } catch (eB) {}
         }

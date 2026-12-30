@@ -4316,6 +4316,8 @@ _k4CheckPunishment();
                 if (_footEl2) _footEl2.insertAdjacentHTML('beforebegin', html);
                 else el.insertAdjacentHTML('beforeend', html);
             } catch (eI) {}
+            /* 新胶囊行的表情图要重新接本地缓存，否则只有空 <img>（无 src）= 破图空框 */
+            try { _k4HydrateEmoji(el.querySelector('.cm-rx-row')); } catch (eHy2) {}
         }
         /* ★ 2026-12-27 互动提示全量重算（K4 协作 / 社区 / 私聊共用）：先清旧节点，再按最新 reactions 重建。
            isMine 以节点上的 .cm-msg-mine 为准（与 _k4IsMe 渲染时同源）；提示挂在 .cm-msg-foot 之后、.cm-msg 内部。 */
@@ -4325,7 +4327,8 @@ _k4CheckPunishment();
             var _k4MineEl = el.classList.contains('cm-msg-mine');
             var _k4N = _k4NoticeHtml({ id: mid, reactions: reactions }, _k4MineEl, myUid);
             if (_k4N) el.insertAdjacentHTML('beforeend', _k4N);
-            _k4HydrateEmoji(el.querySelector('.cm-rx-notice') || el);
+            var _k4NEl = el.querySelector('.cm-rx-notice');
+            if (_k4NEl) _k4HydrateEmoji(_k4NEl);
         } catch (eN3K) {}
     }
     window._k4ApplyReactions = _k4ApplyReactions;

@@ -222,6 +222,7 @@ try {
                 e.preventDefault(); e.stopPropagation();
                 var ban = document.getElementById('cm-update-banner');
                 if (ban) ban.style.display = 'none';
+                try { chrome.storage.local.remove('cm_pending_update'); } catch (eClr) {}
                 return;
             }
             var ca = t.closest('[data-cc-close-about]');

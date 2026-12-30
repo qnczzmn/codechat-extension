@@ -5686,7 +5686,7 @@ function _handleVersionData(data, srcName) {
         /* ★ dev365：服务器版本【比本机低】时绝不提示 —— 那是降级，不是更新。
            这一条是「2.7.1.1 用户被提示升级到 2.7.1」的根因修复。 */
         if (cmp < 0) {
-            try { chrome.storage.local.remove('cm_important_update', function(){}); } catch(e){}
+            try { chrome.storage.local.remove(['cm_important_update', 'cm_pending_update'], function(){}); } catch(e){}
             return;
         }
         var forceNotify = data.forceNotify === true;
@@ -5696,8 +5696,8 @@ function _handleVersionData(data, srcName) {
             forceNotify = false;
         }
         if (!hasUpdate && !forceNotify) {
-            // 版本已最新，清除残留的更新提示
-            try { chrome.storage.local.remove('cm_important_update', function(){}); } catch(e){}
+            // 版本已最新，清除残留的更新提示（含 7 天有效期的待提示快照）
+            try { chrome.storage.local.remove(['cm_important_update', 'cm_pending_update'], function(){}); } catch(e){}
             return;
         }
         /* ★ dev372：浏览器自己管更新时，扩展【不再弹横幅】。

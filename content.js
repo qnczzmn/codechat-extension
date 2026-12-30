@@ -3233,7 +3233,8 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         /* ★★★ 2026-11-08：版本探针——用于确认页面实际注入的代码版本（Chrome 对 unpacked 扩展的文件缓存排查） */
         try { chatContainer.setAttribute('data-build', 'cc333'); } catch (e0) {}
         // 动态读 manifest 版本号,杜绝硬编码
-        var EXT_VERSION_LABEL = 'v' + ((chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '0');
+        var _ccMan = (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest()) || {};
+        var EXT_VERSION_LABEL = 'v' + (_ccMan.version_name || _ccMan.version || '0');
         chatContainer.innerHTML = ccStripInlineAttrs(
             '<div id="cm-chat-header">' +
             ' <span>CodeChat <span id="cm-version-badge" style="font-size:9.6px;opacity:0.4;font-weight:400;">' + EXT_VERSION_LABEL + '</span> <span id="cm-ws-dot" title="连接中…" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#f0ad4e;margin-left:4px;vertical-align:middle;transition:background .3s;"></span></span>' +

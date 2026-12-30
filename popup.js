@@ -817,7 +817,8 @@
 
     // ===== 版本号（动态读取 manifest，杜绝硬编码） =====
     try {
-        var curVer = 'v' + chrome.runtime.getManifest().version;
+        var _pv = chrome.runtime.getManifest();
+        var curVer = 'v' + (_pv.version_name || _pv.version);
         var popVerEl = document.getElementById('pop-version');
         if (popVerEl) popVerEl.textContent = curVer;
         var aboutVerEl = document.getElementById('about-version');

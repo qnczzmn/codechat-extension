@@ -1443,6 +1443,39 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     display: block;
 }
 #cm-chat-input:focus { border-color: var(--theme-accent); }
+/* ★ 2026-12-30：输入框富文本化（contenteditable），表情以真图内联显示 */
+#cm-chat-input[data-cc-rich="1"] {
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    cursor: text;
+}
+#cm-chat-input[data-cc-rich="1"]:empty::before {
+    content: attr(data-placeholder);
+    color: #9aa3af;
+    pointer-events: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+}
+#cm-chat-input[data-cc-rich="1"] img.cm-input-emoji {
+    width: 22px;
+    height: 22px;
+    vertical-align: -5px;
+    margin: 0 1px;
+    display: inline-block;
+    object-fit: contain;
+    user-select: none;
+    -webkit-user-drag: none;
+}
+#cm-chat-input.cm-input-disabled {
+    opacity: .6;
+    cursor: not-allowed;
+}
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] #cm-chat-input[data-cc-rich="1"]:empty::before { color: #6b7581; }
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-chat-input[data-cc-rich="1"]:empty::before,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-chat-input[data-cc-rich="1"]:empty::before { color: rgba(255,255,255,0.92); }
 
 /* ★ 用户菜单 */
 .cm-menu-btn {
@@ -4127,6 +4160,16 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     font-size: 12px;
     color: #9099a6;
 }
+/* 展开全量表情时的素材版权标注：列表末尾的次要行，不做吸底条 */
+#cm-msg-ctx .cm-rx-credit {
+    grid-column: 1 / -1;
+    padding: 4px 0 2px;
+    font-size: 10.5px;
+    line-height: 1.35;
+    text-align: center;
+    color: #9aa3af;
+    user-select: none;
+}
 /* 滚动条收干净，跟浮层整体调性一致 */
 #cm-msg-ctx .cm-rx-more-panel::-webkit-scrollbar { width: 6px; }
 #cm-msg-ctx .cm-rx-more-panel::-webkit-scrollbar-thumb {
@@ -4889,6 +4932,16 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     font-size: 12px;
     color: #9099a6;
 }
+/* 素材版权标注：列表末尾的次要行（随列表滚动，不做吸底/底色条） */
+#cm-emoji-input-menu .cm-emi-credit {
+    grid-column: 1 / -1;
+    padding: 4px 0 2px;
+    font-size: 10.5px;
+    line-height: 1.35;
+    text-align: center;
+    color: #9aa3af;
+    user-select: none;
+}
 
 /* ---- 待发送表情托盘（输入框上方、输入区内的真图预览，点一下移除） ---- */
 #cm-emoji-pending {
@@ -4950,6 +5003,10 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
 #cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-emoji-input-menu .cm-emi-tab:hover { color: #fff; }
 #cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-emoji-input-menu .cm-emi-tab.cm-emi-tab-active,
 #cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-emoji-input-menu .cm-emi-tab.cm-emi-tab-active { color: #7ee2b8; }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-emoji-input-menu .cm-emi-credit,
+#cm-chat-window[data-custom-bg="1"]:not([data-bg-tone]) #cm-emoji-input-menu .cm-emi-credit {
+    color: #7f8b99;
+}
 
 @media (prefers-reduced-motion: reduce) {
     #cm-emoji-input-menu,
@@ -4957,3 +5014,47 @@ body.cm-multi-on .cm-msg-bubble { user-select: none; }
     #cm-emoji-input-menu .cm-emi-cell,
     #cm-emoji-pending .cm-emoji-pending-item { transition: none !important; }
 }
+
+/* ★ 2026-12-30：删除确认小弹窗 */
+.cm-confirm-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483647;
+    background: rgba(15, 23, 42, 0.32);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    animation: cmConfirmFade .14s ease both;
+}
+.cm-confirm-card {
+    width: min(272px, calc(100vw - 40px));
+    background: #fff;
+    color: #1f2733;
+    border-radius: 14px;
+    padding: 16px 16px 12px;
+    box-shadow: 0 18px 48px rgba(15, 23, 42, .24), 0 2px 8px rgba(15, 23, 42, .12);
+    font-family: inherit;
+    animation: cmConfirmPop .18s cubic-bezier(.2, .9, .3, 1.2) both;
+}
+.cm-confirm-title { font-size: 14px; font-weight: 600; line-height: 1.4; }
+.cm-confirm-msg { margin-top: 6px; font-size: 12.5px; line-height: 1.55; color: #667085; }
+.cm-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.cm-confirm-btn {
+    appearance: none;
+    border: 0;
+    border-radius: 9px;
+    padding: 7px 14px;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: background .14s ease, transform .1s ease;
+}
+.cm-confirm-btn:active { transform: scale(.97); }
+.cm-confirm-cancel { background: #eef1f5; color: #475467; }
+.cm-confirm-cancel:hover { background: #e4e8ee; }
+.cm-confirm-ok { background: #e5484d; color: #fff; }
+.cm-confirm-ok:hover { background: #d93d42; }
+@keyframes cmConfirmFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cmConfirmPop { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }

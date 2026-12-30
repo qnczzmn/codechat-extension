@@ -346,6 +346,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     function _ccAvatarUrl(u) {
         var s = String(u || '');
         if (!s) return '';
+        /* ★ 2026-12-30：服务端 _fwdSafeAvatar 会把 pickcat 头像规范化成相对路径
+           /api/cc/avatar-proxy?url=...，之前落到下方 charAt(0)==='/' 被清空成 '' → 破图。 */
+        if (s.indexOf('/api/cc/avatar-proxy') === 0) return CC_API + s.slice('/api'.length);
+        if (s.indexOf(_CC_SITE + '/api/cc/avatar-proxy') === 0) return CC_API + s.slice((_CC_SITE + '/api').length);
         if (s.indexOf('https://pickcat.dao3.fun/api/v1/') === 0) {
             return CC_API + '/cc/avatar-proxy?url=' + encodeURIComponent(s.slice('https://pickcat.dao3.fun'.length));
         }
@@ -599,7 +603,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
        颜色 = --theme-accent（跟随面板主题）；pointer-events:none 不挡输入；
        prefers-reduced-motion 时不跑动画，静态轮廓 + 定时消失。 */
     var _cmCooldownUntil = 0;
+    var _cmCooldownTotal = 0;
     var _cmCooldownRingTimer = null;
+    var _cmCooldownRaf = 0;
     function _cmInCooldown() { return Date.now() < _cmCooldownUntil; }
 
     function _cmRemoveRing() {
@@ -607,82 +613,115 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             var el = document.getElementById('cm-cooldown-ring');
             if (el && el.remove) el.remove();
         } catch (e) {}
-        if (_cmCooldownRingTimer) { clearInterval(_cmCooldownRingTimer); _cmCooldownRingTimer = null; }
+        if (_cmCooldownRingTimer) { clearTimeout(_cmCooldownRingTimer); _cmCooldownRingTimer = null; }
+        if (_cmCooldownRaf) { try { cancelAnimationFrame(_cmCooldownRaf); } catch (e2) {} _cmCooldownRaf = 0; }
     }
 
     function _cmStartCooldown(ms) {
         var total = Number(ms) > 0 ? Number(ms) : 2000;
+        _cmCooldownTotal = total;
         _cmCooldownUntil = Date.now() + total;
-        _cmShowRing(total);
+        _cmShowRing(total, 0);
     }
 
-    function _cmShowRing(total) {
+    /* 从无到有：pathLength=100，offset 100（全空）→ 0（整圈），
+       用手写 rAF 逐帧改 attribute，不依赖 WAAPI 对 SVG 属性的插值。 */
+    function _cmShowRing(total, elapsed) {
         try {
-            /* ★ 基准 = 「按Enter发送消息」那个 textarea 本身，
-               不是整个输入区（那样会把表情/图片按钮一起圈进去）。 */
-            var area = document.getElementById('cm-chat-input') ||
-                       document.getElementById('cm-chat-input-area');
-            if (!area) return;
+            var input = document.getElementById('cm-chat-input');
+            var host = document.getElementById('cm-chat-input-area') ||
+                       (input && input.parentNode) ||
+                       document.getElementById('cm-chat-input-wrap');
+            if (!input || !host) return;
 
             _cmRemoveRing();
+            elapsed = Math.max(0, Math.min(Number(elapsed) || 0, total));
+            var remain = Math.max(0, total - elapsed);
 
-            /* 定位基准：必须有非 static 定位 */
-            var cs = window.getComputedStyle(area);
-            if (cs.position === 'static') area.style.position = 'relative';
+            var hs = window.getComputedStyle(host);
+            if (hs.position === 'static') host.style.position = 'relative';
+
+            var ir = input.getBoundingClientRect();
+            var hr = host.getBoundingClientRect();
+            if (!ir.width || !ir.height) return;
+            var left = ir.left - hr.left - (host.clientLeft || 0);
+            var top = ir.top - hr.top - (host.clientTop || 0);
+            var w = ir.width, h = ir.height;
 
             var reduced = false;
             try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e0) {}
 
             var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             svg.id = 'cm-cooldown-ring';
-            svg.style.cssText = 'position:absolute;inset:-2px;width:calc(100% + 4px);height:calc(100% + 4px);' +
-                'pointer-events:none;z-index:5;overflow:visible;';
+            svg.setAttribute('aria-hidden', 'true');
+            svg.style.cssText = 'position:absolute;left:' + (left - 1) + 'px;top:' + (top - 1) + 'px;' +
+                'width:' + (w + 2) + 'px;height:' + (h + 2) + 'px;' +
+                'pointer-events:none;z-index:5;overflow:visible;display:block;';
 
             var rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-            var w = area.offsetWidth + 4, h = area.offsetHeight + 4;
-            rect.setAttribute('x', '1');
-            rect.setAttribute('y', '1');
-            rect.setAttribute('width', Math.max(10, w - 2));
-            rect.setAttribute('height', Math.max(10, h - 2));
-            /* 圆角取输入框真实值，贴合轮廓 */
-            var _rad = parseInt(window.getComputedStyle(area).borderRadius, 10);
-            if (!isFinite(_rad) || _rad < 0) _rad = 22;
-            rect.setAttribute('rx', String(_rad + 1));
-            rect.setAttribute('ry', String(_rad + 1));
-            rect.setAttribute('pathLength', '100'); /* 归一：进度计算与尺寸无关 */
+            var _rad = parseFloat(window.getComputedStyle(input).borderRadius);
+            if (!isFinite(_rad) || _rad < 0) _rad = 20;
+            rect.setAttribute('x', '2');
+            rect.setAttribute('y', '2');
+            rect.setAttribute('width', Math.max(4, w - 2));
+            rect.setAttribute('height', Math.max(4, h - 2));
+            rect.setAttribute('rx', String(Math.max(2, _rad - 1)));
+            rect.setAttribute('ry', String(Math.max(2, _rad - 1)));
+            rect.setAttribute('pathLength', '100');
             rect.setAttribute('fill', 'none');
             rect.setAttribute('stroke', 'var(--theme-accent, #0071e3)');
             rect.setAttribute('stroke-width', '2.5');
             rect.setAttribute('stroke-linecap', 'round');
-            rect.setAttribute('stroke-dasharray', '100');
-            /* 起点：右上角附近，顺时针流走 */
-            rect.setAttribute('stroke-dashoffset', '25');
+            rect.setAttribute('stroke-dasharray', '100 100');
+            var startOffset = reduced ? 0 : (100 * (1 - elapsed / total));
+            rect.setAttribute('stroke-dashoffset', String(startOffset));
             svg.appendChild(rect);
-            area.appendChild(svg);
+            host.appendChild(svg);
 
-            if (reduced) {
-                /* 减少动态：静态轮廓，定时消失 */
-                _cmCooldownRingTimer = setTimeout(function () { _cmRemoveRing(); }, total);
+            if (reduced || remain <= 0) {
+                rect.setAttribute('stroke-dashoffset', '0');
+                _cmCooldownRingTimer = setTimeout(function () { _cmRemoveRing(); }, remain);
                 return;
             }
 
-            /* 顺时针：offset 25 → 125（一圈） */
-            var anim = rect.animate(
-                [{ strokeDashoffset: 25 }, { strokeDashoffset: 125 }],
-                { duration: total, easing: 'linear', fill: 'forwards' }
-            );
-            anim.onfinish = function () { _cmRemoveRing(); };
-            anim.onerror = function () { _cmRemoveRing(); };
-
-            /* 兜底：万一动画事件丢失，靠定时器移除 */
-            _cmCooldownRingTimer = setTimeout(function () { _cmRemoveRing(); }, total + 300);
+            var startAt = performance.now() - elapsed;
+            function tick(now) {
+                if (!svg.isConnected) return;
+                var p = Math.max(0, Math.min(1, (now - startAt) / total));
+                rect.setAttribute('stroke-dashoffset', String(100 * (1 - p)));
+                if (p < 1) {
+                    _cmCooldownRaf = requestAnimationFrame(tick);
+                } else {
+                    _cmRemoveRing();
+                }
+            }
+            _cmCooldownRaf = requestAnimationFrame(tick);
+            _cmCooldownRingTimer = setTimeout(function () { _cmRemoveRing(); }, remain + 500);
         } catch (e) {
             /* 任何异常都不影响发送本身 */
         }
     }
 
+    /* 冷却中再次按 Enter：只做提示脉冲，不重置冷却、不重画进度 */
     function _cmShowCooldown(retryAfter) {
-        _cmStartCooldown(retryAfter > 0 ? retryAfter * 1000 : 2000);
+        if (Number(retryAfter) > 0) {
+            var total = Number(retryAfter) * 1000;
+            _cmCooldownTotal = total;
+            _cmCooldownUntil = Date.now() + total;
+        }
+        var remain = _cmCooldownUntil - Date.now();
+        if (remain <= 0) return;
+        if (!document.getElementById('cm-cooldown-ring')) {
+            var total2 = _cmCooldownTotal > 0 ? _cmCooldownTotal : 2000;
+            _cmShowRing(total2, Math.max(0, total2 - remain));
+            return;
+        }
+        try {
+            var ring = document.getElementById('cm-cooldown-ring');
+            if (ring && ring.animate) {
+                ring.animate([{ opacity: 1 }, { opacity: 0.45 }, { opacity: 1 }], { duration: 260, easing: 'ease' });
+            }
+        } catch (e) {}
     }
 
     /* ══ 多图渲染（挂 window，跨 IIFE 可用；见 chat 发送与渲染两处调用）══ */
@@ -1098,8 +1137,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 if (_safeFn && _avRaw) avSafe = _safeFn(_ccAvatarUrl(_avRaw));
             } catch (eAv) { avSafe = ''; }
             var avHtml = avSafe
-                ? '<img src="' + _e(avSafe) + '" alt="" loading="lazy" referrerpolicy="no-referrer" ' +
-                  'onerror="this.style.display=\'none\';this.parentNode.classList.add(\'cm-fwd-noav\');this.parentNode.querySelector(\'.cm-fwd-avph\').style.display=\'block\'">'
+                ? '<img src="' + _e(avSafe) + '" alt="" loading="lazy" referrerpolicy="no-referrer" data-cc-fwdav="1">'
                 : '';
 
             /* 快照直接随卡片带在 data 上：点开详情不依赖消息池回收（切会话/刷新后仍可看），
@@ -2006,7 +2044,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 var _clean = (_dmSessions[uid].messages || []).filter(function(m) {
                     if (!_ccMsgIsDM(m)) return false;
                     if (typeof m.toMe === 'boolean' || typeof m.fromMe === 'boolean') return _ccDMIsMine(m);
-                    return _ccIsLocalOptimistic(m);
+                    return _ccIsLocalOptimistic(m) && !_cmLocalDeleted(m);
                 });
                 data[uid] = { messages: _clean.slice(-100), unread: 0, readUpTo: _dmSessions[uid].readUpTo || '' };
             });
@@ -2085,10 +2123,181 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     //   用户反馈：长消息要改的时候特别难受，输入框只有一行。不是固定放大，是按字数自适应。
     // ★ 2026-09-21：输入框（textarea）随内容自动长高——空着 1 行，最多 6 行。
     //   坑：Chrome 算 scrollHeight 时会把「换行的占位文字」也算进去 → 不特判空值就会默认撑成两行（很丑）。
+    /* ★ 2026-12-30：输入框从 <textarea> 升级为 contenteditable 富文本（仅社区/PICKCAT 面板）：
+       选中的表情以真图 <img data-cc-emoji> 内联出现在光标处；对外仍伪装成 textarea：
+       · el.value 读写 —— 序列化/反序列化为 [[qNN]] 标记文本（草稿、@提及、发送逻辑零改动）
+       · el.placeholder / el.disabled —— 映射到 data-placeholder / contenteditable */
+    function _ccRichSerialize(el) {
+        var out = '';
+        if (!el) return out;
+        var nodes = el.childNodes;
+        for (var i = 0; i < nodes.length; i++) {
+            var n = nodes[i];
+            if (n.nodeType === 3) {
+                out += n.nodeValue || '';
+            } else if (n.nodeType === 1) {
+                var tag = n.tagName;
+                if (tag === 'IMG' && n.getAttribute('data-cc-emoji')) {
+                    out += '[[' + n.getAttribute('data-cc-emoji') + ']]';
+                } else if (tag === 'BR') {
+                    out += '\n';
+                } else if (tag === 'DIV' || tag === 'P') {
+                    if (out && out.charAt(out.length - 1) !== '\n') out += '\n';
+                    out += _ccRichSerialize(n);
+                } else {
+                    out += _ccRichSerialize(n);
+                }
+            }
+        }
+        return out;
+    }
+    function _ccRichFocusEnd(el) {
+        try {
+            el.focus();
+            var r = document.createRange();
+            r.selectNodeContents(el);
+            r.collapse(false);
+            var s = window.getSelection();
+            s.removeAllRanges();
+            s.addRange(r);
+        } catch (e) {}
+    }
+    function _ccRichNotify(el) {
+        try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+    }
+    function _ccRichInsertText(el, txt) {
+        txt = String(txt == null ? '' : txt);
+        if (!txt) return;
+        try {
+            el.focus();
+            var sel = window.getSelection();
+            var range = null;
+            if (sel && sel.rangeCount) {
+                var r0 = sel.getRangeAt(0);
+                if (el.contains(r0.commonAncestorContainer)) range = r0;
+            }
+            if (!range && el.__ccLastRange && el.contains(el.__ccLastRange.commonAncestorContainer)) {
+                range = el.__ccLastRange;
+            }
+            if (!range) {
+                range = document.createRange();
+                range.selectNodeContents(el);
+                range.collapse(false);
+            } else {
+                range.deleteContents();
+            }
+            var node = document.createTextNode(txt);
+            range.insertNode(node);
+            var after = document.createRange();
+            after.setStart(node, node.nodeValue.length);
+            after.collapse(true);
+            if (sel) { sel.removeAllRanges(); sel.addRange(after); }
+            _ccRichNotify(el);
+        } catch (e) {}
+    }
+    function _ccRichSetValue(el, v) {
+        var s = String(v == null ? '' : v);
+        el.innerHTML = '';
+        if (!s) return;
+        var re = /\[\[(q\d{1,4})\]\]/g, last = 0, m;
+        var frag = document.createDocumentFragment();
+        while ((m = re.exec(s))) {
+            if (m.index > last) frag.appendChild(document.createTextNode(s.slice(last, m.index)));
+            var q = m[1];
+            var img = null;
+            try {
+                if (window.CCShared && typeof window.CCShared.emojiUrl === 'function' && window.CCShared.emojiUrl(q)) {
+                    img = document.createElement('img');
+                    img.className = 'cm-input-emoji';
+                    img.setAttribute('data-cc-emoji', q);
+                    img.setAttribute('data-cc-emfb', window.CCShared.emojiUrl(q));
+                    img.setAttribute('data-cc-imgfb', 'remove');
+                    var lb = (window.CCShared.emojiLabel ? window.CCShared.emojiLabel(q) : q);
+                    img.setAttribute('alt', lb);
+                    img.setAttribute('title', lb);
+                    img.setAttribute('contenteditable', 'false');
+                    img.setAttribute('draggable', 'false');
+                    img.setAttribute('width', '22');
+                    img.setAttribute('height', '22');
+                }
+            } catch (eI) { img = null; }
+            if (img) frag.appendChild(img); else frag.appendChild(document.createTextNode(m[0]));
+            last = m.index + m[0].length;
+        }
+        if (last < s.length) frag.appendChild(document.createTextNode(s.slice(last)));
+        el.appendChild(frag);
+        try { if (window.CCShared && typeof window.CCShared.emojiHydrate === 'function') window.CCShared.emojiHydrate(el); } catch (eH) {}
+    }
+    function _ccInitRichInput(el) {
+        if (!el || el.getAttribute('data-cc-rich') !== '1' || el.__ccRichReady) return;
+        el.__ccRichReady = true;
+        try {
+            Object.defineProperty(el, 'value', {
+                configurable: true,
+                get: function () { return _ccRichSerialize(el); },
+                set: function (v) { _ccRichSetValue(el, v); }
+            });
+            Object.defineProperty(el, 'placeholder', {
+                configurable: true,
+                get: function () { return el.getAttribute('data-placeholder') || ''; },
+                set: function (v) { el.setAttribute('data-placeholder', String(v == null ? '' : v)); }
+            });
+            Object.defineProperty(el, 'disabled', {
+                configurable: true,
+                get: function () { return el.getAttribute('contenteditable') === 'false'; },
+                set: function (v) {
+                    el.setAttribute('contenteditable', v ? 'false' : 'true');
+                    if (v) el.classList.add('cm-input-disabled'); else el.classList.remove('cm-input-disabled');
+                }
+            });
+        } catch (e) {}
+        /* 记住输入框里最后的光标位置：点表情按钮时焦点会挪走，选中表情要插回原光标处 */
+        try {
+            document.addEventListener('selectionchange', function () {
+                var sel = window.getSelection();
+                if (!sel || !sel.rangeCount) return;
+                var r = sel.getRangeAt(0);
+                if (el.contains(r.commonAncestorContainer)) el.__ccLastRange = r.cloneRange();
+            });
+        } catch (eSC) {}
+        /* 清空后浏览器常残留 <br>/<div>，会让 :empty 占位失效 —— 统一清干净 */
+        el.addEventListener('input', function () {
+            try {
+                if (!_ccRichSerialize(el) && el.innerHTML !== '') {
+                    el.innerHTML = '';
+                    _ccRichFocusEnd(el);
+                }
+            } catch (e0) {}
+        });
+        /* 粘贴：只收纯文本，避免把页面富文本样式带进输入框（图片粘贴由输入区捕获处理） */
+        el.addEventListener('paste', function (e) {
+            if (e.defaultPrevented) return;
+            var cb = e.clipboardData || window.clipboardData;
+            if (!cb) return;
+            var txt = '';
+            try { txt = cb.getData('text/plain') || ''; } catch (e1) {}
+            e.preventDefault();
+            if (txt) _ccRichInsertText(el, txt);
+        });
+    }
     function _cmGrowInput() {
         try {
             var el = document.getElementById('cm-chat-input');
-            if (!el || el.tagName !== 'TEXTAREA') return;
+            if (!el) return;
+            if (el.getAttribute && el.getAttribute('data-cc-rich') === '1') {
+                var has = _ccRichSerialize(el).length > 0;
+                if (!has) {
+                    el.style.height = '';
+                    el.style.overflowY = 'hidden';
+                    return;
+                }
+                el.style.height = 'auto';
+                var hr = Math.min(el.scrollHeight, 132);
+                el.style.height = hr + 'px';
+                el.style.overflowY = (el.scrollHeight > 132) ? 'auto' : 'hidden';
+                return;
+            }
+            if (el.tagName !== 'TEXTAREA') return;
             if (!el.value) {
                 el.style.height = '';
                 el.style.overflowY = 'hidden';
@@ -3096,7 +3305,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             ' <div id="cm-chat-input-wrap">' +
             ' <button id="cm-emoji-btn" type="button" title="表情" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><line x1="9" y1="9" x2="9.01" y2="9"></line><line x1="15" y1="9" x2="15.01" y2="9"></line></svg></button>' +
              ' <button id="cm-plus-btn" type="button" title="更多功能" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></button>' +
-            ' <textarea id="cm-chat-input" rows="1" placeholder="按Enter发送消息（最长2000字）" title="Enter 发送，Shift+Enter 换行（最长 2000 字）" maxlength="2000"></textarea>' +
+            ' <div id="cm-chat-input" class="cm-rich-input" contenteditable="true" role="textbox" aria-multiline="true" spellcheck="false" data-cc-rich="1" data-placeholder="按Enter发送消息（最长2000字）" title="Enter 发送，Shift+Enter 换行（最长 2000 字）"></div>' +
             ' <input type="file" id="cm-image-input" accept="image/*" multiple style="display:none;">' +
             ' <input type="file" id="cm-file-input" style="display:none;">' +
             ' </div>' +
@@ -3167,7 +3376,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 if (!el || el.tagName !== 'IMG') return;
                 var cls = String(el.className || '');
                 /* 只处理列表头像；消息头像 cm-msg-avatar 自带 fallback，排除避免冲突 */
-                if (!/cm-online-avatar|cc-face-small|cm-au-avatar/.test(cls)) return;
+                if (!/cm-online-avatar|cc-face-small|cm-au-avatar|cm-msg-avatar/.test(cls)) return;
                 if (el.getAttribute('data-av-fallback') === '1') return;
                 el.setAttribute('data-av-fallback', '1');
                 /* 从最近的列表项/消息里取昵称首字母 */
@@ -3175,11 +3384,11 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 var host = el.closest('[data-uname],[data-unick],.cm-online-item,.cm-au-item,.cm-msg-row') || el.parentNode;
                 if (host) {
                     var nm = host.getAttribute && (host.getAttribute('data-uname') || host.getAttribute('data-unick'));
-                    if (!nm) { var nEl = host.querySelector && host.querySelector('.cm-online-name,.cm-au-name'); nm = nEl && nEl.textContent; }
+                    if (!nm) { var nEl = host.querySelector && host.querySelector('.cm-online-name,.cm-au-name,.cm-msg-nick'); nm = nEl && nEl.textContent; }
                     letter = String(nm || '?').trim().charAt(0) || '?';
                 }
                 var sp = document.createElement('span');
-                sp.className = 'cm-online-avatar-f';
+                sp.className = /cm-msg-avatar/.test(cls) ? 'cm-msg-avatar-fallback' : 'cm-online-avatar-f';
                 if (/cc-face-small/.test(cls)) {
                     /* dev343：继承原图实际尺寸，避免全部用户小头像(12px)失败后变回16px */
                     var _w = parseInt(el.style.width, 10) || 16;
@@ -3599,6 +3808,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
 
         // === 输入框: 发送 + @检测 + 粘贴图片 ===
         var input = document.getElementById('cm-chat-input');
+        _ccInitRichInput(input);
         // ★ 2026-09-19：草稿——输入即存（防抖 600ms）+ 每 10 秒自动存一次 + 打开面板时恢复
         (function initDrafts() {
             var _t = null;
@@ -3655,6 +3865,11 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 }
                 if (e.key === 'Escape') { _closeMentionPanel(); return; }
             }
+            if (e.key === 'Enter' && e.shiftKey && input && input.getAttribute && input.getAttribute('data-cc-rich') === '1') {
+                e.preventDefault();
+                _ccRichInsertText(input, '\n');
+                return;
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
                 /* ★ 2026-12-26 修 bug（tabbit 实测 A/B）：抽屉打开时按 Enter 会把消息发出去。
                    原先只挡了 @ 面板（_mentionOpen），完全没判断「+」抽屉是否展开。
@@ -3673,7 +3888,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                    真正的保障在这里 + 服务端（两边一致，谁看到的都一样）。 */
                 var text = input.value.trim();
                 if (text.length > 2000) {
-                    text = text.slice(0, 2000);
+                    text = text.slice(0, 2000).replace(/\[\[(?:q\d{0,3})?$/, '');
                     input.value = text;
                     showToast('消息最长 2000 字，已自动截断');
                 }
@@ -3698,7 +3913,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                    脱敏会改写文本（傻逼→***），不能靠 text 精确相等去重。 */
                 try {
                     window.__ccLastSent = window.__ccLastSent || [];
-                    window.__ccLastSent.push({ at: Date.now(), text: String(text || '') });
+                    window.__ccLastSent.push({ at: Date.now(), text: String(text || ''), cid: String(_cmCmid) });
                     if (window.__ccLastSent.length > 8) window.__ccLastSent.shift();
                 } catch (eLS) {}
                 /* ★ 本地先脱敏：与服务端显示一致，避免「原文 + ***」两条并存 */
@@ -3711,7 +3926,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                 if (_activeDMUserId) {
                     _local.to = _activeDMUserId;
                     _addDMMessage(_local);
-                    sendDMMessage(_activeDMUserId, _sendText, '', _cmQuote, _cmPendingFile);
+                    sendDMMessage(_activeDMUserId, _sendText, '', _cmQuote, _cmPendingFile, _cmCmid);
                     _cmPendingFile = null;
                     _cmRenderPending();
                     if (window.CCShared && typeof window.CCShared.emojiPendingClear === 'function') window.CCShared.emojiPendingClear();
@@ -3999,8 +4214,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         // 乐观更新：先在本地立即追加图片消息，WS 回来时按 image url 去重/合并
                         var _self = currentUser || { id: '', nickname: '我', avatar: '' };
                         var _myAvImg = _ccMyAvatarNow();
+                        var _imgCmid = 'cm_' + Date.now() + '_' + Math.random().toString(36).substr(2,7);
                         var _localMsg = {
                             id: 'local_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+                            clientMessageId: _imgCmid,
                             senderId: _self.id,
                             senderName: _self.nickname || '我',
                             senderAvatar: _myAvImg || _self.avatar || '',
@@ -4018,12 +4235,12 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         }
                         // 实际发送
                         if (_activeDMUserId) {
-                            sendDMMessage(_activeDMUserId, '', _url, _cmQuote);
+                            sendDMMessage(_activeDMUserId, '', _url, _cmQuote, null, _imgCmid);
                             _cmClearQuote();
                         } else {
                             try {
                                 if (!_ccCanSend()) return;
-                                chrome.runtime.sendMessage({ type: 'send_chat', text: '', image: _url, quote: _cmQuote, senderAvatar: _ccMyAvatarNow() || (currentUser && currentUser.avatar) || '' }, function(resp) {
+                                chrome.runtime.sendMessage({ type: 'send_chat', text: '', image: _url, quote: _cmQuote, clientMessageId: _imgCmid, senderAvatar: _ccMyAvatarNow() || (currentUser && currentUser.avatar) || '' }, function(resp) {
                                     if (resp && !resp.success) showToast('发送失败: ' + ((resp && (resp.msg || resp.error)) || '未知原因'));
                                 });
                                 _cmClearQuote();
@@ -6814,7 +7031,13 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     }
 
     function _moveCursorToEnd(el) {
-        try { var v = el.value; el.value = ''; el.value = v; el.setSelectionRange(v.length, v.length); } catch(e) {}
+        try {
+            if (el && el.getAttribute && el.getAttribute('data-cc-rich') === '1') {
+                _ccRichFocusEnd(el);
+                return;
+            }
+            var v = el.value; el.value = ''; el.value = v; el.setSelectionRange(v.length, v.length);
+        } catch(e) {}
     }
 
     // 输入 @ 时自动弹出面板
@@ -7380,8 +7603,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         var block = blockOrJson;
         if (typeof blockOrJson === 'string') { try { block = JSON.parse(blockOrJson); } catch (eP) { block = null; } }
         var _myAvBlock = _ccMyAvatarNow();
+        var _blkCmid = 'cm_' + Date.now() + '_' + Math.random().toString(36).substr(2,7);
         var _local = {
             id: 'local_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+            clientMessageId: _blkCmid,
             senderId: currentUser.id, senderName: currentUser.nickname || '我',
             senderAvatar: _myAvBlock || currentUser.avatar || '', text: label, block: block,
             time: Date.now(), isMine: true, _localTs: Date.now(), to: _activeDMUserId
@@ -7393,7 +7618,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             var _bsD = null;
             if (block) { try { _bsD = JSON.stringify(block); } catch (eS) { _bsD = null; } }
             if (_bsD && _bsD.length > 1600000) { showToast('积木太大了（约 ' + Math.round(_bsD.length / 1024) + 'KB），请拆成几段'); return true; }
-            chrome.runtime.sendMessage({ type: 'send_dm', text: label || '', image: '', to: _activeDMUserId, quote: null, blockJson: _bsD, fromPickcat: IS_PICKCAT, senderAvatar: _myAvBlock || (currentUser && currentUser.avatar) || '' }, function (resp) {
+            chrome.runtime.sendMessage({ type: 'send_dm', text: label || '', image: '', to: _activeDMUserId, quote: null, blockJson: _bsD, clientMessageId: _blkCmid, fromPickcat: IS_PICKCAT, senderAvatar: _myAvBlock || (currentUser && currentUser.avatar) || '' }, function (resp) {
                 if (resp && resp.success) { if (resp.queued) showToast('网络断开，积木已加入队列'); }
                 else {
                     var why = '';
@@ -7406,12 +7631,14 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         return true;
     };
 
-    function sendDMMessage(toUserId, text, image, quote, file) {
+    function sendDMMessage(toUserId, text, image, quote, file, clientMessageId) {
         if (!currentUser) return;
         if (!text && !image && !(file && file.id)) return;
         try {
             if (!_ccCanSend()) return;
-            chrome.runtime.sendMessage({ type: 'send_dm', text: text || '', image: image || '', file: (file && file.id) ? { id: String(file.id) } : null, to: toUserId, quote: quote || null, fromPickcat: IS_PICKCAT, senderAvatar: _ccMyAvatarNow() || (currentUser && currentUser.avatar) || '' }, function(resp) {
+            var _dmPayload = { type: 'send_dm', text: text || '', image: image || '', file: (file && file.id) ? { id: String(file.id) } : null, to: toUserId, quote: quote || null, fromPickcat: IS_PICKCAT, senderAvatar: _ccMyAvatarNow() || (currentUser && currentUser.avatar) || '' };
+            if (clientMessageId) _dmPayload.clientMessageId = String(clientMessageId);
+            chrome.runtime.sendMessage(_dmPayload, function(resp) {
                 if (resp && resp.success) {
                     if (resp.queued) showToast('网络断开，消息已加入队列');
                 } else {
@@ -7591,6 +7818,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         /* ★★★★★ 2026-12-27 隐私最后一道硬边界：公共频道渲染入口绝不接受带 to 的私聊消息，
            无论调用方是谁、currentUser 是否就绪。命中直接丢弃，不进 DOM、不登记。 */
         if (_ccMsgIsDM(msg)) return;
+        if (_cmLocalDeleted(msg)) return;
         /* ★ 2026-12-26 消息对象登记：只要这条消息画到了公共频道，就把原对象存下来。
            原来只在 WS 新消息分支里登记，导致 HTTP 批量加载的历史消息拿不到对象，
            点表情时做不了乐观更新（要等服务端广播才显示），多选/转发也拿不到原文。 */
@@ -7728,7 +7956,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         onReaction: function (m, emoji) {
                             _cmSendReaction('chat', m.id, emoji, !!(m.reactions && m.reactions[emoji] && m.reactions[emoji].length));
                         },
-                        onMultiSelect: function () { _cmEnterMultiMode(); }
+                        onMultiSelect: function () { _cmEnterMultiMode(); },
+                        canDelete: !!msg.id,
+                        onDelete: function (m) { _cmLocalDelete([m], 'chat'); }
                     });
                 });
             }
@@ -7989,20 +8219,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             container: container,
             getMessages: function () { return window._cmLastChatMsgs || []; },
             toast: function (t) { try { showToast(t); } catch (e) {} },
-            /* 批量删除：一次 WS 带全部 id，服务端限 100 条 */
+            /* 批量删除：只从本机视图移除并记墓碑，不发任何请求 */
             deleteMany: function (ids) {
                 if (!ids || !ids.length) return;
-                if (ids.length > 100) { showToast('一次最多删除 100 条'); return; }
-                try {
-                    chrome.runtime.sendMessage({
-                        type: 'delete_message', scope: 'chat', messageIds: ids
-                    }, function (resp) {
-                        try {
-                            if (chrome.runtime.lastError) { showToast('删除失败，请检查连接'); return; }
-                            if (resp && resp.success === false) showToast('删除失败：' + String(resp.error || resp.msg || '请检查连接'));
-                        } catch (eCb) {}
-                    });
-                } catch (e) { showToast('删除失败，请检查连接'); }
+                try { _cmLocalDeleteByIds(ids.map(String), 'chat'); } catch (e) {}
             },
             /* 可转发的会话：公共频道置顶 → 最近私聊（按最后一条消息时间倒序）→ 其余全量用户。
                ★ 2026-12-26 用户要求「要全部用户都可以发送！优先展示最新私聊！」
@@ -8068,21 +8288,10 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             container: container,
             getMessages: function () { return _dmLastRenderedForReaction() || []; },
             toast: function (t) { try { showToast(t); } catch (e) {} },
+            /* 批量删除：只从本机视图移除并记墓碑，不发任何请求 */
             deleteMany: function (ids) {
                 if (!ids || !ids.length) return;
-                if (ids.length > 100) { showToast('一次最多删除 100 条'); return; }
-                try {
-                    /* 社区私聊和公共消息同存 messages.json，服务端 delete_message 的 chat 分支按 senderId
-                       属主校验并写 deletedFor；dm 分支只处理 K4_DIR 的协作私聊文件，这里不能发 dm。 */
-                    chrome.runtime.sendMessage({
-                        type: 'delete_message', scope: 'chat', messageIds: ids
-                    }, function (resp) {
-                        try {
-                            if (chrome.runtime.lastError) { showToast('删除失败，请检查连接'); return; }
-                            if (resp && resp.success === false) showToast('删除失败：' + String(resp.error || resp.msg || '请检查连接'));
-                        } catch (eCb2) {}
-                    });
-                } catch (e) { showToast('删除失败，请检查连接'); }
+                try { _cmLocalDeleteByIds(ids.map(String), 'dm'); } catch (e) {}
             },
             listTargets: function () { return _cmListTargets(); },
             forwardMany: function (msgs, target) {
@@ -8137,6 +8346,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
            公共消息（无 to）与别人的私聊（toMe/fromMe 均非 true）一律不渲染。 */
         if (!_ccMsgIsDM(msg)) return;
         if ((typeof msg.toMe === 'boolean' || typeof msg.fromMe === 'boolean') && !_ccDMIsMine(msg)) return;
+        if (_cmLocalDeleted(msg)) return;
         _cmRegisterQuote(msg);
         if (container.querySelector('.cm-welcome')) container.innerHTML = '';
         // 去重检查
@@ -8276,7 +8486,9 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                         onReaction: function (m, emoji) {
                             _cmSendReaction('dm', m.id, emoji, !!(m.reactions && m.reactions[emoji] && m.reactions[emoji].length));
                         },
-                        onMultiSelect: function () { _cmEnterMultiModeDM(); }
+                        onMultiSelect: function () { _cmEnterMultiModeDM(); },
+                        canDelete: !!msg.id,
+                        onDelete: function (m) { _cmLocalDelete([m], 'dm'); }
                     });
                 });
             }
@@ -8348,6 +8560,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         } else if (!(_ccIsLocalOptimistic(msg) && msg.isMine === true)) {
             return;
         }
+        if (_cmLocalDeleted(msg)) return;
         // ★ CC 层 v2：otherId 判定用 _ccIsMe（认 ccUid/legacy 双 ID）——
         //   旧逻辑只认 currentUser.id，ccUid 切换窗口期会把"自己"当对方 → 自己和自己聊天的脏会话
         _ccMergeSelfSessions();   // 每次入口先做一次幂等合并（旧 uid 会话 → ccUid 会话）
@@ -8608,6 +8821,11 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     }
 
     function handleWSMessage(msg, _silent) {
+        /* ★ 2026-12-29 本机删除：服务端确认的 clientMessageId→真实 id 只写本机墓碑 */
+        if (msg && msg.type === 'message_ack') {
+            try { if (window.CCShared && window.CCShared.localDeleteBind) window.CCShared.localDeleteBind(msg.clientMessageId, msg.messageId); } catch (eAck) {}
+            return;
+        }
         /* ★ 服务端限流拒绝（send_rejected）→ 输入框上方跑马灯倒计时。
            这是权威来源：绕过前端限流的请求也会被服务端拦，这里收到即反馈。 */
         try {
@@ -8758,6 +8976,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
                现在正确地从消息体读，并保留信封兼容。 */
             var _fMe = (m && typeof m.fromMe === 'boolean') ? m.fromMe : (msg.fromMe === true);
             var _tMe = (m && typeof m.toMe === 'boolean') ? m.toMe : (msg.toMe === true);
+            if (_cmLocalDeleted(m)) return;
             /* ★★★★★ 2026-12-27 隐私硬边界：带 to 的消息一律走私聊分支，不再要求 currentUser 存在。
                归属只认服务端权威标记（消息体 toMe/fromMe，兼容信封）；两者皆非 true 的别人的私聊直接丢弃。 */
             if (_ccMsgIsDM(m)) {
@@ -9842,6 +10061,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
     /* 面板每次注入/重建后主动补渲染一次（入口已在文件上方暴露） */
 
     function addMessage(msg) {
+        if (_cmLocalDeleted(msg)) return;
         /* ★★★★★ 2026-12-27 公共频道入口硬边界：WS 实时消息 / 同步兜底 / 任何调用方，
            带 to 的一律不进公共频道；归属只认服务端权威标记，不认 currentUser。 */
         if (_ccMsgIsDM(msg)) {
@@ -11214,11 +11434,123 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
         _cacheDMProfile(uid, name, avatar);
         return { nickname: name, avatar: avatar || '' };
     }
+    /* ===== 本机删除（2026-12-29）：仅移除本机显示并记墓碑，不发任何请求 ===== */
+    function _cmConsumeSent(cid) {
+        try {
+            var _a = window.__ccLastSent || [];
+            for (var _i = _a.length - 1; _i >= 0; _i--) {
+                if (_a[_i] && _a[_i].cid === cid) { _a.splice(_i, 1); break; }
+            }
+        } catch (e) {}
+    }
+    function _cmLocalDeleted(m) {
+        try {
+            if (!m || !window.CCShared || typeof window.CCShared.localDeleteHit !== 'function') return false;
+            if (!window.CCShared.localDeleteHit(m)) return false;
+            if (m.clientMessageId) _cmConsumeSent(String(m.clientMessageId));
+            return true;
+        } catch (e) { return false; }
+    }
+    function _cmStripDeleted(arr) {
+        if (!Array.isArray(arr)) return arr;
+        for (var i = arr.length - 1; i >= 0; i--) { if (_cmLocalDeleted(arr[i])) arr.splice(i, 1); }
+        return arr;
+    }
+    function _cmRefreshAfterLocalDelete(scope) {
+        if (scope === 'dm') {
+            var dc = document.getElementById('cm-dm-messages');
+            if (dc && !dc.querySelector('.cm-msg,.cm-msg-recalled')) dc.innerHTML = '<div class="cm-welcome">私聊里暂时没有消息了</div>';
+            return;
+        }
+        var cc = document.getElementById('cm-chat-messages');
+        if (cc && !cc.querySelector('.cm-msg,.cm-msg-recalled')) { try { showChatEmpty(); } catch (e) {} }
+    }
+    function _cmLocalDeleteDom(ids, scope) {
+        var cont = document.getElementById(scope === 'dm' ? 'cm-dm-messages' : 'cm-chat-messages');
+        if (!cont) return 0;
+        var n = 0, nodes = cont.querySelectorAll('.cm-msg,.cm-msg-recalled');
+        for (var i = nodes.length - 1; i >= 0; i--) {
+            var el = nodes[i];
+            var a = String(el.getAttribute('data-mid') || ''), b = String(el.getAttribute('data-ctx-mid') || '');
+            if ((a && ids.indexOf(a) >= 0) || (b && ids.indexOf(b) >= 0)) { el.remove(); n++; }
+        }
+        return n;
+    }
+    function _cmLocalDelete(msgs, scope) {
+        var shared = window.CCShared;
+        if (!shared || typeof shared.localDeleteRecord !== 'function') return 0;
+        var arr = Array.isArray(msgs) ? msgs : [msgs], ids = [], count = 0;
+        for (var i = 0; i < arr.length; i++) {
+            var m = arr[i]; if (!m || m.id == null || String(m.id) === '') continue;
+            try { shared.localDeleteRecord(m); } catch (e) {}
+            ids.push(String(m.id));
+            if (m.clientMessageId) _cmConsumeSent(String(m.clientMessageId));
+            count++;
+        }
+        if (!ids.length) return 0;
+        function gone(mm) { return !mm || ids.indexOf(String(mm.id || '')) >= 0 || _cmLocalDeleted(mm); }
+        if (scope === 'dm') {
+            Object.keys(_dmSessions).forEach(function (k) {
+                var se = _dmSessions[k]; if (!se || !Array.isArray(se.messages)) return;
+                for (var j = se.messages.length - 1; j >= 0; j--) { if (gone(se.messages[j])) se.messages.splice(j, 1); }
+            });
+            try { _saveDMSessionsNow(); } catch (e2) {}
+        }
+        if (window._cmLastChatMsgs) {
+            for (var z = window._cmLastChatMsgs.length - 1; z >= 0; z--) { if (gone(window._cmLastChatMsgs[z])) window._cmLastChatMsgs.splice(z, 1); }
+        }
+        _cmLocalDeleteDom(ids, scope);
+        try { if (shared.localDeleteFlush) { shared.localDeleteFlush(); } } catch (e3) {}
+        try { showToast('已从本机删除 ' + count + ' 条消息'); } catch (e4) {}
+        _cmRefreshAfterLocalDelete(scope);
+        return count;
+    }
+    function _cmLocalDeleteByIds(ids, scope) {
+        if (!ids || !ids.length) return 0;
+        var arr = [];
+        if (scope === 'dm') {
+            var se = _activeDMUserId ? _dmSessions[_activeDMUserId] : null;
+            ((se && se.messages) || []).forEach(function (m) { if (m && ids.indexOf(String(m.id || '')) >= 0) arr.push(m); });
+        } else {
+            (window._cmLastChatMsgs || []).forEach(function (m) { if (m && ids.indexOf(String(m.id || '')) >= 0) arr.push(m); });
+        }
+        ids.forEach(function (id) { if (!arr.some(function (m) { return String(m.id) === String(id); })) arr.push({ id: id }); });
+        return _cmLocalDelete(arr, scope);
+    }
+    /* 其它页面改动墓碑、或启动时本地墓碑载入后：清理当前视图与内存，防轮询复活 */
+    function _cmSweepLocalDeleted() {
+        try {
+            var shared = window.CCShared; if (!shared || !shared.localDeleteHit) return;
+            if (window._cmLastChatMsgs) _cmStripDeleted(window._cmLastChatMsgs);
+            var dmTouched = false;
+            Object.keys(_dmSessions).forEach(function (k) {
+                var se = _dmSessions[k]; if (!se || !Array.isArray(se.messages)) return;
+                var before = se.messages.length; _cmStripDeleted(se.messages); if (se.messages.length !== before) dmTouched = true;
+            });
+            if (dmTouched) { try { _saveDMSessionsNow(); } catch (eS) {} }
+            var cc = document.getElementById('cm-chat-messages');
+            var dc = document.getElementById('cm-dm-messages');
+            [cc, dc].forEach(function (cont) {
+                if (!cont) return;
+                var nodes = cont.querySelectorAll('.cm-msg,.cm-msg-recalled');
+                for (var i = nodes.length - 1; i >= 0; i--) {
+                    var el = nodes[i];
+                    var mid = String(el.getAttribute('data-mid') || ''), ctx = String(el.getAttribute('data-ctx-mid') || '');
+                    var probe = mid ? { id: mid } : (ctx ? { id: ctx } : null);
+                    if (probe && shared.localDeleteHit(probe)) el.remove();
+                }
+            });
+            if (dc && dmTouched) _cmRefreshAfterLocalDelete('dm');
+        } catch (e) {}
+    }
+    try { if (window.CCShared && window.CCShared.localDeleteSubscribe) window.CCShared.localDeleteSubscribe(_cmSweepLocalDeleted); } catch (eLdSub) {}
     function _dedupMessages(session) {
         if (!session || !session.messages) return;
         // ★ 2026-09-12：先合并“本地乐观消息(local_) ↔ 服务端回显”，同一逻辑消息只保留一条（保留服务端 id，
         // 这样撤回/已读回执仍能对上）。历史残留的重影会在下次渲染时自愈。
         var _msgs = session.messages;
+        _msgs = _msgs.filter(function(m) { return !_cmLocalDeleted(m); });
+        session.messages = _msgs;
         for (var _li = 0; _li < _msgs.length; _li++) {
             var _lm = _msgs[_li];
             if (!_lm || String(_lm.id || '').indexOf('local_') !== 0) continue;
@@ -11247,7 +11579,7 @@ var IS_PICKCAT = /(^|\.)pickcat\.(dao3\.fun|com)$/i.test(window.location.hostnam
             var key = m.id || m.text + '_' + m.senderId + '_' + m.time;
             if (!seen[key]) { seen[key] = true; out.push(m); }
         });
-        session.messages = out;
+        session.messages = out.filter(function(m) { return !_cmLocalDeleted(m); });
     }
     function truncateText(s, len) { if (!s) return ''; len = len || 30; return s.length > len ? s.substring(0,len)+'...' : s; }
     /* ★ 2026-12-26：CCShared 加载失败时兜底，不能因为一个工具函数把整条消息渲染打掉 */

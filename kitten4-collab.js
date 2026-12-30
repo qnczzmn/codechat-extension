@@ -80,6 +80,8 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
     function _ccAvatarUrl(u) {
         var s = String(u || '');
         if (!s) return '';
+        if (s.indexOf('/api/cc/avatar-proxy') === 0) return _CC_PROXY_SITE + s;
+        if (s.indexOf(_CC_PROXY_SITE + '/api/cc/avatar-proxy') === 0) return s;
         if (s.indexOf('https://shequ.pickcat.com/api/v1/') === 0) {
             return _CC_PROXY_SITE + '/api/cc/avatar-proxy?url=' + encodeURIComponent(s.slice('https://shequ.pickcat.com'.length));
         }
@@ -197,6 +199,121 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
     // ===== 私聊（DM）：复用社区体系（chrome.storage cm_dm_sessions + WS chat_message / read_receipt / message_recalled）=====
     // 与 content.js 社区侧完全同构：同一浏览器/扩展下，社区与协作私聊共享同一份数据。
     var _dmSessions = {};      // uid -> { messages: [], unread: 0, readUpTo: '' }
+    /* ===== 本机消息删除（2026-12-29）：K4 的协作聊天 / 社区频道 / 私聊只从本机移除并记墓碑，
+       与 collab-shared.js 的 cc_local_deleted_v1 共用；不发任何 WS/HTTP 请求，刷新、轮询、迟到回显都不复活。 ===== */
+    function _k4LocalDeleted(m) {
+        try {
+            if (!m || !window.CCShared || typeof window.CCShared.localDeleteHit !== 'function') return false;
+            return !!window.CCShared.localDeleteHit(m);
+        } catch (e) { return false; }
+    }
+    function _k4CleanTombstones(arr) {
+        if (!Array.isArray(arr)) return arr;
+        for (var i = arr.length - 1; i >= 0; i--) { if (arr[i] && _k4LocalDeleted(arr[i])) arr.splice(i, 1); }
+        return arr;
+    }
+    function _k4LocalContainer(scope) {
+        return document.getElementById(scope === 'dm' ? 'cm-dm-messages' : (scope === 'chat' ? 'cm-community-messages' : 'cm-chat-messages'));
+    }
+    function _k4LocalEmpty(scope) {
+        var cont = _k4LocalContainer(scope);
+        if (!cont || cont.querySelector('.cm-msg,.cm-msg-recalled')) return;
+        if (scope === 'dm') {
+            cont.innerHTML = '<div class="cm-welcome">私聊里暂时没有消息了</div>';
+            _lastRenderedDmMessages = [];
+        } else if (scope === 'chat') {
+            cont.innerHTML = '<div class="cm-welcome">社区公共频道<br>发送消息即参与社区讨论</div>';
+        } else {
+            cont.innerHTML = '<div class="cm-welcome">协作聊天里暂时没有消息了</div>';
+            _lastRenderedMessages = [];
+            _lastChatSig = '';
+        }
+    }
+    function _k4LocalDeleteDom(ids, scope) {
+        var cont = _k4LocalContainer(scope); if (!cont) return 0;
+        var n = 0, nodes = cont.querySelectorAll('.cm-msg,.cm-msg-recalled');
+        for (var i = nodes.length - 1; i >= 0; i--) {
+            var el = nodes[i];
+            var a = String(el.getAttribute('data-mid') || ''), b = String(el.getAttribute('data-ctx-mid') || '');
+            if ((a && ids.indexOf(a) >= 0) || (b && ids.indexOf(b) >= 0)) { el.remove(); n++; }
+        }
+        return n;
+    }
+    function _k4LocalDelete(msgs, scope) {
+        var shared = window.CCShared;
+        if (!shared || typeof shared.localDeleteRecord !== 'function') return 0;
+        scope = scope || 'k4';
+        var arr = Array.isArray(msgs) ? msgs : [msgs], ids = [], count = 0;
+        for (var i = 0; i < arr.length; i++) {
+            var m = arr[i]; if (!m || m.id == null || String(m.id) === '') continue;
+            try { shared.localDeleteRecord(m); } catch (e) {}
+            ids.push(String(m.id));
+            count++;
+        }
+        if (!ids.length) return 0;
+        function gone(mm) { return !mm || ids.indexOf(String(mm.id || '')) >= 0 || _k4LocalDeleted(mm); }
+        if (scope === 'dm') {
+            var touched = false;
+            Object.keys(_dmSessions || {}).forEach(function (uid) {
+                var se = _dmSessions[uid]; if (!se || !Array.isArray(se.messages)) return;
+                for (var j = se.messages.length - 1; j >= 0; j--) { if (gone(se.messages[j])) { se.messages.splice(j, 1); touched = true; } }
+            });
+            if (Array.isArray(_lastRenderedDmMessages)) { for (var d = _lastRenderedDmMessages.length - 1; d >= 0; d--) { if (gone(_lastRenderedDmMessages[d])) _lastRenderedDmMessages.splice(d, 1); } }
+            if (touched) { try { _saveDMSessions(); } catch (eS) {} }
+        } else if (scope === 'chat') {
+            if (Array.isArray(_lastCommunityMsgs)) { for (var c = _lastCommunityMsgs.length - 1; c >= 0; c--) { if (gone(_lastCommunityMsgs[c])) _lastCommunityMsgs.splice(c, 1); } }
+        } else {
+            if (Array.isArray(_lastRenderedMessages)) { for (var k = _lastRenderedMessages.length - 1; k >= 0; k--) { if (gone(_lastRenderedMessages[k])) _lastRenderedMessages.splice(k, 1); } }
+            _lastChatSig = _msgSig(_lastRenderedMessages);
+            _lastMsgCount = _lastRenderedMessages.length;
+        }
+        _k4LocalDeleteDom(ids, scope);
+        try { if (shared.localDeleteFlush) shared.localDeleteFlush(); } catch (eF) {}
+        try { showToast('已从本机删除 ' + count + ' 条消息'); } catch (eT) {}
+        _k4LocalEmpty(scope);
+        if (scope === 'dm') { try { updateToggleBadge(); } catch (eU) {} }
+        return count;
+    }
+    function _k4LocalDeleteByIds(ids, scope) {
+        if (!ids || !ids.length) return 0;
+        var list = scope === 'dm' ? (_lastRenderedDmMessages || []) : (scope === 'chat' ? (_lastCommunityMsgs || []) : (_lastRenderedMessages || []));
+        var arr = [];
+        ids.forEach(function (id) {
+            var hit = null;
+            for (var i = 0; i < list.length; i++) { if (list[i] && String(list[i].id || '') === String(id)) { hit = list[i]; break; } }
+            arr.push(hit || { id: id });
+        });
+        return _k4LocalDelete(arr, scope);
+    }
+    /* 其它页面改墓碑（或启动载入墓碑）后：清三端内存、会话、DOM，防轮询/切页复活 */
+    function _k4LocalDeleteSweep() {
+        try {
+            var shared = window.CCShared; if (!shared || typeof shared.localDeleteHit !== 'function') return;
+            _k4CleanTombstones(_lastRenderedMessages);
+            _k4CleanTombstones(_lastRenderedDmMessages);
+            _k4CleanTombstones(_lastCommunityMsgs);
+            var dmChanged = false;
+            Object.keys(_dmSessions || {}).forEach(function (uid) {
+                var se = _dmSessions[uid]; if (!se || !Array.isArray(se.messages)) return;
+                var before = se.messages.length; _k4CleanTombstones(se.messages); if (se.messages.length !== before) dmChanged = true;
+            });
+            if (dmChanged) { try { _saveDMSessions(); } catch (eS) {} }
+            ['k4', 'chat', 'dm'].forEach(function (sc) {
+                var cont = _k4LocalContainer(sc); if (!cont) return;
+                var nodes = cont.querySelectorAll('.cm-msg,.cm-msg-recalled');
+                for (var i = nodes.length - 1; i >= 0; i--) {
+                    var el = nodes[i];
+                    var a = String(el.getAttribute('data-mid') || ''), b = String(el.getAttribute('data-ctx-mid') || '');
+                    var hit = (a && shared.localDeleteHit({ id: a })) || (b && b !== a && shared.localDeleteHit({ id: b }));
+                    if (hit) el.remove();
+                }
+            });
+            _lastChatSig = _msgSig(_lastRenderedMessages);
+            ['k4', 'chat', 'dm'].forEach(function (sc) { _k4LocalEmpty(sc); });
+            if (dmChanged) { try { updateToggleBadge(); } catch (eU) {} }
+        } catch (e) {}
+    }
+    try { if (window.CCShared && window.CCShared.localDeleteSubscribe) window.CCShared.localDeleteSubscribe(_k4LocalDeleteSweep); } catch (eLdSub) {}
 
     function _loadDMSessions(cb) {
         try {
@@ -230,7 +347,8 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
     // 本地消息与回显消息 id 不同（local_xxx vs 服务端 id），旧逻辑认不出是同一条 → 同一句话显示两遍。
     function _dedupDMSession(session) {
         if (!session || !session.messages) return;
-        var msgs = session.messages;
+        var msgs = session.messages.filter(function(m) { return !_k4LocalDeleted(m); });
+        session.messages = msgs;
         for (var i = 0; i < msgs.length; i++) {
             var lm = msgs[i];
             if (!lm || String(lm.id || '').indexOf('local_') !== 0) continue;
@@ -254,11 +372,12 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
             var key = m.id || m.text + '_' + m.senderId + '_' + m.time;
             if (!seen[key]) { seen[key] = true; out.push(m); }
         });
-        session.messages = out;
+        session.messages = out.filter(function(m) { return !_k4LocalDeleted(m); });
     }
 
     function _addDMMessage(msg) {
         if (!_currentUser) return;
+        if (_k4LocalDeleted(msg)) return;
         var otherId = _k4IsMe(msg.senderId) ? msg.to : msg.senderId;   /* ★ 2026-11-07 容错双 ID */
         if (!otherId) return;
         otherId = _k4DmKey(otherId);   /* ★ 2026-11-07 会话键规范化（与点击打开同键） */
@@ -503,6 +622,7 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
     }
 
     function _buildDmMessageEl(msg) {
+        if (_k4LocalDeleted(msg)) return null;
         var myId = _currentUser.id;
         var mine = _k4IsMe(msg.senderId);
         if (msg.recalled) {
@@ -584,7 +704,9 @@ try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev347-k4-
                         onReaction: function (m, emoji) {
                             _k4SendReaction('dm', m.id, emoji, !!(m.reactions && m.reactions[emoji] && m.reactions[emoji].length));
                         },
-                        onMultiSelect: function () { _k4EnterMultiMode('cm-dm-messages', 'dm'); }
+                        onMultiSelect: function () { _k4EnterMultiMode('cm-dm-messages', 'dm'); },
+                        canDelete: !!msg.id,
+                        onDelete: function (m) { _k4LocalDelete([m], 'dm'); }
                     });
                 });
             }
@@ -2831,10 +2953,10 @@ _k4CheckPunishment();
         if (!c) return;
         // ★ 渲染前先去重/合并（防同一句话两遍）
         if (_dmActiveUserId && _dmSessions[_dmActiveUserId]) { _dedupDMSession(_dmSessions[_dmActiveUserId]); msgs = _dmSessions[_dmActiveUserId].messages; }
-        if (!msgs || !msgs.length) {
-            // 已有真实消息时不清空（防止轮询空结果闪烁覆盖正常消息）
-            if (c.querySelector('.cm-msg') || c.querySelector('.cm-msg-recalled')) return;
-            c.innerHTML = '<div style="text-align:center;padding:40px 0;color:#999;font-size:12.8px;">开始私聊 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg></div>';
+        msgs = (msgs || []).filter(function(m) { return m && !_k4LocalDeleted(m); });
+        if (!msgs.length) {
+            _lastRenderedDmMessages = [];
+            c.innerHTML = '<div class="cm-welcome">私聊里暂时没有消息了</div>';
             return;
         }
         _lastRenderedDmMessages = msgs;
@@ -2950,7 +3072,7 @@ _k4CheckPunishment();
 
     function loadMessages() {
         sendBg({ type: 'kitten4_get_messages', projectId: _projectId, since: 0 }, function(data) {
-            var ms = (data && data.messages) || [];
+            var ms = ((data && data.messages) || []).filter(function(m) { return m && !_k4LocalDeleted(m); });
             renderMessages(ms);
             if (ms.length) _lastMsgTime = ms[ms.length-1].time || Date.now();
             _lastMsgCount = ms.length; // 记录初始消息数，避免首次轮询误弹通知
@@ -2977,9 +3099,12 @@ _k4CheckPunishment();
     function renderMessages(msgs) {
         var c = document.getElementById('cm-chat-messages');
         if (!c) return;
+        msgs = (msgs || []).filter(function(m) { return m && !_k4LocalDeleted(m); });
         if (!msgs.length) {
-            if (c.querySelector('.cm-msg')) return;
-            c.innerHTML = '<div class="cm-welcome">协作聊天启动成功<br>发送消息即表示加入协作讨论</div>';
+            _lastRenderedMessages = [];
+            _lastChatSig = '';
+            if (c.querySelector('.cm-msg,.cm-msg-recalled')) return;
+            c.innerHTML = '<div class="cm-welcome">协作聊天里暂时没有消息了</div>';
             return;
         }
         _lastRenderedMessages = msgs;
@@ -3132,7 +3257,7 @@ _k4CheckPunishment();
             }
             // 公共消息：始终拉取，不论聊天是否打开
             sendBg({type:'kitten4_get_messages',projectId:_projectId,since:0},function(d){
-                var ms=(d&&d.messages)||[];
+                var ms=((d&&d.messages)||[]).filter(function(m){ return m && !_k4LocalDeleted(m); });
                 if(ms.length>_lastMsgCount){
                     // 有新消息 → 通知 + 更新未读数
                     // ★ 2026-09-13：首次拉取只建立基线，不把历史消息算成未读（否则一进 k4 面板红点=全部消息数）
@@ -3141,6 +3266,7 @@ _k4CheckPunishment();
                         if (ms.length) _lastMsgTime = ms[ms.length-1].time || Date.now();
                         _k4UnreadBaselineDone = true;
                         if(_chatVisible && ms.length) { renderMessages(ms); }
+                        if(_chatVisible && !ms.length) renderMessages([]);
                         setTimeout(poll, 3000);
                         return;
                     }
@@ -3172,6 +3298,7 @@ _k4CheckPunishment();
                     // 打开时清除未读计数
                     if(_k4UnreadPublic>0){_k4UnreadPublic=0;updateToggleBadge();}
                 }
+                if(_chatVisible) renderMessages(ms);
                 _lastMsgCount = ms.length;
                 _k4UnreadBaselineDone = true;
                 setTimeout(poll, 3000);
@@ -3389,6 +3516,7 @@ _k4CheckPunishment();
     function _renderCommunityHtml(list, c) {
         if (!c) c = document.getElementById('cm-community-messages');
         if (!c || !list) return;
+        list = list.filter(function(m) { return m && !_k4LocalDeleted(m); });
         if (!list.length) { c.innerHTML = '<div class="cm-welcome">社区公共频道<br>发送消息即参与社区讨论</div>'; return; }
         var myId = _currentUser ? _currentUser.id : '', h = '';
         list.forEach(function (msg) {
@@ -3443,6 +3571,7 @@ _k4CheckPunishment();
             var c = document.getElementById('cm-community-messages');
             if (!c) return;
             var list = Array.isArray(msgs) ? msgs : (msgs && msgs.messages) || [];
+            list = list.filter(function(m) { return m && !_k4LocalDeleted(m); });
             _lastCommunityMsgs = list.slice(-_CM_COMM_CACHE_MAX);
             _preloadCommunityBadges(_lastCommunityMsgs);
             _renderCommunityHtml(_lastCommunityMsgs, c);
@@ -3455,6 +3584,7 @@ _k4CheckPunishment();
         var myId = _currentUser ? _currentUser.id : '';
         // ★ 2026-09-13：私聊（带 to）绝不能渲染到社区公共频道（旧条件会把自己的私聊消息放进来）
         if (msg.to) return;
+        if (!msg || _k4LocalDeleted(msg)) return;
         var mine = _k4IsMe(msg.senderId);
         var av = msg.senderAvatar ? '<img class="cm-msg-avatar" src="'+_cmSafeImg(_ccAvatarUrl(msg.senderAvatar))+'" ' + _ccImgFallbackAttr('hide') + '><div class="cm-msg-avatar-fallback" style="display:none;">'+(escHtml(msg.senderName||'').charAt(0)||'?')+'</div>' : '<div class="cm-msg-avatar-fallback">'+(escHtml(msg.senderName||'').charAt(0)||'?')+'</div>';
         av = _ccBubblePair(av, msg.fromAvatarAlt || msg.senderAvatarAlt);
@@ -4065,7 +4195,9 @@ _k4CheckPunishment();
                     _k4SendReaction(_k4ScopeOfContainer(container), m.id, emoji,
                         !!(m.reactions && m.reactions[emoji] && m.reactions[emoji].length));
                 },
-                onMultiSelect: function () { _k4EnterMultiMode(container.id, _k4ScopeOfContainer(container)); }
+                onMultiSelect: function () { _k4EnterMultiMode(container.id, _k4ScopeOfContainer(container)); },
+                canDelete: !!msg.id,
+                onDelete: function (m) { _k4LocalDelete([m], _k4ScopeOfContainer(container)); }
             });
         });
         /* 表情胶囊点击 = toggle（容器级委托，重渲染无需重绑） */
@@ -4241,16 +4373,8 @@ _k4CheckPunishment();
             toast: function (t) { try { showToast(t); } catch (e) {} },
             deleteMany: function (ids) {
                 if (!ids || !ids.length) return;
-                if (ids.length > 100) { showToast('一次最多删除 100 条'); return; }
-                /* ★ 2026-12-27：k4 / dm 作用域的服务端分支按 projectId 定位项目目录，
-                   不带 projectId 会被回 message_not_found。chat（社区公共/社区私聊）不需要。 */
-                var _delMsg = { type: 'delete_message', scope: scope, messageIds: ids };
-                if ((scope === 'k4' || scope === 'dm') && _projectId) _delMsg.projectId = String(_projectId);
-                sendBg(_delMsg, function (resp) {
-                    try {
-                        if (resp && resp.success === false) showToast('删除失败：' + String(resp.error || resp.msg || '请检查连接'));
-                    } catch (eCb) {}
-                });
+                /* ★ 2026-12-29：删除只在本机隐藏，记墓碑，不通知服务器、不撤回他人消息。 */
+                try { _k4LocalDeleteByIds(ids.map(String), scope === 'dm' ? 'dm' : (scope === 'chat' ? 'chat' : 'k4')); } catch (eDel) {}
             },
             listTargets: function () {
                 var out = [{ kind: 'chat', id: 'chat', name: '社区公共频道' }];
@@ -4990,6 +5114,7 @@ _k4CheckPunishment();
         }
         if (msg.type === 'k4_new_message' && String(msg.projectId) === String(_projectId)) {
             // 新公共消息 — 直接追加，不 HTTP 重新获取
+            if (msg.message && _k4LocalDeleted(msg.message)) return;
             if (msg.message) {
                 _lastRenderedMessages.push(msg.message);
                 _lastMsgTime = msg.message.time || Date.now();

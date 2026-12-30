@@ -1,0 +1,89 @@
+/* cc-year-report.css —— 2026 年度拾光报告「拾光机」活动态
+ * 只叠加装饰层，不改 #cm-chat-toggle 既有布局/点击/拖动行为。
+ */
+
+#cm-chat-toggle.cc-yr-lens { position: fixed; }
+#cm-chat-toggle .cc-yr-ring {
+  position: absolute; inset: -7px; width: calc(100% + 14px); height: calc(100% + 14px);
+  pointer-events: none; overflow: visible;
+  animation: cc-yr-breathe 5.2s ease-in-out infinite;
+}
+#cm-chat-toggle .cc-yr-ring path {
+  fill: none; stroke: #C79A52; stroke-width: 4; stroke-linecap: round; opacity: .85;
+  transform-origin: 100px 100px;
+}
+#cm-chat-toggle .cc-yr-dot {
+  position: absolute; top: -3px; right: -3px; width: 11px; height: 11px; border-radius: 50%;
+  border: 2px solid #C79A52; background: transparent; pointer-events: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .35);
+}
+#cm-chat-toggle.cc-yr-owned .cc-yr-dot { background: #C79A52; box-shadow: 0 0 8px rgba(199, 154, 82, .9); }
+#cm-chat-toggle.cc-yr-owned::after {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%;
+  border: 1.5px solid rgba(199, 154, 82, .85); pointer-events: none;
+}
+@keyframes cc-yr-breathe { 0%, 100% { transform: scale(1); opacity: .9; } 50% { transform: scale(1.045); opacity: 1; } }
+#cm-chat-toggle.cc-yr-jump .cc-yr-ring path { animation: cc-yr-blade .5s cubic-bezier(.65, 0, .35, 1) both; }
+@keyframes cc-yr-blade {
+  0% { transform: rotate(0); } 45% { transform: rotate(14deg) scale(1.06); stroke: #B5402F; } 100% { transform: rotate(0); }
+}
+
+/* 胶片标签入口 */
+#cc-yr-entry {
+  position: fixed; z-index: 999998; display: inline-flex; align-items: center; gap: 7px;
+  padding: 7px 13px 7px 9px; cursor: pointer; user-select: none;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 12.5px; font-weight: 700; letter-spacing: .06em; color: #2B2320;
+  background: linear-gradient(180deg, #FFFCF5, #F0E3CE);
+  border: 1px solid #C79A52; border-radius: 999px;
+  box-shadow: 0 2px 6px rgba(43, 35, 32, .16), 0 10px 24px rgba(43, 35, 32, .14);
+  transition: transform .28s cubic-bezier(.16, 1, .3, 1), box-shadow .28s, opacity .3s;
+  animation: cc-yr-entry-in .5s cubic-bezier(.16, 1, .3, 1) both;
+}
+#cc-yr-entry:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(199, 154, 82, .4), 0 14px 30px rgba(43, 35, 32, .18); }
+#cc-yr-entry:active { transform: translateY(0) scale(.97); }
+#cc-yr-entry:focus-visible { outline: 2px solid #B5402F; outline-offset: 3px; }
+#cc-yr-entry .cc-yr-entry-lens {
+  width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto;
+  background: linear-gradient(135deg, #1a1a1a, #0d5a36); color: #FAF3E7;
+  box-shadow: 0 0 0 1.5px #C79A52;
+}
+#cc-yr-entry .cc-yr-entry-lens svg { width: 11px; height: 11px; }
+#cc-yr-entry.cc-yr-hide { opacity: 0; pointer-events: none; }
+@keyframes cc-yr-entry-in { from { opacity: 0; transform: translateY(8px) scale(.94); filter: blur(4px); } to { opacity: 1; transform: none; filter: blur(0); } }
+
+/* 面板标题栏「拾光」圆钮 */
+#cc-yr-header-btn { display: inline-flex; align-items: center; cursor: pointer; margin-right: 10px; vertical-align: middle; }
+#cc-yr-header-btn .cc-yr-hlens {
+  width: 19px; height: 19px; border-radius: 50%; display: grid; place-items: center;
+  background: linear-gradient(135deg, #1a1a1a, #0d5a36); color: #FAF3E7;
+  box-shadow: 0 0 0 1.5px rgba(199, 154, 82, .9);
+  transition: transform .25s cubic-bezier(.16, 1, .3, 1), box-shadow .25s;
+}
+#cc-yr-header-btn:hover .cc-yr-hlens { transform: scale(1.12) rotate(-12deg); box-shadow: 0 0 0 1.5px #C79A52, 0 0 10px rgba(199, 154, 82, .7); }
+#cc-yr-header-btn:active .cc-yr-hlens { transform: scale(.94); }
+#cc-yr-header-btn .cc-yr-hlens svg { width: 10px; height: 10px; }
+
+/* 昵称旁年度徽章 */
+#cc-yr-badge {
+  display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%;
+  margin-left: 4px; vertical-align: middle; flex: 0 0 auto;
+  background: linear-gradient(135deg, #1a1a1a, #0d5a36); color: #FAF3E7;
+  box-shadow: 0 0 0 1.5px #C79A52, 0 1px 4px rgba(0, 0, 0, .3);
+  animation: cc-yr-stamp .35s cubic-bezier(.16, 1, .3, 1) both;
+}
+#cc-yr-badge svg { width: 8px; height: 8px; }
+@keyframes cc-yr-stamp {
+  0% { opacity: 0; transform: scale(1.24) rotate(-6deg); }
+  62% { opacity: 1; transform: scale(.96) rotate(1deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+/* 交接遮罩与克隆镜头（内联样式为主，这里只兜底） */
+#cc-yr-handoff-veil { position: fixed; inset: 0; z-index: 2147483646; pointer-events: auto; }
+#cc-yr-handoff-lens { position: fixed; z-index: 2147483647; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  #cm-chat-toggle .cc-yr-ring, #cc-yr-entry, #cc-yr-badge { animation: none !important; }
+  #cc-yr-entry, #cc-yr-header-btn .cc-yr-hlens { transition-duration: .12s; }
+}

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "2.7.4",
-  "version_name": "2.7.4",
+  "version": "2.8.0",
+  "version_name": "2.8.0",
   "description": "__MSG_extDesc__",
   "default_locale": "zh_CN",
   "permissions": [
@@ -85,11 +85,13 @@
         "twofa-setup-ui.js",
         "content.js",
         "cc-tips.js",
-        "conflict-overlay.js"
+        "conflict-overlay.js",
+        "cc-year-report.js"
       ],
       "css": [
         "chat.css",
-        "myblocks.css"
+        "myblocks.css",
+        "cc-year-report.css"
       ],
       "run_at": "document_end"
     },
@@ -107,13 +109,27 @@
         "k4-coach.js",
         "k4-layout.js",
         "kitten4-collab.js",
-        "conflict-overlay.js"
+        "conflict-overlay.js",
+        "cc-year-report.js"
       ],
       "css": [
         "chat.css",
-        "myblocks.css"
+        "myblocks.css",
+        "cc-year-report.css"
       ],
       "run_at": "document_end"
+    },
+    {
+      "matches": [
+        "https://codechat.com.cn/*"
+      ],
+      "exclude_matches": [
+        "https://codechat.com.cn/welcome/*"
+      ],
+      "js": [
+        "codechat-handoff.js"
+      ],
+      "run_at": "document_start"
     },
     {
       "matches": [

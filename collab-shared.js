@@ -140,6 +140,19 @@
                         }
                     }
                 } catch (eEmFb) {}
+                /* ★ 2026-12-30：转发卡片头像失败兜底（原内联 onerror 会被页面 CSP 拦截） */
+                try {
+                    if (t.hasAttribute && t.hasAttribute('data-cc-fwdav')) {
+                        t.style.display = 'none';
+                        if (t.parentNode) t.parentNode.classList.add('cm-fwd-noav');
+                        return;
+                    }
+                    if (t.hasAttribute && t.hasAttribute('data-cc-avinit')) {
+                        var pAv = t.parentNode;
+                        if (pAv) { pAv.classList.add('cm-fwd-av-ph'); pAv.textContent = t.getAttribute('data-cc-avinit') || '?'; }
+                        return;
+                    }
+                } catch (eFwdAv) {}
                 if (!t.getAttribute || !t.getAttribute('data-cc-imgfb')) return;
                 try {
                     var m = t.getAttribute('data-cc-imgfb');
@@ -1157,6 +1170,26 @@
     var _emojiWarmKicked = false;
 
     function _emojiServerUrl(qq) { return EMOJI_SERVER_DIR + String(qq || '').replace(/^q/, '') + '.webp'; }
+    /* ★ 2026-12-29 修「没有本地缓存 webp」：表情 <img> 一律先不给 src，服务器地址放 data-cc-emfb，
+       由 _emojiHydrate 从后台 Cache API 拿到 blob 后才写 src。
+       旧写法每个格子都直接写服务器地址，点开「全部」就是上百个并发 webp 请求
+       （nginx 对 /assets/ 只给 max-age=600，十分钟就过期），本地缓存等于没起作用。
+       拿不到本地缓存（后台不可用 / 离线 / 素材缺失）时才回落 data-cc-emfb，仍不破图。 */
+    function _emojiImgTag(qq, size, opts) {
+        opts = opts || {};
+        var q = String(qq || '');
+        if (!/^q\d+$/.test(q)) return '';
+        var lb = escHtml(emojiLabel(q));
+        var a = [];
+        if (opts.cls) a.push('class="' + opts.cls + '"');
+        a.push('alt="' + (opts.labeled ? lb : '') + '"');
+        if (opts.labeled) a.push('title="' + lb + '"');
+        a.push('draggable="false"', 'width="' + size + '"', 'height="' + size + '"');
+        a.push('loading="lazy"', 'decoding="async"');
+        a.push('data-cc-emoji="' + q + '"', 'data-cc-emfb="' + escHtml(_emojiServerUrl(q)) + '"');
+        a.push('data-cc-imgfb="' + (opts.fb || 'hide') + '"');
+        return '<img ' + a.join(' ') + '>';
+    }
     /* 表情素材只放服务器，不再打进扩展目录占空间（2026-12-28 用户要求）。
        这个函数保留给 CCShared 导出兼容旧调用，但直接返回空，不再兜底本地素材。 */
     function emojiExtUrl(qq) { return ''; }
@@ -1209,8 +1242,8 @@
     /* 把 root 下所有带 data-cc-emoji 的 <img> 接上「本地缓存优先」：
        · 先触发一次预热（服务器 → Cache API，每个页面一次）
        · 每张图向后台要缓存（命中直接回 blob URL；未命中后台回源并写缓存）
-       · 拿到 blob URL 后替换 src（之后离线也能显示）；拿不到则保留服务器 src，
-         加载失败时由上面的全局 error 捕获走三级回退（blob → 扩展素材 → 隐藏/移除）。 */
+       · 拿到 blob URL 才写 src（之后离线也能显示）；拿不到就把 data-cc-emfb 的
+         服务器地址填回去兜底，仍失败由全局 error 捕获走隐藏/移除。 */
     function _emojiHydrate(root) {
         try {
             if (!root || !root.querySelectorAll) return;
@@ -1221,12 +1254,24 @@
                     if (img.getAttribute('data-cc-emstage')) return;
                     var q = img.getAttribute('data-cc-emoji');
                     if (!/^q\d+$/.test(q)) return;
+                    if (_emojiBlobUrl[q]) {
+                        try {
+                            img.setAttribute('data-cc-emstage', 'cache');
+                            img.src = _emojiBlobUrl[q];
+                        } catch (e0) {}
+                        return;
+                    }
                     _emojiEnsure(q, function (url) {
                         try {
-                            if (!url) return;
                             if (img.getAttribute('data-cc-emstage')) return;
-                            img.setAttribute('data-cc-emstage', 'cache');
-                            img.src = url;
+                            if (url) {
+                                img.setAttribute('data-cc-emstage', 'cache');
+                                img.src = url;
+                                return;
+                            }
+                            var fb = img.getAttribute('data-cc-emfb') || '';
+                            img.setAttribute('data-cc-emstage', fb ? 'net' : 'none');
+                            if (fb) img.src = fb;
                         } catch (e1) {}
                     });
                 })(imgs[i]);
@@ -1258,9 +1303,7 @@
         out = out.replace(/@(\S+)/g, '<span class="cm-mention-highlight">@$1</span>');
         return out.replace(/\[\[(q\d{1,4})\]\]/g, function (all, qq) {
             if (!_emojiQqKnown(qq)) return all;
-            var label = escHtml(emojiLabel(qq));
-            return '<img class="cm-inline-emoji" src="' + escHtml(emojiUrl(qq)) + '" data-cc-emoji="' + qq + '"' +
-                ' width="22" height="22" alt="' + label + '" title="' + label + '" draggable="false" loading="lazy" decoding="async" data-cc-imgfb="hide">';
+            return _emojiImgTag(qq, 22, { cls: 'cm-inline-emoji', labeled: true });
         });
     }
 
@@ -1302,7 +1345,7 @@
             var lb = emojiLabel(q);
             h += '<button type="button" class="cm-emoji-pending-item" data-pending-emoji="' + escHtml(q) + '"' +
                 ' title="' + escHtml(lb) + '，点击移除" aria-label="移除表情 ' + escHtml(lb) + '">' +
-                '<img src="' + escHtml(emojiUrl(q)) + '" alt="" draggable="false" width="24" height="24" data-cc-emoji="' + escHtml(q) + '" data-cc-imgfb="hide"></button>';
+                _emojiImgTag(q, 24) + '</button>';
         }
         host.innerHTML = h;
         if (_emojiPickPending.length) _emojiHydrate(host);
@@ -1352,6 +1395,12 @@
             });
         }
         el.addEventListener('click', function (ev) { ev.stopPropagation(); });
+        /* 点面板时保住输入框里的光标/选区，表情才能插到用户当前光标处 */
+        el.addEventListener('mousedown', function (ev) {
+            var t = ev.target;
+            if (t && t.closest && t.closest('input,textarea')) return;
+            ev.preventDefault();
+        });
         document.addEventListener('click', _onEmojiMenuDocClick, true);
         document.addEventListener('keydown', function (ev) {
             if (ev.key !== 'Escape' || !_emojiInputMenuEl || _emojiInputMenuEl.style.display === 'none') return;
@@ -1359,6 +1408,17 @@
             var btn = document.getElementById('cm-emoji-btn');
             if (btn) { try { btn.focus(); } catch (eF) {} }
         }, true);
+        /* 视口变化（缩放 / 窗口尺寸 / 页面滚动）时重算位置，菜单不脱出屏幕 */
+        if (!window.__ccEmiViewportHook) {
+            window.__ccEmiViewportHook = true;
+            var _re = function () {
+                var e = _emojiInputMenuEl;
+                if (!e || !e.isConnected || e.style.display === 'none') return;
+                _emojiMenuPlace(e, e._ccEmiAnchor || document.getElementById('cm-chat-input-area'));
+            };
+            window.addEventListener('resize', _re);
+            window.addEventListener('scroll', _re, true);
+        }
         return el;
     }
     function _emojiInputMenuRender(list, el) {
@@ -1368,14 +1428,14 @@
         for (var i = 0; i < list.length; i++) {
             var id = list[i];
             var qq = _qqAssetId(id);
-            var u = emojiUrl(id);
-            if (!u) continue;
+            if (!emojiUrl(id)) continue;   /* 清单外的旧 id 不渲染，避免必 404 的请求 */
             var lb = emojiLabel(id);
             h += '<button type="button" class="cm-emi-cell" data-emoji="' + escHtml(id) + '"' +
                 ' title="' + escHtml(lb) + '" aria-label="' + escHtml(lb) + '">' +
-                '<img src="' + escHtml(u) + '" alt="" draggable="false" loading="lazy" decoding="async" width="24" height="24" data-cc-emoji="' + escHtml(qq) + '" data-cc-imgfb="hide"></button>';
+                _emojiImgTag(qq, 24) + '</button>';
         }
         if (!h) h = '<div class="cm-emi-empty">暂无可用表情</div>';
+        h += '<div class="cm-emi-credit">表情素材版权归腾讯 QQ 所有 · 仅供非商用</div>';
         grid.innerHTML = h;
         var btns = grid.querySelectorAll('button[data-emoji]');
         for (var b = 0; b < btns.length; b++) {
@@ -1384,7 +1444,7 @@
                 _emojiInputPick(this.getAttribute('data-emoji'));
             });
         }
-        /* 表情加载走服务器：命中 Cache API 后 blob 显示，没命中后台回源并写缓存 */
+        /* 表情一律先走后台 Cache API 的本地素材；没命中才由 hydrate 回落服务器地址 */
         try { _emojiWarmKick(); } catch (eW) {}
         try { _emojiHydrate(el); } catch (eH) {}
     }
@@ -1400,22 +1460,106 @@
         }
         var list = (_emojiInputMenuTab === 'all') ? emojiAllOrdered() : emojiBarList();
         _emojiInputMenuRender(list, el);
+        /* 切「最近 / 全部」会改变内容高度，位置要跟着重算 */
+        try { _emojiMenuPlace(el, el._ccEmiAnchor || document.getElementById('cm-chat-input-area')); } catch (eP) {}
         el.scrollTop = 0;
     }
-    /* 选中：放进待发送托盘（真图预览），关菜单并把焦点还给输入框，等用户按 Enter 发出 */
+    /* ★ 2026-12-30：选中的表情直接以真图内联插入到输入框光标处（contenteditable 富文本输入框）。
+       输入框还是老 textarea（K4 等）时退回待发送托盘逻辑。 */
+    function _ccEmojiInputInsert(qq) {
+        var inp = document.getElementById('cm-chat-input');
+        if (!inp || inp.getAttribute('data-cc-rich') !== '1') return false;
+        var lb = emojiLabel(qq);
+        var img;
+        try {
+            img = document.createElement('img');
+            img.className = 'cm-input-emoji';
+            img.setAttribute('data-cc-emoji', qq);
+            img.setAttribute('data-cc-emfb', _emojiServerUrl(qq));
+            img.setAttribute('data-cc-imgfb', 'remove');
+            img.setAttribute('alt', lb);
+            img.setAttribute('title', lb);
+            img.setAttribute('contenteditable', 'false');
+            img.setAttribute('draggable', 'false');
+            img.setAttribute('width', '22');
+            img.setAttribute('height', '22');
+        } catch (eN) { return false; }
+        try {
+            inp.focus();
+            var sel = window.getSelection();
+            var range = null;
+            if (sel && sel.rangeCount) {
+                var r0 = sel.getRangeAt(0);
+                if (inp.contains(r0.commonAncestorContainer)) range = r0;
+            }
+            if (!range && inp.__ccLastRange && inp.contains(inp.__ccLastRange.commonAncestorContainer)) {
+                range = inp.__ccLastRange;
+            }
+            if (!range) {
+                range = document.createRange();
+                range.selectNodeContents(inp);
+                range.collapse(false);
+            } else {
+                try { range.deleteContents(); } catch (eD) {}
+            }
+            range.insertNode(img);
+            var after = document.createRange();
+            after.setStartAfter(img);
+            after.collapse(true);
+            if (sel) { sel.removeAllRanges(); sel.addRange(after); }
+            _emojiHydrate(inp);
+            try { inp.dispatchEvent(new Event('input', { bubbles: true })); } catch (eE) {}
+            return true;
+        } catch (eI) { return false; }
+    }
+    /* 选中：插入到输入框光标处（富文本框）或放进待发送托盘（老 textarea 兜底） */
     function _emojiInputPick(id) {
         var qq = _qqAssetId(String(id || ''));
         if (!_emojiQqKnown(qq)) return;
+        try { emojiTouch(qq); } catch (eT) {}
+        if (_ccEmojiInputInsert(qq)) {
+            emojiInputMenuClose();
+            var inpRich = document.getElementById('cm-chat-input');
+            if (inpRich) { try { inpRich.focus(); } catch (eF) {} }
+            return;
+        }
         if (_emojiPickPending.length >= EMOJI_PENDING_MAX) {
             try { if (typeof showToast === 'function') showToast('一条消息最多附带 ' + EMOJI_PENDING_MAX + ' 个表情'); } catch (eT0) {}
             return;
         }
         _emojiPickPending.push(qq);
-        try { emojiTouch(qq); } catch (eT) {}
         _emojiPendingRender();
         emojiInputMenuClose();
         var inp = document.getElementById('cm-chat-input');
         if (inp) { try { inp.focus(); } catch (eF) {} }
+    }
+    /* ★ 2026-12-29 修「表情菜单突出屏幕」：定位抽成 _emojiMenuPlace，三条硬约束
+       1) 高度用 offsetHeight 量 —— getBoundingClientRect 会把入场动画的 scale(.98)/translateY 一起量进来；
+       2) 锚点矩形先夹进视口 —— 面板比屏幕高时输入区已经在视口外，旧代码只夹上沿，
+          于是 top 合法但 bottom 脱出屏幕；
+       3) 先按「所选一侧的剩余空间」限高，再对 top 上下各夹一次，任何情况下都不脱出可视区域。 */
+    function _emojiMenuPlace(el, anchor) {
+        if (!el || !anchor || !anchor.getBoundingClientRect) return;
+        var vw = window.innerWidth || (document.documentElement && document.documentElement.clientWidth) || 0;
+        var vh = window.innerHeight || (document.documentElement && document.documentElement.clientHeight) || 0;
+        if (!vw || !vh) return;
+        var m = 4, gap = 6;
+        var w = Math.min(280, Math.max(160, vw - m * 2));
+        el.style.width = w + 'px';
+        var ar = anchor.getBoundingClientRect();
+        var aTop = Math.max(0, Math.min(vh, ar.top));
+        var aBot = Math.max(0, Math.min(vh, ar.bottom || ar.top));
+        var above = aTop - m, below = vh - aBot - m;
+        var up = above >= below;
+        var space = up ? above : below;
+        var maxH = Math.max(80, Math.min(320, space));
+        el.style.maxHeight = maxH + 'px';
+        var h = Math.min(el.offsetHeight || maxH, maxH);
+        var left = Math.max(m, Math.min(Math.max(m, vw - w - m), ar.right - w));
+        var top = up ? (aTop - h - gap) : (aBot + gap);
+        top = Math.max(m, Math.min(Math.max(m, vh - h - m), top));
+        el.style.left = Math.round(left) + 'px';
+        el.style.top = Math.round(top) + 'px';
     }
     /* 打开/关闭输入区表情菜单；返回 true 表示已打开 */
     function emojiInputMenuToggle() {
@@ -1427,27 +1571,9 @@
         var anchor = area || inp;
         if (!anchor) return false;
         _emojiInputMenuTab = 'recent';
+        el._ccEmiAnchor = anchor;
         el.style.display = 'block';
         _emojiInputMenuShow('recent');
-        /* 先渲染再量实际高度，然后夹进视口：优先在输入区上方，放不下才落到下方；
-           仍然放不下就贴底，绝不脱出可视区域。 */
-        var vw = window.innerWidth || (document.documentElement && document.documentElement.clientWidth) || 0;
-        var vh = window.innerHeight || (document.documentElement && document.documentElement.clientHeight) || 0;
-        var m = 4, gap = 6;
-        var w = Math.min(280, Math.max(160, vw - m * 2));
-        el.style.width = w + 'px';
-        el.style.maxHeight = Math.max(80, Math.min(320, Math.floor(vh * 0.6), vh - m * 2)) + 'px';
-        var ar = anchor.getBoundingClientRect();
-        var er = el.getBoundingClientRect();
-        var h = er.height || 0;
-        var left = Math.max(m, Math.min(vw - w - m, ar.right - w));
-        var top = ar.top - h - gap;
-        if (top < m) {
-            var below = ar.bottom + gap;
-            top = (below + h <= vh - m) ? below : Math.max(m, vh - h - m);
-        }
-        el.style.left = Math.round(left) + 'px';
-        el.style.top = Math.round(top) + 'px';
         var btn = document.getElementById('cm-emoji-btn');
         if (btn) btn.setAttribute('aria-expanded', 'true');
         return true;
@@ -1554,13 +1680,12 @@
             var h = '<div class="cm-rx-row">';
             for (var i = 0; i < keys.length; i++) {
                 var it = keys[i];
-                var rxUrl = emojiUrl(it.id);
-                if (!rxUrl) continue;   /* 素材不存在的旧表情不渲染，避免破图胶囊 */
                 var rxQq = _qqAssetId(it.id);
+                if (!_emojiQqKnown(rxQq)) continue;   /* 素材不存在的旧表情不渲染，避免破图胶囊 */
                 h += '<button type="button" class="cm-rx' + (it.mine ? ' cm-rx-mine' : '') + '"' +
                     ' data-rx="' + escHtml(it.id) + '" title="' + escHtml(emojiLabel(it.id) + ' · ' + it.n + ' 人') + '"' +
                     ' aria-label="' + escHtml(emojiLabel(it.id) + ' ' + it.n + ' 人') + '">' +
-                    '<img class="cm-rx-ic" src="' + escHtml(rxUrl) + '" alt="" loading="lazy" decoding="async" width="17" height="17" data-cc-emoji="' + escHtml(rxQq) + '" data-cc-imgfb="hide">' +
+                    _emojiImgTag(rxQq, 17, { cls: 'cm-rx-ic' }) +
                     '<span class="cm-rx-n">' + escHtml(String(it.n)) + '</span></button>';
             }
             return (h === '<div class="cm-rx-row">') ? '' : (h + '</div>');
@@ -1609,15 +1734,13 @@
                     if (!nm) nm = '用户' + uid.slice(-4);
                     if (!actorSeen[nm]) { actorSeen[nm] = 1; actors.push(nm); }
                 }
-                if (!emojiSeen[k]) { emojiSeen[k] = 1; emojis.push({ url: eu, qq: _qqAssetId(k), label: emojiLabel(k) }); }
+                if (!emojiSeen[k]) { emojiSeen[k] = 1; emojis.push(_qqAssetId(k)); }
             }
             if (!actors.length || !emojis.length) return '';
             var h = '<div class="cm-msg-recalled cm-rx-notice" data-mid="' + escHtml(String(msg.id || '')) + '">' +
                 '<span class="cm-recalled-text">' + escHtml(actors.join('、') + '回应了你的消息:');
             for (var j = 0; j < emojis.length; j++) {
-                var em = emojis[j];
-                h += '<img class="cm-rx-notice-em" src="' + escHtml(em.url) + '" alt="" title="' + escHtml(em.label) + '"' +
-                    ' data-cc-emoji="' + escHtml(em.qq) + '" width="18" height="18" loading="lazy" decoding="async">';
+                h += _emojiImgTag(emojis[j], 18, { cls: 'cm-rx-notice-em', labeled: true });
             }
             h += '</span></div>';
             return h;
@@ -1643,10 +1766,10 @@
         var list = emojiBarList();
         for (var i = 0; i < list.length; i++) {
             var id = list[i];
-            var u = emojiUrl(id);
-            if (!u) continue;
+            var qq = _qqAssetId(id);
+            if (!emojiUrl(id)) continue;
             h += '<button type="button" class="cm-rx-pick" data-emoji="' + escHtml(id) + '" title="' + escHtml(emojiLabel(id)) + '">' +
-                '<img src="' + escHtml(u) + '" alt="" loading="lazy" decoding="async" width="22" height="22" data-cc-emoji="' + escHtml(_qqAssetId(id)) + '" data-cc-imgfb="remove"></button>';
+                _emojiImgTag(qq, 22, { fb: 'remove' }) + '</button>';
         }
         h += '<button type="button" class="cm-rx-more" data-emoji-more="1" title="更多表情" aria-label="更多表情">' +
             '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -1698,7 +1821,8 @@
         /* 2026-12-26 新增两项：表情互动条（顶部）与「多选」 */
         var _rx = !!(actions.onReaction && msg.id);
         var _multi = !!(actions.onMultiSelect && msg.id);
-        if (!_quote && !_recall && !_report && !_copy && !_rx && !_multi) return;
+        var _delete = !!(actions.onDelete && msg.id);
+        if (!_quote && !_recall && !_report && !_copy && !_rx && !_multi && !_delete) return;
 
         /* ---- 顶部表情条（QQ 样式：8 个常用 + 「+」展开全量） ---- */
         if (_rx) {
@@ -1706,8 +1830,8 @@
             barWrap.className = 'cm-ctx-rx';
             barWrap.innerHTML = emojiBarHtml();
             menu.appendChild(barWrap);
-            /* ★ 2026-12-27：打开表情条即触发本地缓存预热（服务器 → Cache API），每页只发一次 */
-            try { _emojiWarmKick(); } catch (eW) {}
+            /* ★ 2026-12-29：表情条也接本地缓存（hydrate 内部会触发一次预热，服务器 → Cache API） */
+            try { _emojiHydrate(barWrap); } catch (eW) {}
             var listEl = barWrap.querySelector('.cm-rx-bar-list');
             var moreBtn = barWrap.querySelector('.cm-rx-more');
             var morePanel = barWrap.querySelector('.cm-rx-more-panel');
@@ -1738,12 +1862,13 @@
                     var order = emojiAllOrdered();
                     for (var i = 0; i < order.length; i++) {
                         var eid = order[i];
-                        var eu = emojiUrl(eid);
-                        if (!eu) continue;
+                        if (!emojiUrl(eid)) continue;
                         h += '<button type="button" class="cm-rx-pick" data-emoji="' + escHtml(eid) + '" title="' + escHtml(emojiLabel(eid)) + '">' +
-                            '<img src="' + escHtml(eu) + '" alt="" loading="lazy" decoding="async" width="22" height="22" data-cc-emoji="' + escHtml(_qqAssetId(eid)) + '" data-cc-imgfb="remove"></button>';
+                            _emojiImgTag(_qqAssetId(eid), 22, { fb: 'remove' }) + '</button>';
                     }
+                    h += '<div class="cm-rx-credit">表情素材版权归腾讯 QQ 所有 · 仅供非商用</div>';
                     morePanel.innerHTML = h;
+                    try { _emojiHydrate(morePanel); } catch (eHy) {}
                     /* 展开后菜单变高，可能超出视口底部 —— 重新贴边 */
                     _reposition();
                 })();
@@ -1790,9 +1915,18 @@
             } catch (e4) {}
         });
         if (_multi) _item('多选', 'multi', false, function () { actions.onMultiSelect(msg); });
-        if (_recall || _report) { var sep = document.createElement('div'); sep.className = 'cm-ctx-sep'; menu.appendChild(sep); }
+        if (_recall || _report || _delete) { var sep = document.createElement('div'); sep.className = 'cm-ctx-sep'; menu.appendChild(sep); }
         if (_recall) _item('撤回', 'recall', false, function () { actions.onRecall(msg); });
         if (_report) _item('举报', 'report', true, function () { actions.onReport(msg); });
+        if (_delete) _item('删除', 'del', true, function () {
+            /* ★ 2026-12-30：删除前先确认，避免误触直接从本机消失 */
+            ccConfirm({
+                title: '删除这条消息？',
+                message: '删除后仅你自己看不到，其他人不受影响。',
+                okText: '删除',
+                cancelText: '取消'
+            }, function () { actions.onDelete(msg); });
+        });
         document.body.appendChild(menu);
         /* 定位：优先鼠标右下方，右/下越界则翻转（菜单纯尺寸自算，不占布局）。
            抽成 _reposition 是因为表情「+」展开面板后菜单会变高，
@@ -2095,15 +2229,65 @@
         }
     }
 
-    /* ---- 批量删除：交回该端发 WS（语义是「从我的视图删除」，不是撤回） ---- */
+    /* ---- 批量删除：只从本机视图移除（各端在 deleteMany 内持久化，不发任何请求） ---- */
     function multiDelete() {
         var arr = _multiSortedSel();
         if (!arr.length) return;
         if (!_multi.opts || typeof _multi.opts.deleteMany !== 'function') return;
         var ids = [];
         for (var i = 0; i < arr.length; i++) ids.push(String(arr[i].id));
-        try { _multi.opts.deleteMany(ids); } catch (e) {}
-        multiExit();
+        ccConfirm({
+            title: '删除选中的 ' + ids.length + ' 条消息？',
+            message: '删除后仅你自己看不到，其他人不受影响。',
+            okText: '删除',
+            cancelText: '取消'
+        }, function () {
+            try { _multi.opts.deleteMany(ids); } catch (e) {}
+            multiExit();
+        });
+    }
+
+    /* ★ 2026-12-30：小型确认弹窗（删除等不可逆操作前统一走这里）
+       opts: { title, message, okText, cancelText }；确认后回调 cb，
+       点遮罩 / 取消 / Esc 关闭且不回调。同一时刻只存在一个。 */
+    var _ccConfirmEl = null;
+    function ccConfirm(opts, cb) {
+        try { if (_ccConfirmEl) _ccConfirmEl.remove(); } catch (e0) {}
+        opts = opts || {};
+        var mask = document.createElement('div');
+        mask.className = 'cm-confirm-mask';
+        mask.setAttribute('role', 'dialog');
+        mask.setAttribute('aria-modal', 'true');
+        mask.innerHTML = '<div class="cm-confirm-card">' +
+            '<div class="cm-confirm-title">' + escHtml(String(opts.title || '确认操作')) + '</div>' +
+            '<div class="cm-confirm-msg">' + escHtml(String(opts.message || '')) + '</div>' +
+            '<div class="cm-confirm-actions">' +
+            '<button type="button" class="cm-confirm-btn cm-confirm-cancel">' + escHtml(String(opts.cancelText || '取消')) + '</button>' +
+            '<button type="button" class="cm-confirm-btn cm-confirm-ok">' + escHtml(String(opts.okText || '确定')) + '</button>' +
+            '</div></div>';
+        function close(ok) {
+            try { mask.remove(); } catch (e1) {}
+            try { document.removeEventListener('keydown', _onKey, true); } catch (e2) {}
+            if (_ccConfirmEl === mask) _ccConfirmEl = null;
+            if (ok && typeof cb === 'function') { try { cb(); } catch (e3) {} }
+        }
+        function _onKey(ev) {
+            if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(false); }
+        }
+        mask.addEventListener('mousedown', function (ev) {
+            if (ev.target === mask) { ev.preventDefault(); ev.stopPropagation(); close(false); }
+        });
+        mask.addEventListener('click', function (ev) { ev.stopPropagation(); });
+        mask.querySelector('.cm-confirm-cancel').addEventListener('click', function (ev) {
+            ev.preventDefault(); ev.stopPropagation(); close(false);
+        });
+        mask.querySelector('.cm-confirm-ok').addEventListener('click', function (ev) {
+            ev.preventDefault(); ev.stopPropagation(); close(true);
+        });
+        document.addEventListener('keydown', _onKey, true);
+        document.body.appendChild(mask);
+        _ccConfirmEl = mask;
+        try { mask.querySelector('.cm-confirm-cancel').focus(); } catch (e4) {}
     }
 
     /* ---- 批量转发：先选会话，再逐条发 ---- */
@@ -2165,8 +2349,7 @@
             var initial = String(t.name || '?').slice(0, 1);
             if (av) {
                 return '<span class="cm-fwd-av"><img src="' + escHtml(av) + '" alt="" loading="lazy" ' +
-                    'referrerpolicy="no-referrer" onerror="this.style.display=\'none\';var p=this.parentNode;p.classList.add(\'cm-fwd-av-ph\');p.textContent=' +
-                    '\'' + escHtml(initial).replace(/'/g, "\\'") + '\';"></span>';
+                    'referrerpolicy="no-referrer" data-cc-avinit="' + escHtml(initial) + '"></span>';
             }
             return '<span class="cm-fwd-av cm-fwd-av-ph" aria-hidden="true">' + escHtml(initial) + '</span>';
         }
@@ -2265,6 +2448,137 @@
             '<span class="cm-fwd-from">转发 · 来自 ' + escHtml(from) + '</span></div>';
     }
 
+    /* ===== 本机消息删除墓碑（2026-12-29）：只落本机 chrome.storage.local，不发任何请求 ===== */
+    /* 只存服务端消息 id / 临时乐观 id / clientMessageId，不存正文；作用域为整台设备浏览器配置，
+       社区页与 K4 页共用同一份墓碑，刷新、轮询、迟到回显都必须查它。最多保留 20000 项，超出丢最旧。 */
+    var _LD_KEY = 'cc_local_deleted_v1';
+    var _LD_MAX = 20000;
+    var _ldIds = Object.create(null);
+    var _ldCids = Object.create(null);
+    var _ldOrder = [];
+    var _ldLoaded = false;
+    var _ldWaiters = [];
+    var _ldSubs = [];
+    var _ldTimer = null;
+    function _ldHas(map, k) { return Object.prototype.hasOwnProperty.call(map, k); }
+    function _ldAdd(t, v, persist) {
+        v = (v == null) ? '' : String(v);
+        if (!v || v.length > 256) return false;
+        var map = (t === 'i') ? _ldIds : _ldCids;
+        if (_ldHas(map, v)) return false;
+        map[v] = true;
+        _ldOrder.push([t, v]);
+        while (_ldOrder.length > _LD_MAX) {
+            var old = _ldOrder.shift();
+            var om = (old[0] === 'i') ? _ldIds : _ldCids;
+            delete om[old[1]];
+        }
+        if (persist !== false) _ldSchedule();
+        return true;
+    }
+    function _ldPayload() {
+        var ids = [], cids = [];
+        for (var i = 0; i < _ldOrder.length; i++) {
+            if (_ldOrder[i][0] === 'i') ids.push(_ldOrder[i][1]); else cids.push(_ldOrder[i][1]);
+        }
+        return { v: 1, ids: ids, cids: cids };
+    }
+    function _ldSchedule() {
+        if (_ldTimer) return;
+        _ldTimer = setTimeout(function () { _ldTimer = null; _ldFlush(); }, 0);
+    }
+    function _ldFlush() {
+        try {
+            chrome.storage.local.get(_LD_KEY, function (res) {
+                var st = res && res[_LD_KEY];
+                if (st) {
+                    var a = Array.isArray(st.ids) ? st.ids : [], b = Array.isArray(st.cids) ? st.cids : [];
+                    for (var i = 0; i < a.length; i++) _ldAdd('i', a[i], false);
+                    for (var j = 0; j < b.length; j++) _ldAdd('c', b[j], false);
+                }
+                try {
+                    var o = {}; o[_LD_KEY] = _ldPayload();
+                    chrome.storage.local.set(o, function () { try { void chrome.runtime.lastError; } catch (eL) {} });
+                } catch (eS) {}
+            });
+        } catch (e) {}
+    }
+    function _ldApply(st) {
+        if (!st) return false;
+        var added = false;
+        var a = Array.isArray(st.ids) ? st.ids : [], b = Array.isArray(st.cids) ? st.cids : [];
+        for (var i = 0; i < a.length; i++) { if (_ldAdd('i', a[i], false)) added = true; }
+        for (var j = 0; j < b.length; j++) { if (_ldAdd('c', b[j], false)) added = true; }
+        return added;
+    }
+    function _ldNotify() {
+        var subs = _ldSubs.slice();
+        for (var i = 0; i < subs.length; i++) { try { subs[i](); } catch (e) {} }
+    }
+    (function _ldInit() {
+        try {
+            chrome.storage.local.get(_LD_KEY, function (res) {
+                _ldApply(res && res[_LD_KEY]);
+                _ldLoaded = true;
+                var w = _ldWaiters.splice(0);
+                for (var i = 0; i < w.length; i++) { try { w[i](); } catch (e) {} }
+                _ldNotify();
+            });
+        } catch (e) {
+            _ldLoaded = true;
+            var w2 = _ldWaiters.splice(0);
+            for (var k = 0; k < w2.length; k++) { try { w2[k](); } catch (e2) {} }
+        }
+        try {
+            chrome.storage.onChanged.addListener(function (changes, area) {
+                if (area !== 'local' || !changes || !changes[_LD_KEY]) return;
+                var nv = changes[_LD_KEY].newValue;
+                if (_ldApply(nv)) _ldSchedule();
+                _ldNotify();
+            });
+        } catch (e3) {}
+    })();
+    /* 记录一条或多条消息的墓碑；接受消息对象，只读取 id / clientMessageId */
+    function localDeleteRecord(msg) {
+        if (!msg || typeof msg !== 'object') return false;
+        var changed = false;
+        if (msg.id != null && String(msg.id) !== '') { if (_ldAdd('i', msg.id)) changed = true; }
+        if (msg.clientMessageId != null && String(msg.clientMessageId) !== '') { if (_ldAdd('c', msg.clientMessageId)) changed = true; }
+        return changed;
+    }
+    /* 查询是否已在本机删除；若凭 clientMessageId 命中了真实回显，把服务端 id 也记成墓碑，历史无 cid 时仍能挡住 */
+    function localDeleteHit(msg) {
+        if (!msg || typeof msg !== 'object') return false;
+        var id = (msg.id != null) ? String(msg.id) : '';
+        var cid = (msg.clientMessageId != null) ? String(msg.clientMessageId) : '';
+        var hit = false;
+        if (id && _ldHas(_ldIds, id)) hit = true;
+        if (!hit && cid && _ldHas(_ldCids, cid)) hit = true;
+        if (hit && id && !(id && _ldHas(_ldIds, id))) _ldAdd('i', id);
+        else if (hit && id && cid && _ldHas(_ldCids, cid)) _ldAdd('i', id);
+        return hit;
+    }
+    /* 服务端 message_ack 回来：若这个 clientMessageId 已被本机删除，把真实 messageId 也纳入墓碑 */
+    function localDeleteBind(clientMessageId, messageId) {
+        var cid = (clientMessageId != null) ? String(clientMessageId) : '';
+        var id = (messageId != null) ? String(messageId) : '';
+        if (!cid || !id) return false;
+        if (!_ldHas(_ldCids, cid)) return false;
+        return _ldAdd('i', id);
+    }
+    function localDeleteReady() { return _ldLoaded; }
+    function localDeleteWhenReady(fn) {
+        if (typeof fn !== 'function') return;
+        if (_ldLoaded) { try { fn(); } catch (e) {} return; }
+        _ldWaiters.push(fn);
+    }
+    /* 订阅：首次载入完成后、或其它页面改动墓碑时触发，供各端 DOM/内存清理 */
+    function localDeleteSubscribe(fn) {
+        if (typeof fn !== 'function') return;
+        _ldSubs.push(fn);
+        if (_ldLoaded) { try { fn(); } catch (e) {} }
+    }
+    function localDeleteFlush() { if (_ldTimer) { clearTimeout(_ldTimer); _ldTimer = null; } _ldFlush(); }
     window.CCShared = {
         SITE: SITE,
         escHtml: escHtml,
@@ -2306,6 +2620,7 @@
         emojiPendingMarkers: emojiPendingMarkers,
         emojiPendingCount: emojiPendingCount,
         emojiPendingClear: emojiPendingClear,
+        ccConfirm: ccConfirm,
         loadEmojiIndex: loadEmojiIndex,
         reactionsHtml: reactionsHtml,
         forwardHeadHtml: forwardHeadHtml,
@@ -2314,6 +2629,13 @@
         multiToggle: multiToggle,
         multiApply: multiApply,
         multiIsOn: function () { return _multi.on; },
+        localDeleteRecord: localDeleteRecord,
+        localDeleteHit: localDeleteHit,
+        localDeleteBind: localDeleteBind,
+        localDeleteReady: localDeleteReady,
+        localDeleteWhenReady: localDeleteWhenReady,
+        localDeleteSubscribe: localDeleteSubscribe,
+        localDeleteFlush: localDeleteFlush,
         _fixLocalRefs: _fixLocalRefs,
         _fixDupIds: _fixDupIds,
         blockXmlOf: blockXmlOf,

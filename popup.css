@@ -390,6 +390,7 @@ body {
 .about-logo { text-align: center; margin: 10px 0 6px; }
 .about-name { text-align: center; font-weight: 600; margin-bottom: 10px; font-size: 0.92rem; }
 .about-desc { font-size: 0.78rem; color: #666; line-height: 1.6; }
+.about-credit { font-size: 0.72rem; color: #999; line-height: 1.6; margin-top: 8px; }
 
 /* ===== 弹窗内提示横幅 ===== */
 .popup-banner {
@@ -479,3 +480,36 @@ body {
 /* ★ 2026-09-30 晚：popup 积木卡不再渲染缩略图（noPreview），卡片改紧凑横排 */
 .pp-list[data-pp-body="myb"] .myb-card { min-height: 0; }
 .pp-list[data-pp-body="myb"] .myb-card-body { padding: 8px 9px; }
+
+/* ★ 2026-12-30：年度拾光报告「拾光机」入口卡（宣纸 + 黄铜镜头，与官网报告页同一套视觉） */
+.yr-pop-card {
+ display: flex; gap: 10px; align-items: flex-start;
+ margin: 10px 12px; padding: 11px 12px;
+ background: linear-gradient(180deg, #FFFCF5, #F0E3CE);
+ border: 1px solid #C79A52; border-radius: 12px;
+ box-shadow: 0 2px 6px rgba(43, 35, 32, .14);
+ color: #2B2320;
+ animation: yr-pop-in .45s cubic-bezier(.16, 1, .3, 1) both;
+}
+.yr-pop-card[hidden] { display: none; }
+.yr-pop-lens {
+ flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%;
+ display: grid; place-items: center; color: #FAF3E7;
+ background: linear-gradient(135deg, #1a1a1a, #0d5a36);
+ box-shadow: 0 0 0 1.5px #C79A52, 0 3px 8px rgba(13, 90, 54, .35);
+}
+.yr-pop-lens svg { width: 15px; height: 15px; }
+.yr-pop-body { min-width: 0; }
+.yr-pop-title { margin: 0; font-size: 13.5px; font-weight: 700; letter-spacing: .04em; color: #2B2320; }
+.yr-pop-msg { margin: 3px 0 0; font-size: 12px; line-height: 1.55; color: #6B5B4E; }
+.yr-pop-link {
+ display: inline-block; margin-top: 7px; padding: 4px 13px;
+ font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-decoration: none;
+ color: #FFF6EC; background: linear-gradient(135deg, #B5402F, #8E2F22);
+ border-radius: 999px; box-shadow: 0 2px 6px rgba(142, 47, 34, .3);
+ transition: transform .25s cubic-bezier(.16, 1, .3, 1), box-shadow .25s;
+}
+.yr-pop-link:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(142, 47, 34, .4); }
+.yr-pop-link:focus-visible { outline: 2px solid #B5402F; outline-offset: 3px; }
+@keyframes yr-pop-in { from { opacity: 0; transform: translateY(8px); filter: blur(4px); } to { opacity: 1; transform: none; filter: blur(0); } }
+@media (prefers-reduced-motion: reduce) { .yr-pop-card { animation: none; } }

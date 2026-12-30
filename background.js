@@ -2660,7 +2660,9 @@ function _ccEmojiGet(qq) {
     if (!/^q\d{1,4}$/.test(qq)) return Promise.resolve({ ok: false, error: 'bad_id' });
     return _ccEmojiCacheRead(qq).then(function (hit) {
         if (hit) return hit;
-        return fetch(_ccEmojiUrl(qq), { credentials: 'omit', cache: 'no-store' }).then(function (r) {
+        /* 素材内容不变（按文件名寻址的静态 webp），用默认 HTTP 缓存策略：
+           Cache API 未命中时还能吃浏览器 HTTP 缓存，不再每次强制回源。 */
+        return fetch(_ccEmojiUrl(qq), { credentials: 'omit', cache: 'default' }).then(function (r) {
             if (!r || !r.ok) return { ok: false, error: 'http_' + ((r && r.status) || 0) };
             return r.arrayBuffer().then(function (buf) {
                 var du = _ccEmojiBufToDataUrl(buf);
@@ -7619,3 +7621,59 @@ try {
 
 /* 启动时也确保已注册（覆盖后台脚本被回收后重启的情况） */
 try { _ccUnionEnsureRegistered(); } catch (e) { /* 忽略 */ }
+
+/* ===== 2026 年度拾光报告「拾光机」中转 =====
+ * 票据申领 / 跨标签交接握手 / 聚焦社区标签。扩展侧不做任何正文统计。 */
+var _yrHandoff = null;
+chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
+    if (!msg || !msg.type) return;
+    if (msg.type === 'yr_ticket') {
+        fetch(CC_API + '/year-report/2026/ticket', {
+            method: 'POST', credentials: 'include',
+            headers: { 'Content-Type': 'application/json' }, body: '{}'
+        }).then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (j) {
+              try { sendResponse(j && j.success ? { success: true, ticket: j.ticket, reportUrl: j.reportUrl } : { success: false }); } catch (e) {}
+          })
+          .catch(function () { try { sendResponse({ success: false }); } catch (e) {} });
+        return true;
+    }
+    if (msg.type === 'yr_handoff_set') {
+        _yrHandoff = msg.payload || null;
+        try { sendResponse({ ok: true }); } catch (e) {}
+        return;
+    }
+    if (msg.type === 'yr_handoff_get') {
+        var p = _yrHandoff; _yrHandoff = null;
+        try { sendResponse({ payload: p }); } catch (e) {}
+        return;
+    }
+    if (msg.type === 'yr_ack') {
+        chrome.tabs.query({}, function (tabs) {
+            (tabs || []).forEach(function (t) {
+                try { chrome.tabs.sendMessage(t.id, { type: 'yr_ack' }); } catch (e) {}
+            });
+        });
+        try { sendResponse({ ok: true }); } catch (e) {}
+        return;
+    }
+    if (msg.type === 'yr_focus_chat') {
+        chrome.tabs.query({ url: [
+            'https://shequ.codemao.cn/*', 'https://kitten4.codemao.cn/*', 'https://kn.codemao.cn/*',
+            'https://pickcat.dao3.fun/*', 'https://shequ.pickcat.com/*'
+        ] }, function (tabs) {
+            if (tabs && tabs.length) {
+                try { chrome.tabs.update(tabs[0].id, { active: true }); } catch (e) {}
+                try { chrome.windows.update(tabs[0].windowId, { focused: true }); } catch (e) {}
+            }
+            try { sendResponse({ ok: true, found: !!(tabs && tabs.length) }); } catch (e) {}
+        });
+        return true;
+    }
+    if (msg.type === 'yr_badge_get') {
+        chrome.storage.local.get('cc_yr_badge', function (o) {
+            try { sendResponse({ badge: (o && o.cc_yr_badge) || null }); } catch (e) {}
+        });
+        return true;
+    }
+});

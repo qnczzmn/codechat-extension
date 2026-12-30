@@ -414,6 +414,9 @@
     function _ppAvatarUrl(s) {
         s = String(s || '');
         if (!s) return '';
+        var _site = (window.CCShared && CCShared.SITE) || window.CC_SERVER || '';
+        if (s.indexOf('/api/cc/avatar-proxy') === 0) return _site + s;
+        if (_site && s.indexOf(_site + '/api/cc/avatar-proxy') === 0) return s;
         if (s.indexOf('https://shequ.pickcat.com/api/v1/') === 0) return (window.CCShared ? CCShared.SITE : '') + '/api/cc/avatar-proxy?url=' + encodeURIComponent(s.slice('https://shequ.pickcat.com'.length));
         if (s.indexOf('/api/v1/') === 0) return (window.CCShared ? CCShared.SITE : '') + '/api/cc/avatar-proxy?url=' + encodeURIComponent(s);
         if (/^[0-9a-f-]{8,}$/i.test(s)) return (window.CCShared ? CCShared.SITE : '') + '/api/cc/avatar-proxy?url=' + encodeURIComponent('/api/v1/avatars/' + s);
@@ -843,3 +846,20 @@
 })();
 /* 解析 data-cc-link 为当前服务端地址（fork 改 config.js 即生效） */
 try { if (typeof ccApplyLinks === 'function') ccApplyLinks(); } catch (e) {}
+
+/* ★ 2026-12-30：年度拾光报告入口（活动期 12-31 → 1-7；localStorage.cc_yr_force=1 可提前预览） */
+(function () {
+    'use strict';
+    var card = document.getElementById('pop-year');
+    if (!card) return;
+    function inWindow() {
+        try { if (localStorage.getItem('cc_yr_force') === '1') return true; } catch (e) {}
+        var n = new Date();
+        return (n.getMonth() === 11 && n.getDate() === 31) || (n.getMonth() === 0 && n.getDate() <= 7);
+    }
+    if (!inWindow()) return;
+    var link = document.getElementById('pop-year-open');
+    var base = (typeof CC_SERVER !== 'undefined' && CC_SERVER) || 'https://codechat.com.cn';
+    if (link) link.href = base + '/report/2026';
+    card.hidden = false;
+})();

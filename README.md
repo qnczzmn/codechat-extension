@@ -10,7 +10,7 @@
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-2.7.2.2--beta-2dd4bf?style=for-the-badge&labelColor=0b1215)](https://codechat.com.cn/changelog/)
+[![Version](https://img.shields.io/badge/version-2.8.0-2dd4bf?style=for-the-badge&labelColor=0b1215)](https://codechat.com.cn/changelog/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-5eead4?style=for-the-badge&labelColor=0b1215)](LICENSE)
 [![Manifest](https://img.shields.io/badge/manifest-v3-94a3b8?style=for-the-badge&labelColor=0b1215)](manifest.json)
 
@@ -284,6 +284,7 @@ document.body
 - 登录（编程猫 / PICKCAT）、公告、通知中心
 - 招募帖列表 / 详情 / 发布 / 报名
 - 作品评价
+- 2026 年度拾光报告「拾光机」（活动期 12.31 — 1.7，报告页 `https://codechat.com.cn/report/2026/`）
 - 隐私政策、儿童隐私规则
 
 > **本仓库只包含扩展**。配套的官网与实时服务为独立私有项目，不随本仓库发布；

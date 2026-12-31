@@ -12,12 +12,6 @@
   fill: none; stroke: #C79A52; stroke-width: 4; stroke-linecap: round; opacity: .85;
   transform-origin: 100px 100px;
 }
-#cm-chat-toggle .cc-yr-dot {
-  position: absolute; top: -3px; right: -3px; width: 11px; height: 11px; border-radius: 50%;
-  border: 2px solid #C79A52; background: transparent; pointer-events: none;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .35);
-}
-#cm-chat-toggle.cc-yr-owned .cc-yr-dot { background: #C79A52; box-shadow: 0 0 8px rgba(199, 154, 82, .9); }
 #cm-chat-toggle.cc-yr-owned::after {
   content: ""; position: absolute; inset: -3px; border-radius: 50%;
   border: 1.5px solid rgba(199, 154, 82, .85); pointer-events: none;
@@ -28,23 +22,6 @@
   0% { transform: rotate(0); } 45% { transform: rotate(14deg) scale(1.06); stroke: #B5402F; } 100% { transform: rotate(0); }
 }
 
-/* 面板标题栏「拾光」圆钮 */
-#cc-yr-header-btn { display: inline-flex; align-items: center; cursor: pointer; margin-right: 10px; vertical-align: middle; }
-#cc-yr-header-btn .cc-yr-hlens {
-  width: 19px; height: 19px; border-radius: 50%; display: grid; place-items: center;
-  background: linear-gradient(135deg, #1a1a1a, #0d5a36); color: #FAF3E7;
-  box-shadow: 0 0 0 1.5px rgba(199, 154, 82, .9);
-  transition: transform .25s cubic-bezier(.16, 1, .3, 1), box-shadow .25s;
-}
-#cc-yr-header-btn:hover .cc-yr-hlens { transform: scale(1.12) rotate(-12deg); box-shadow: 0 0 0 1.5px #C79A52, 0 0 10px rgba(199, 154, 82, .7); }
-#cc-yr-header-btn:active .cc-yr-hlens { transform: scale(.94); }
-#cc-yr-header-btn .cc-yr-hlens svg { width: 10px; height: 10px; }
-
-/* 交接遮罩与克隆镜头（内联样式为主，这里只兜底） */
-#cc-yr-handoff-veil { position: fixed; inset: 0; z-index: 2147483646; pointer-events: auto; }
-#cc-yr-handoff-lens { position: fixed; z-index: 2147483647; pointer-events: none; }
-
 @media (prefers-reduced-motion: reduce) {
   #cm-chat-toggle .cc-yr-ring { animation: none !important; }
-  #cc-yr-header-btn .cc-yr-hlens { transition-duration: .12s; }
 }

@@ -1,10 +1,9 @@
 /* cc-year-report.js —— 2026 年度拾光报告「拾光机」· 扩展侧
  * 注入社区页与官网页。职责：
  *   ① 活动期把 #cm-chat-toggle 装饰成拾光机（12 段光圈环 + 暖金点），不碰它的点击/拖动/角标；
- *   ② 按钮旁挂胶片标签入口，点击后从真实按钮克隆做交接动画，再开官网报告页；
- *   ③ 面板标题栏「拾光」圆钮（同一套交接）；
- *   ④ 领取后：官网按钮外圈点亮、社区昵称旁落一枚小圆章；
- *   ⑤ 报告页「回到聊天室」→ 聚焦社区标签。
+ *   ② 面板标题栏「拾光」圆钮（顶部年度报告入口），点击后做交接动画再开官网报告页；
+ *   ③ 领取后：官网按钮外圈点亮；
+ *   ④ 报告页「回到聊天室」→ 聚焦社区标签。
  * 与报告页的契约只有 postMessage / 自定义事件，不依赖对方类名。
  */
 (function () {
@@ -14,8 +13,6 @@
 
   var SITE = (typeof CC_SERVER !== 'undefined' && CC_SERVER) || 'https://codechat.com.cn';
   var REPORT_URL = SITE + '/report/2026';
-  var IS_SITE = /(^|\.)codechat\.com\.cn$/i.test(location.hostname);
-  var ON_REPORT = IS_SITE && /^\/report\/2026/.test(location.pathname);
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var BADGE_KEY = 'cc_yr_badge';
   var HANDOFF_KEY = 'cc_yr_handoff';
@@ -51,8 +48,7 @@
   }
   var BUBBLE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 
-  /* ---------- 按钮装饰 ---------- */
-  var entry = null, followTimer = null, lastRect = '';
+  /* ---------- 按钮装饰（只保留金光环 + 暖金点，不再挂旁边的胶囊入口） ---------- */
   function decorate() {
     var tg = document.getElementById('cm-chat-toggle');
     if (!tg) return;
@@ -64,48 +60,6 @@
       tg.appendChild(dot);
     }
     applyOwned(tg);
-    if (!ON_REPORT) mountEntry(tg);
-  }
-  function mountEntry(tg) {
-    if (entry && entry.isConnected) { placeEntry(tg); return; }
-    entry = document.createElement('div');
-    entry.id = 'cc-yr-entry';
-    entry.setAttribute('role', 'button');
-    entry.setAttribute('tabindex', '0');
-    entry.setAttribute('aria-label', '打开 2026 年度拾光报告');
-    entry.innerHTML = '<span class="cc-yr-entry-lens">' + BUBBLE + '</span><span>2026 拾光机</span>';
-    entry.addEventListener('click', function (e) { e.stopPropagation(); launch(tg); });
-    entry.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); launch(tg); }
-    });
-    document.body.appendChild(entry);
-    placeEntry(tg);
-    if (!followTimer) {
-      followTimer = setInterval(function () {
-        var t = document.getElementById('cm-chat-toggle');
-        if (!t || !active()) { teardown(); return; }
-        placeEntry(t);
-      }, 250);
-      window.addEventListener('resize', function () { var t = document.getElementById('cm-chat-toggle'); if (t) placeEntry(t); });
-      window.addEventListener('scroll', function () { var t = document.getElementById('cm-chat-toggle'); if (t) placeEntry(t); }, { passive: true });
-    }
-  }
-  function placeEntry(tg) {
-    if (!entry || !entry.isConnected) return;
-    if (tg.classList.contains('cm-hidden') || getComputedStyle(tg).display === 'none') {
-      entry.classList.add('cc-yr-hide'); return;
-    }
-    entry.classList.remove('cc-yr-hide');
-    var r = tg.getBoundingClientRect();
-    var key = [r.left, r.top, r.width, r.height].join(',');
-    if (key === lastRect) return;
-    lastRect = key;
-    var ew = entry.offsetWidth || 118, eh = entry.offsetHeight || 34;
-    var left = r.right + 10;
-    if (left + ew > window.innerWidth - 8) left = Math.max(8, r.left - ew - 10);
-    var top = Math.min(Math.max(8, r.top + r.height / 2 - eh / 2), window.innerHeight - eh - 8);
-    entry.style.left = left + 'px';
-    entry.style.top = top + 'px';
   }
 
   /* ---------- 标题栏圆钮 ---------- */
@@ -144,22 +98,7 @@
         t.classList.toggle('cc-yr-owned', !!b);
         t.title = b ? ('已收下 2026 拾光 · ' + (b.title || '年度称号') + '（点击开关聊天面板）') : 'CodeChat 聊天（点击开关面板 · 按住拖动可移动位置）';
       }
-      mountNickBadge(!!b, b && b.title);
     });
-  }
-  function mountNickBadge(on, title) {
-    var old = document.getElementById('cc-yr-badge');
-    if (!on) { if (old) old.remove(); return; }
-    var label = '2026 拾光章' + (title ? ' · ' + title : '');
-    if (old) { old.title = label; old.setAttribute('aria-label', label); return; }
-    var me = document.getElementById('cc-me-btn');
-    if (!me) return;
-    var s = document.createElement('span');
-    s.id = 'cc-yr-badge';
-    s.title = label;
-    s.setAttribute('aria-label', label);
-    s.innerHTML = BUBBLE;
-    me.appendChild(s);
   }
 
   /* ---------- 交接动画 ---------- */
@@ -209,7 +148,6 @@
 
     var prevVis = seed.style.visibility;
     seed.style.visibility = 'hidden';
-    if (entry) entry.classList.add('cc-yr-hide');
 
     getTicket().then(function (ticket) {
       var url = REPORT_URL + (ticket ? '?ticket=' + encodeURIComponent(ticket) : '');
@@ -238,7 +176,6 @@
         waitAck(function () {
           veil.remove(); lens.remove();
           seed.style.visibility = prevVis;
-          if (entry) entry.classList.remove('cc-yr-hide');
           launching = false;
         });
       }, wait);
@@ -275,10 +212,7 @@
 
   /* ---------- 生命周期 ---------- */
   function teardown() {
-    if (followTimer) { clearInterval(followTimer); followTimer = null; }
-    if (entry) { entry.remove(); entry = null; }
     var hb = document.getElementById('cc-yr-header-btn'); if (hb) hb.remove();
-    var bd = document.getElementById('cc-yr-badge'); if (bd) bd.remove();
     var tg = document.getElementById('cm-chat-toggle');
     if (tg) {
       tg.classList.remove('cc-yr-lens', 'cc-yr-owned', 'cc-yr-jump');
@@ -296,7 +230,6 @@
     if (!active()) return;
     if (!document.querySelector('#cm-chat-toggle .cc-yr-ring')) decorate();
     if (!document.getElementById('cc-yr-header-btn')) mountHeaderBtn();
-    if (!document.getElementById('cc-yr-badge')) readBadge(function (b) { mountNickBadge(!!b, b && b.title); });
   });
   mo.observe(document.documentElement, { childList: true, subtree: true });
   setInterval(tick, 5000);
